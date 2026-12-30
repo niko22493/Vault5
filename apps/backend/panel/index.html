@@ -7,9 +7,36 @@
     <link rel="stylesheet" href="/admin/panel.css" />
   </head>
   <body>
+    <svg hidden>
+      <symbol id="mark" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="13.5" />
+        <circle cx="16" cy="16" r="3.4" />
+        <path d="M16 12.6V6M19.2 14.9l6.3-2M18 18.8l3.9 5.3M14 18.8l-3.9 5.3M12.8 14.9l-6.3-2" />
+      </symbol>
+      <symbol id="library" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1" />
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1" />
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1" />
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1" />
+      </symbol>
+      <symbol id="source" viewBox="0 0 24 24">
+        <path d="M3.5 18.5v-13h6l2 2.5h9v10.5z" />
+      </symbol>
+      <symbol id="console" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="12" rx="2" />
+        <path d="M8.5 20.5h7" />
+      </symbol>
+      <symbol id="job" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7v5l3.5 2" />
+      </symbol>
+    </svg>
+
     <main id="login" class="login" hidden>
       <form id="login-form" class="stack">
-        <h1>Vault5</h1>
+        <h1 class="brand">
+          <svg class="mark"><use href="#mark" /></svg>Vault5
+        </h1>
         <label>
           Token de administrador
           <input name="token" type="password" autocomplete="off" required />
@@ -24,12 +51,22 @@
 
     <div id="app" hidden>
       <header class="top">
-        <h1>Vault5</h1>
+        <h1 class="brand">
+          <svg class="mark"><use href="#mark" /></svg>Vault5 <small id="version"></small>
+        </h1>
         <nav aria-label="Secciones">
-          <button data-view="games">Juegos</button>
-          <button data-view="sources">Orígenes</button>
-          <button data-view="devices">Consolas</button>
-          <button data-view="jobs">Trabajos</button>
+          <a href="#biblioteca"
+            ><svg><use href="#library" /></svg>Biblioteca</a
+          >
+          <a href="#origenes"
+            ><svg><use href="#source" /></svg>Orígenes</a
+          >
+          <a href="#consolas"
+            ><svg><use href="#console" /></svg>Consolas</a
+          >
+          <a href="#trabajos"
+            ><svg><use href="#job" /></svg>Trabajos</a
+          >
         </nav>
         <button id="logout" class="quiet">Salir</button>
       </header>
