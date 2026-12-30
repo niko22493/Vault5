@@ -13,7 +13,16 @@ ps5-react. En Windows, instala antes Ubuntu desde un PowerShell de administrador
 wsl --install -d Ubuntu-24.04
 ```
 
-Dentro de Ubuntu, instala [Node.js](https://nodejs.org) 24 o posterior (el de Ubuntu es más antiguo) y
+Después, desde la carpeta de Vault5, este script hace todo lo que sigue y deja en `dist/ps5` Vault5 y
+el ejemplo de ps5-react. Pide tu contraseña de Linux para instalar los paquetes de Ubuntu:
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash scripts/compilar-ps5.sh
+```
+
+El script compila la versión de Vault5 publicada en GitHub, no los cambios locales sin subir.
+
+Para hacerlo a mano, dentro de Ubuntu, instala [Node.js](https://nodejs.org) 24 o posterior (el de Ubuntu es más antiguo) y
 las herramientas de compilación:
 
 ```sh
@@ -25,18 +34,20 @@ sudo apt install python3 python3-venv git cmake clang-18 lld-18 llvm-18 nasm zst
 Clona Vault5 en tu carpeta de Linux (`~`), no en `/mnt/c`, donde compilar es mucho más lento:
 
 ```sh
+export PATH="/usr/lib/llvm-18/bin:$PATH"   # ps5-react busca clang++ sin sufijo
 git clone https://github.com/niko22493/Vault5.git ~/vault5
 cd ~/vault5
 npm ci
-git clone https://github.com/JVK3R/ps5-react.git vendor/ps5-react
-python3 -m venv vendor/ps5-react/.venv
-source vendor/ps5-react/.venv/bin/activate
-python3 -m pip install -r vendor/ps5-react/requirements.txt
-npm ci --prefix vendor/ps5-react
-npm run doctor --prefix vendor/ps5-react
+git clone https://github.com/JVK3R/ps5-react.git ../ps5-react
+python3 -m venv ../ps5-react/.venv
+source ../ps5-react/.venv/bin/activate
+python3 -m pip install -r ../ps5-react/requirements.txt
+npm ci --prefix ../ps5-react
+npm run doctor --prefix ../ps5-react
 ```
 
-El último comando avisa si falta algo. En cada terminal nueva, repite el `source` antes de compilar. Si
+Deja ps5-react fuera de la carpeta de Vault5: dentro, encontraría el `esbuild` de Vault5 y no
+compilaría. El último comando avisa si falta algo. En cada terminal nueva, repite el `export` y el `source` antes de compilar. Si
 tienes ps5-react en otra carpeta, indícala con `VAULT5_PS5_REACT_DIR`.
 
 ## Vista previa nativa
@@ -55,7 +66,14 @@ npm run native:build -w @vault5/ps5-store
 ```
 
 ps5-react descarga la versión fijada del PS5 Payload SDK y deja el resultado en
-`vendor/ps5-react/dist`: la carpeta `PPSA99105` y un `PPSA99105.zip` con lo mismo.
+`../ps5-react/dist`: la carpeta `PPSA99105` y un `PPSA99105.zip` con lo mismo.
+
+### Firmware posterior al 13.60
+
+El SDK 0.42 que descarga ps5-react no reconoce firmwares posteriores al 13.60: los componentes que dan
+acceso a la red, al disco y al instalador fallarían al arrancar. El script usa la revisión `dfcd88c` del
+SDK, que llega hasta el 14.42. Si compilas a mano, indica la carpeta de un SDK compatible en
+`PS5_PAYLOAD_SDK`. Que el SDK reconozca un firmware no garantiza que todo funcione en él.
 
 ## Probar en la consola
 
@@ -63,10 +81,12 @@ ps5-react descarga la versión fijada del PS5 Payload SDK y deja el resultado en
 puerto 9021. La aplicación lo usa desde el arranque para acceder a la red y al disco, no solo al
 instalar. ps5-react solo documenta pruebas con firmware 13.60, kstuff y ShadowMount.
 
-1. Copia la carpeta `PPSA99105` completa a `/data/homebrew/PPSA99105/`. No la conviertas en PKG. La
+1. Prueba antes el ejemplo de ps5-react, `PPSA99053`, con estos mismos pasos. Si no abre, el problema
+   está en la consola o en el cargador, no en Vault5.
+2. Copia la carpeta `PPSA99105` completa a `/data/homebrew/PPSA99105/`. No la conviertas en PKG. La
    documentación de ps5-react propone PS5Upload o el método que admita tu cargador.
-2. Regístrala y ábrela como indique tu cargador. ps5-react no detalla este paso.
-3. Avanza en este orden y para en el primer fallo, que así queda localizado:
+3. Regístrala y ábrela como indique tu cargador. ps5-react no detalla este paso.
+4. Avanza en este orden y para en el primer fallo, que así queda localizado:
 
    | Prueba                                  | Qué confirma                         |
    | --------------------------------------- | ------------------------------------ |

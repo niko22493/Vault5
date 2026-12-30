@@ -8,7 +8,8 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
-const framework = resolve(process.env.VAULT5_PS5_REACT_DIR ?? join(root, 'vendor/ps5-react'));
+// Fuera de este repositorio: dentro, ps5-react encontraría el esbuild de Vault5 y no compilaría.
+const framework = resolve(process.env.VAULT5_PS5_REACT_DIR ?? join(root, '../ps5-react'));
 const command = process.argv[2];
 
 function fail(message) {
