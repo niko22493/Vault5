@@ -1,0 +1,280 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import {
+  SCROLL_ATTRIBUTE,
+  registerNode,
+  registerScope,
+  requestAutoFocus,
+  setFocus,
+  type FocusNode,
+  type FocusScopeNode,
+  type ScopeAction,
+} from './focus.ts';
+import { toCss, type StyleProp } from './style.ts';
+
+export interface FocusState {
+  focused: boolean;
+  pressed: boolean;
+}
+
+export interface ViewProps {
+  style?: StyleProp | ((state: FocusState) => StyleProp);
+  focusable?: boolean;
+  autoFocus?: boolean;
+  focusKey?: string;
+  nextFocusUp?: string;
+  nextFocusDown?: string;
+  nextFocusLeft?: string;
+  nextFocusRight?: string;
+  onPress?: () => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  children?: ReactNode;
+}
+
+const BOX: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  position: 'relative',
+  boxSizing: 'border-box',
+  flexShrink: 0,
+  minWidth: 0,
+};
+
+export function View({ style, children, ...props }: ViewProps): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<FocusState>({ focused: false, pressed: false });
+  const focusable = props.focusable ?? props.onPress !== undefined;
+
+  // El nodo registrado es estable; sus manejadores se renuevan en cada render.
+  const [node] = useState<FocusNode>(() => ({
+    focusKey: undefined,
+    next: {},
+    onPress: undefined,
+    onFocus: undefined,
+    onBlur: undefined,
+    setFocused: (focused) => setState((previous) => ({ ...previous, focused })),
+    setPressed: (pressed) => setState((previous) => ({ ...previous, pressed })),
+  }));
+  useLayoutEffect(() => {
+    Object.assign(node, {
+      focusKey: props.focusKey,
+      onPress: props.onPress,
+      onFocus: props.onFocus,
+      onBlur: props.onBlur,
+      next: {
+        up: props.nextFocusUp,
+        down: props.nextFocusDown,
+        left: props.nextFocusLeft,
+        right: props.nextFocusRight,
+      },
+    });
+  });
+  useLayoutEffect(() => {
+    if (focusable && ref.current) return registerNode(ref.current, node);
+  }, [focusable, node]);
+
+  // Pasivo: así se ejecuta después de que los FocusScope del mismo render guarden el foco previo.
+  const { autoFocus } = props;
+  useEffect(() => {
+    if (focusable && autoFocus && ref.current) requestAutoFocus(ref.current);
+  }, [focusable, autoFocus]);
+
+  const css = toCss(typeof style === 'function' ? style(state) : style);
+  return (
+    <div
+      ref={ref}
+      style={{ ...BOX, ...css }}
+      data-focused={state.focused || undefined}
+      onClick={
+        focusable
+          ? (event) => {
+              event.stopPropagation();
+              setFocus(ref.current);
+              props.onPress?.();
+            }
+          : undefined
+      }
+    >
+      {children}
+    </div>
+  );
+}
+
+export const Pressable = (props: ViewProps): ReactElement => <View focusable {...props} />;
+
+export interface TextProps {
+  style?: StyleProp;
+  numberOfLines?: number;
+  children?: ReactNode;
+}
+
+export function Text({ style, numberOfLines, children }: TextProps): ReactElement {
+  const clamp: CSSProperties =
+    numberOfLines === undefined
+      ? {}
+      : {
+          display: '-webkit-box',
+          WebkitBoxOrient: 'vertical',
+          WebkitLineClamp: numberOfLines,
+          overflow: 'hidden',
+          wordBreak: numberOfLines === 1 ? 'break-all' : 'normal',
+        };
+  return (
+    <div
+      style={{
+        minWidth: 0,
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        ...clamp,
+        ...toCss(style),
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface ImageProps {
+  source: { uri: string };
+  style?: StyleProp;
+  resizeMode?: 'cover' | 'contain' | 'stretch';
+  onLoad?: () => void;
+  onError?: (event: { nativeEvent: { error: string } }) => void;
+}
+
+export function Image({ source, style, resizeMode = 'cover', onLoad, onError }: ImageProps) {
+  return (
+    <img
+      alt=""
+      src={source.uri}
+      draggable={false}
+      style={{ ...toCss(style), objectFit: resizeMode === 'stretch' ? 'fill' : resizeMode }}
+      onLoad={onLoad}
+      onError={() => onError?.({ nativeEvent: { error: 'No se pudo cargar la imagen' } })}
+    />
+  );
+}
+
+export interface FocusScopeProps {
+  trap?: boolean;
+  onBack?: () => boolean;
+  onAction?: (action: ScopeAction) => boolean;
+  children?: ReactNode;
+}
+
+export function FocusScope({ trap = false, onBack, onAction, children }: FocusScopeProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [node] = useState<FocusScopeNode>(() => ({
+    trap,
+    onBack: undefined,
+    onAction: undefined,
+  }));
+  useLayoutEffect(() => {
+    Object.assign(node, { onBack, onAction });
+  });
+  useLayoutEffect(() => {
+    if (ref.current) return registerScope(ref.current, node);
+  }, [node]);
+  return (
+    <div ref={ref} style={{ display: 'contents' }}>
+      {children}
+    </div>
+  );
+}
+
+export interface ScrollViewProps {
+  style?: StyleProp;
+  children?: ReactNode;
+}
+
+export function ScrollView({ style, children }: ScrollViewProps) {
+  return (
+    <div
+      {...{ [SCROLL_ATTRIBUTE]: '' }}
+      style={{ ...BOX, minHeight: 0, ...toCss(style), overflowY: 'auto', scrollbarWidth: 'none' }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface VirtualListProps<T> {
+  data: T[];
+  renderItem: (info: { item: T; index: number }) => ReactElement;
+  keyExtractor: (item: T, index: number) => string;
+  itemHeight: number;
+  numColumns?: number;
+  rowGap?: number;
+  columnGap?: number;
+  onEndReached?: () => void;
+}
+
+/** Misma interfaz que en la consola; aquí se dibujan todos los elementos porque no hace falta más. */
+export function VirtualList<T>(props: VirtualListProps<T>) {
+  const { data, renderItem, keyExtractor, itemHeight, numColumns = 1, onEndReached } = props;
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scroller = ref.current?.closest<HTMLElement>(`[${SCROLL_ATTRIBUTE}]`);
+    if (!scroller || !onEndReached) return;
+    const check = () => {
+      const remaining = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (remaining < scroller.clientHeight) onEndReached();
+    };
+    check();
+    scroller.addEventListener('scroll', check);
+    return () => scroller.removeEventListener('scroll', check);
+  }, [data, onEndReached]);
+
+  const rows = Array.from({ length: Math.ceil(data.length / numColumns) }, (_, row) =>
+    data.slice(row * numColumns, (row + 1) * numColumns),
+  );
+  return (
+    <div ref={ref} style={{ ...BOX, rowGap: props.rowGap }}>
+      {rows.map((items, row) => (
+        <div key={row} style={{ ...BOX, flexDirection: 'row', columnGap: props.columnGap }}>
+          {items.map((item, column) => {
+            const index = row * numColumns + column;
+            return (
+              <div
+                key={keyExtractor(item, index)}
+                style={{ ...BOX, height: itemHeight, flex: numColumns === 1 ? 1 : undefined }}
+              >
+                {renderItem({ item, index })}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export interface SvgProps {
+  width: number;
+  height: number;
+  viewBox: string;
+  children?: ReactNode;
+}
+export const Svg = (props: SvgProps) => <svg {...props} style={{ flexShrink: 0 }} />;
+
+interface ShapeProps {
+  stroke?: string;
+  strokeWidth?: number;
+  fill?: string;
+}
+export const Path = (props: ShapeProps & { d: string }) => <path {...props} />;
+export const Circle = (props: ShapeProps & { cx: number; cy: number; r: number }) => (
+  <circle {...props} />
+);
+export const Rect = (
+  props: ShapeProps & { x: number; y: number; width: number; height: number },
+) => <rect {...props} />;
