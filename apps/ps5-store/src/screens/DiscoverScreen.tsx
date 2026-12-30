@@ -120,7 +120,7 @@ function FeaturedItem(props: {
 function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus: Open }) {
   const { row, client } = props;
   return (
-    <View scrollAnchor style={{ paddingBottom: 22 }}>
+    <View scrollAnchor style={{ paddingBottom: 36 }}>
       <Text numberOfLines={1} style={[type.section, { marginLeft: BLEED, marginBottom: 6 }]}>
         {row.title}
       </Text>
