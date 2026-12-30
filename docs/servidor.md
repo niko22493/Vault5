@@ -1,0 +1,118 @@
+# Servidor
+
+## Orígenes
+
+| Tipo                 | Escanea | Datos necesarios                                   |
+| -------------------- | ------- | -------------------------------------------------- |
+| HTTP o HTTPS         | No      | Dirección base y, si hacen falta, cabeceras        |
+| SMB o Samba          | Sí      | Servidor, recurso compartido, usuario y contraseña |
+| FTP o FTPS           | Sí      | Servidor, usuario, contraseña y tipo de cifrado    |
+| SFTP                 | Sí      | Servidor, usuario y contraseña o clave privada     |
+| Carpeta del servidor | Sí      | Nada: usa la carpeta de `VAULT5_LIBRARY_PATH`      |
+
+- **Datos del juego.** Al escanear, el título, el ID, la versión y la carátula se leen del propio
+  paquete cuando es de PS4. En los demás casos se deducen del nombre del fichero y puedes corregirlos
+  desde **Juegos**. Un nombre como `PPSA01234 Mi juego v01.05.pkg` da el mejor resultado.
+- **Integridad.** **Verificar** lee el fichero entero y calcula su SHA-256. Si indicas el hash de
+  referencia, un juego que no coincida queda bloqueado en la consola.
+- **HTTP.** Las cabeceras no se reenvían si el servidor redirige a otro dominio. Si el origen no admite
+  rangos, las descargas interrumpidas empiezan de cero.
+- **SFTP.** La primera prueba muestra la huella del servidor. Cópiala en el origen para detectar
+  suplantaciones.
+
+### Si SMB no conecta
+
+El conector habla SMB 2 y 3 directamente, sin permisos especiales en el contenedor. Es la parte menos
+probada: si falla con tu NAS, monta el recurso como volumen y usa el tipo **Carpeta del servidor**.
+Crea `docker-compose.override.yml`, que Compose carga solo:
+
+```yaml
+services:
+  vault5:
+    volumes:
+      - nas:/library/nas:ro
+
+volumes:
+  nas:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //192.168.1.10/juegos
+      o: username=${NAS_USER},password=${NAS_PASSWORD},uid=1000,gid=1000,ro,vers=3.0
+```
+
+Define `NAS_USER` y `NAS_PASSWORD` en `.env`, y crea una carpeta `nas` vacía dentro de tu biblioteca:
+al ser de solo lectura, Docker no puede crearla.
+
+## Dominio y proxy inverso
+
+`docker-compose.proxy.yml` incluye Caddy, que obtiene y renueva el certificado. Necesita que el
+dominio apunte a tu servidor y que los puertos 80 y 443 lleguen a él.
+
+Si ya tienes un proxy, define `VAULT5_TRUST_PROXY=true` y desactiva en él los búferes, para no copiar
+a disco cada juego. Con nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+## Seguridad
+
+- **Red local.** El tráfico va por HTTP, sin cifrar. Vale para una red de confianza. No abras el puerto
+  8787 en el router: hacia Internet usa siempre un dominio con HTTPS.
+- **Panel.** `VAULT5_ADMIN_TOKEN` da control total. Si no necesitas administrar desde fuera, bloquea
+  `/admin` y `/api/v1/admin` en el proxy.
+- **Consolas.** Cada una recibe un token propio que solo permite leer el catálogo y descargar. El
+  código para obtenerlo sirve una vez y caduca a los 10 minutos.
+- **Credenciales de los orígenes.** Se guardan cifradas con `VAULT5_SECRET_KEY` y la API nunca las
+  devuelve.
+- **En la PS5** el token se guarda en un fichero sin cifrar, porque `ps5-react` no documenta ningún
+  almacén seguro. Si pierdes la consola, revócala en el panel.
+
+## Mantenimiento
+
+Actualizar:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Copiar los datos (catálogo, orígenes y consolas). Para el servidor un momento para que la copia sea
+coherente:
+
+```sh
+docker compose stop
+docker compose cp vault5:/data ./copia-vault5
+docker compose start
+```
+
+Guarda aparte `VAULT5_SECRET_KEY`: sin ella, las credenciales de la copia no se pueden descifrar.
+
+Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más detalle.
+
+## API
+
+Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…" } }`. Las rutas de la
+consola piden `Authorization: Bearer <token de la consola>` y las de administración, el de
+`VAULT5_ADMIN_TOKEN`.
+
+| Método y ruta                               | Acceso  | Uso                                                        |
+| ------------------------------------------- | ------- | ---------------------------------------------------------- |
+| `GET /api/v1/health`                        | Público | Estado, nombre y versión                                   |
+| `POST /api/v1/pair`                         | Código  | Cambia un código de emparejado por un token                |
+| `GET /api/v1/games`                         | Consola | Catálogo: `search`, `platform`, `sort`, `page`, `pageSize` |
+| `GET /api/v1/games/:id`                     | Consola | Ficha                                                      |
+| `GET`, `HEAD /api/v1/games/:id/download`    | Consola | Paquete, con `Range`, `If-Range` y `ETag`                  |
+| `GET /api/v1/games/:id/cover`               | Firma   | Carátula, con la dirección firmada que da el catálogo      |
+| `/api/v1/admin/sources`, `games`, `devices` | Admin   | Orígenes, juegos y consolas                                |
+| `/api/v1/admin/jobs`, `events`              | Admin   | Trabajos y su progreso en directo (SSE)                    |
+
+Los tipos están en [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

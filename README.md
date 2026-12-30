@@ -1,0 +1,138 @@
+# Vault5
+
+Catálogo self-hosted para tus paquetes de PS4 y PS5, con una aplicación homebrew para la consola.
+El servidor corre en Docker, reúne los ficheros que tienes en tu NAS, en un FTP o en la web, y la PS5
+los descarga e instala con el mando.
+
+> **Estado: 0.1.0, sin probar en una PS5.** El servidor y la interfaz funcionan de principio a fin en
+> la vista previa. La instalación nativa sigue la documentación de `ps5-react`, que tampoco la da por
+> validada en hardware. Lo que falta por comprobar está en
+> [docs/integracion-ps5.md](docs/integracion-ps5.md).
+
+Úsalo con copias de juegos que tengas derecho a usar. Vault5 no incluye contenido ni enlaces a él.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  subgraph origenes [Tus orígenes]
+    HTTP[HTTP / HTTPS]
+    SMB[SMB / Samba]
+    FTP[FTP / FTPS / SFTP]
+    LOCAL[Carpeta local]
+  end
+  origenes --> BACKEND[Backend en Docker<br/>API, catálogo y panel web]
+  NAVEGADOR[Tu navegador] -- administrar --> BACKEND
+  BACKEND -- "catálogo y descargas<br/>IP:puerto o HTTPS" --> TIENDA[Tienda en la PS5]
+  TIENDA --> INSTALADOR[Instalador intercambiable]
+```
+
+| Carpeta                  | Contenido                                                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `apps/backend`           | API REST con Fastify y SQLite, conectores de origen y panel web                                                      |
+| `apps/ps5-store`         | Aplicación para la PS5, escrita con React sobre `ps5-react`                                                          |
+| `apps/preview`           | Vista previa en el navegador, con servidor simulado y panel de pruebas                                               |
+| `packages/contracts`     | Tipos y validación que comparten el backend y la tienda                                                              |
+| `packages/ps5-react-web` | Versión para navegador de la parte de `@ps5-react/core` que usa la tienda                                            |
+| `docs`                   | [Servidor](docs/servidor.md), [PS5](docs/integracion-ps5.md) y [auditoría de ps5-react](docs/auditoria-ps5-react.md) |
+
+La consola nunca ve las credenciales de tus orígenes: siempre descarga a través del backend.
+
+## Arrancar el servidor con Docker
+
+Necesitas Docker con Compose.
+
+1. Copia la configuración de ejemplo:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Genera dos valores aleatorios, ejecutando esto dos veces, y ponlos en `VAULT5_ADMIN_TOKEN` y
+   `VAULT5_SECRET_KEY` dentro de `.env`:
+
+   ```sh
+   docker run --rm node:26-slim node -p "crypto.randomBytes(32).toString('hex')"
+   ```
+
+3. Arranca:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+4. Abre `http://IP-DEL-SERVIDOR:8787` y entra con `VAULT5_ADMIN_TOKEN`.
+5. En **Orígenes**, añade uno, pulsa **Probar** y luego **Escanear**. Los juegos aparecerán en
+   **Juegos**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su ruta.
+
+En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, copias de seguridad,
+actualizaciones y seguridad.
+
+## Conectar la PS5
+
+En el panel web, abre **Consolas** y pulsa **Emparejar consola** para obtener un código. En la PS5, ve
+a **Servidores**, elige **Añadir servidor** y escribe la dirección y el código:
+
+| Dónde está el servidor | Qué escribir          | Requisitos                                   |
+| ---------------------- | --------------------- | -------------------------------------------- |
+| En tu red local        | `192.168.1.20:8787`   | Misma red. Conviene fijar la IP en el router |
+| Detrás de un dominio   | `vault.midominio.com` | HTTPS mediante un proxy inverso              |
+
+Fuera de la red local solo se admite HTTPS. Puedes guardar varios servidores y cambiar entre ellos.
+Si pierdes una consola, revócala en el mismo apartado del panel.
+
+Para usar un dominio, apunta su DNS al servidor, define `VAULT5_DOMAIN` en `.env` y arranca con Caddy,
+que obtiene el certificado:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
+```
+
+## Vista previa en Windows, Linux y macOS
+
+Permite desarrollar y probar la tienda sin consola. Solo necesitas [Node.js](https://nodejs.org) 24 o
+posterior, y los pasos son iguales en los tres sistemas:
+
+```sh
+npm ci
+npm run preview
+```
+
+Abre <http://localhost:5173>. Los cambios en el código se ven al guardar. A la derecha tienes un panel
+para simular cortes de red, latencia, errores de descarga, hash incorrecto, falta de espacio y fallos
+del instalador.
+
+| Mando    | Teclado   | Mando     | Teclado |
+| -------- | --------- | --------- | ------- |
+| Cruceta  | Flechas   | L1 / R1   | Q / E   |
+| Equis    | Intro     | L2        | Z       |
+| Círculo  | Retroceso | Options   | O       |
+| Cuadrado | F         | Triángulo | T       |
+
+También puedes conectar un DualSense por USB o Bluetooth y pulsar cualquier botón.
+
+Para probar contra tu servidor en lugar del simulado, añade
+`VAULT5_CORS_ORIGINS=http://localhost:5173` a su `.env`, reinícialo y emparéjalo desde **Servidores**.
+
+Esta vista previa dibuja con el navegador, así que puede haber diferencias con la consola. La nativa
+de `ps5-react` usa el motor real y funciona en macOS, Linux y Windows con WSL 2:
+[cómo usarla](docs/integracion-ps5.md#vista-previa-nativa).
+
+## Desarrollo
+
+```sh
+npm run backend    # Backend sin Docker, con recarga. Lee .env
+npm test           # Tests
+npm run check      # Lint, tipos, tests y compilación
+```
+
+Los commits siguen Conventional Commits y las versiones, SemVer: `fix:` sube el parche y `feat:`, la
+versión menor. El `CHANGELOG.md` y los tags `vX.Y.Z` son automáticos. La guía completa, incluida la
+primera subida a GitHub, está en [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licencia
+
+[GPL-3.0-or-later](LICENSE), la misma que `ps5-react`, con el que se combina la aplicación. Si
+redistribuyes la aplicación compilada, conserva esta atribución: «PS5 React — created by half144 and
+PS5 React contributors». La tipografía Barlow usa la
+[SIL Open Font License](apps/ps5-store/src/assets/OFL.txt).
