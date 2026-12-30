@@ -1,0 +1,28 @@
+# Dominio con HTTPS automático mediante Caddy:
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
+services:
+  vault5:
+    # El backend deja de publicarse: solo se llega a través de Caddy. Requiere Compose 2.24 o posterior.
+    ports: !reset []
+    environment:
+      VAULT5_TRUST_PROXY: 'true'
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      VAULT5_DOMAIN: ${VAULT5_DOMAIN:?Define VAULT5_DOMAIN en .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      vault5:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:

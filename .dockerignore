@@ -1,0 +1,16 @@
+# Solo entra lo que usa el Dockerfile. Así ni el .env ni la biblioteca llegan nunca a la imagen.
+*
+!package.json
+!package-lock.json
+!LICENSE
+!packages
+!apps
+**/node_modules
+**/dist
+**/dist-ps5
+**/data
+**/library
+**/.env*
+**/*.sqlite*
+**/*.pkg
+**/*.fpkg

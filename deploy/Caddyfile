@@ -1,0 +1,3 @@
+{$VAULT5_DOMAIN} {
+	reverse_proxy vault5:8787
+}

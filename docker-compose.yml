@@ -1,0 +1,31 @@
+# Uso en red local: cp .env.example .env, rellena los secretos y docker compose up -d --build
+services:
+  vault5:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    image: vault5:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - '${VAULT5_PORT:-8787}:8787'
+    environment:
+      VAULT5_ADMIN_TOKEN: ${VAULT5_ADMIN_TOKEN:?Copia .env.example como .env y rellénalo}
+      VAULT5_SECRET_KEY: ${VAULT5_SECRET_KEY:?Copia .env.example como .env y rellénalo}
+      VAULT5_SERVER_NAME: ${VAULT5_SERVER_NAME:-Vault5}
+      VAULT5_TRUST_PROXY: ${VAULT5_TRUST_PROXY:-false}
+      VAULT5_CORS_ORIGINS: ${VAULT5_CORS_ORIGINS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - data:/data
+      - ${VAULT5_LIBRARY_PATH:-./library}:/library:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:
