@@ -5,32 +5,37 @@ import {
   API_VERSION,
   GAME_SORTS,
   PLATFORMS,
+  type Discover,
   type GameDetail,
   type GameSummary,
+  type GenreCount,
   type HealthInfo,
   type Page,
   type PairResult,
 } from '@vault5/contracts';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Authenticator, PairingCodes } from './auth.ts';
 import type { Config } from './config.ts';
 import { SecretBox } from './crypto.ts';
 import { sendGame } from './download.ts';
+import { buildDiscover } from './discover.ts';
 import { ApiError, describeError, notFound } from './errors.ts';
+import { SteamInfoProvider, type GameInfoProvider } from './game-info.ts';
 import { JobQueue, type Job } from './jobs.ts';
 import { Library, defaultProviderFactory, type ProviderFactory } from './library.ts';
-import { imageMime } from './pkg-metadata.ts';
+import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import { SOURCE_KINDS, providerFor } from './providers/registry.ts';
-import { Store, type Game, type Source } from './store.ts';
+import { Store, type Game, type ImageData, type Source } from './store.ts';
 import { VERSION } from './version.ts';
 
-const COVER_LINK_MS = 24 * 60 * 60 * 1000;
-const MAX_COVER_BYTES = 5 * 1024 * 1024;
+const IMAGE_LINK_MS = 24 * 60 * 60 * 1000;
+const MAX_SCREENSHOTS = 12;
 const PANEL_FILES: Record<string, string> = {
   'index.html': 'text/html; charset=utf-8',
   'panel.css': 'text/css; charset=utf-8',
   'panel.js': 'text/javascript; charset=utf-8',
+  'inter.ttf': 'font/ttf',
 };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -46,6 +51,14 @@ const gameFields = z.object({
   version: optionalText(20),
   platform: z.enum(PLATFORMS),
   notes: text(5000),
+  description: text(1000),
+  genres: z
+    .array(text(40).min(1))
+    .max(10)
+    .transform((names) => [...new Set(names)]),
+  developer: optionalText(120),
+  year: z.number().int().min(1950).max(2100).nullable(),
+  score: z.number().int().min(0).max(100).nullable(),
   sha256: z
     .string()
     .trim()
@@ -60,10 +73,28 @@ const newGame = gameFields.partial().extend({ sourceId: z.string(), path: z.stri
 const catalogQuery = z.object({
   q: text(100).default(''),
   platform: z.enum(PLATFORMS).optional(),
+  genre: text(40).optional(),
+  /** Separados por comas: así pide la consola sus favoritos. */
+  ids: z
+    .string()
+    .max(5000)
+    .transform((value) => value.split(',').filter(Boolean))
+    .optional(),
   sort: z.enum(GAME_SORTS).default('title'),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(30),
 });
+
+const toGameQuery = (input: unknown) => {
+  const { q, platform, genre, ids, ...query } = catalogQuery.parse(input);
+  return {
+    ...query,
+    search: q,
+    platform: platform ?? null,
+    genre: genre || null,
+    ids: ids ?? null,
+  };
+};
 
 const sourceInput = z.object({
   name: text(80).min(1),
@@ -82,9 +113,10 @@ export interface AppOptions {
   databaseFile: string;
   /** Las pruebas lo sustituyen para simular orígenes. */
   createProvider?: ProviderFactory;
+  infoProvider?: GameInfoProvider;
 }
 
-export function createApp({ config, databaseFile, createProvider }: AppOptions): App {
+export function createApp({ config, databaseFile, createProvider, infoProvider }: AppOptions): App {
   const box = new SecretBox(config.secretKey);
   const store = new Store(databaseFile, box);
   const jobs = new JobQueue();
@@ -92,6 +124,11 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
     store,
     jobs,
     createProvider ?? defaultProviderFactory(config.libraryDir),
+    {
+      provider: config.gameInfo === 'off' ? null : (infoProvider ?? new SteamInfoProvider()),
+      automatic: config.gameInfo === 'auto',
+      ...(infoProvider ? { pauseMs: 0 } : {}),
+    },
   );
   const auth = new Authenticator(config.adminToken, store);
   const pairing = new PairingCodes();
@@ -162,16 +199,20 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
 
   // --- Presentación ---
 
-  const coverPayload = (game: Game, expires: number) =>
-    `${game.id}|${game.coverUpdatedAt}|${expires}`;
+  /** `version` cambia con la imagen: así una dirección siempre devuelve lo mismo. */
+  const imagePayload = (game: Game, version: string, expires: number) =>
+    `${game.id}|${version}|${expires}`;
 
-  function coverPath(game: Game): string | null {
-    if (game.coverUpdatedAt === null) return null;
+  function signedPath(game: Game, path: string, version: string): string {
     // Redondeado para que la dirección no cambie en cada consulta y la caché sirva de algo.
-    const expires = (Math.floor(Date.now() / COVER_LINK_MS) + 2) * COVER_LINK_MS;
-    const signature = box.sign(coverPayload(game, expires));
-    return `/api/v1/games/${game.id}/cover?exp=${expires}&sig=${signature}`;
+    const expires = (Math.floor(Date.now() / IMAGE_LINK_MS) + 2) * IMAGE_LINK_MS;
+    const signature = box.sign(imagePayload(game, version, expires));
+    return `/api/v1/games/${game.id}/${path}?exp=${expires}&sig=${signature}`;
   }
+
+  const coverPath = (game: Game) =>
+    game.coverUpdatedAt === null ? null : signedPath(game, 'cover', String(game.coverUpdatedAt));
+  const mediaPath = (game: Game, mediaId: string) => signedPath(game, `media/${mediaId}`, mediaId);
 
   const toSummary = (game: Game): GameSummary => ({
     id: game.id,
@@ -182,12 +223,22 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
     platform: game.platform,
     sizeBytes: game.sizeBytes,
     coverPath: coverPath(game),
+    backdropPath: game.backdropId === null ? null : mediaPath(game, game.backdropId),
+    description: game.description,
+    genres: game.genres,
+    year: game.year,
+    score: game.score,
     integrity: game.integrity,
     addedAt: game.addedAt,
   });
 
   const toDetail = (game: Game): GameDetail => ({
     ...toSummary(game),
+    developer: game.developer,
+    screenshots: store
+      .listMedia(game.id)
+      .filter(({ kind }) => kind === 'screenshot')
+      .map(({ id }) => mediaPath(game, id)),
     notes: game.notes,
     fileName: posix.basename(game.path),
     sha256: game.sha256,
@@ -198,6 +249,9 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
     ...toDetail(game),
     sourceId: game.sourceId,
     path: game.path,
+    media: store
+      .listMedia(game.id)
+      .map(({ id, kind }) => ({ id, kind, path: mediaPath(game, id) })),
   });
 
   const toAdminSource = (source: Source) => {
@@ -228,6 +282,18 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
     return source;
   }
 
+  function imageOf(body: unknown): ImageData {
+    const mime = Buffer.isBuffer(body) ? consoleImageMime(body) : null;
+    if (mime === null) {
+      throw new ApiError(
+        415,
+        'INVALID_IMAGE',
+        'La imagen debe ser PNG o JPEG, de 4 MB y 5 megapíxeles como máximo.',
+      );
+    }
+    return { mime, data: body as Buffer };
+  }
+
   // --- Rutas abiertas ---
 
   server.get('/api/v1/health', (): HealthInfo => ({
@@ -250,18 +316,41 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
   });
 
   // La firma sustituye al token porque <Image> no puede enviar cabeceras en la consola.
-  server.get('/api/v1/games/:id/cover', (request, reply) => {
+  function sendImage(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    version: (game: Game) => string,
+    read: (game: Game) => { mime: string; data: Buffer } | null,
+  ) {
     const game = store.getGame(idOf(request));
     const { exp, sig } = z.object({ exp: z.coerce.number(), sig: z.string() }).parse(request.query);
-    if (!game || exp < Date.now() || !box.verify(coverPayload(game, exp), sig)) {
-      throw new ApiError(403, 'INVALID_LINK', 'El enlace de la carátula ha caducado.');
+    if (!game || exp < Date.now() || !box.verify(imagePayload(game, version(game), exp), sig)) {
+      throw new ApiError(403, 'INVALID_LINK', 'El enlace de la imagen ha caducado.');
     }
-    const cover = store.getCover(game.id);
-    if (!cover) throw notFound('La carátula');
+    const image = read(game);
+    if (!image) throw notFound('La imagen');
     return reply
-      .type(cover.mime)
+      .type(image.mime)
       .header('cache-control', 'private, max-age=86400, immutable')
-      .send(cover.data);
+      .send(image.data);
+  }
+
+  server.get('/api/v1/games/:id/cover', (request, reply) =>
+    sendImage(
+      request,
+      reply,
+      (game) => String(game.coverUpdatedAt),
+      (game) => store.getCover(game.id),
+    ),
+  );
+  server.get('/api/v1/games/:id/media/:mediaId', (request, reply) => {
+    const { mediaId } = z.object({ mediaId: z.string() }).parse(request.params);
+    return sendImage(
+      request,
+      reply,
+      () => mediaId,
+      (game) => store.getMedia(game.id, mediaId),
+    );
   });
 
   server.get('/', (_request, reply) => reply.redirect('/admin/'));
@@ -289,15 +378,18 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
     api.addHook('onRequest', async (request) => auth.require(request, 'console'));
 
     api.get('/api/v1/games', (request): Page<GameSummary> => {
-      const query = catalogQuery.parse(request.query);
-      const page = store.listGames({
-        search: query.q,
-        platform: query.platform ?? null,
-        sort: query.sort,
-        page: query.page,
-        pageSize: query.pageSize,
-      });
+      const page = store.listGames(toGameQuery(request.query));
       return { ...page, items: page.items.map(toSummary) };
+    });
+
+    api.get('/api/v1/genres', (): GenreCount[] => store.listGenres());
+
+    api.get('/api/v1/discover', (): Discover => {
+      const { featured, rows } = buildDiscover(store, new Date());
+      return {
+        featured: featured.map(toSummary),
+        rows: rows.map((row) => ({ ...row, items: row.items.map(toSummary) })),
+      };
     });
 
     api.get('/api/v1/games/:id', (request): GameDetail => toDetail(gameOf(request)));
@@ -372,14 +464,7 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
       });
 
       admin.get('/games', (request) => {
-        const query = catalogQuery.parse(request.query);
-        const page = store.listGames({
-          search: query.q,
-          platform: query.platform ?? null,
-          sort: query.sort,
-          page: query.page,
-          pageSize: query.pageSize,
-        });
+        const page = store.listGames(toGameQuery(request.query));
         return { ...page, items: page.items.map(toAdminGame) };
       });
 
@@ -415,15 +500,62 @@ export function createApp({ config, databaseFile, createProvider }: AppOptions):
         reply.code(202).send(library.verify(gameOf(request))),
       );
 
-      admin.put('/games/:id/cover', { bodyLimit: MAX_COVER_BYTES }, (request) => {
+      admin.put('/games/:id/cover', { bodyLimit: MAX_IMAGE_BYTES }, (request) => {
         const game = gameOf(request);
-        const mime = Buffer.isBuffer(request.body) ? imageMime(request.body) : null;
-        if (mime === null) {
-          throw new ApiError(415, 'INVALID_IMAGE', 'La carátula debe ser PNG, JPEG o WebP.');
-        }
-        store.setCover(game.id, mime, request.body as Buffer);
+        store.setCover(game.id, imageOf(request.body), 'user');
         return toAdminGame(store.getGame(game.id) as Game);
       });
+
+      admin.put('/games/:id/backdrop', { bodyLimit: MAX_IMAGE_BYTES }, (request) => {
+        const game = gameOf(request);
+        const image = imageOf(request.body);
+        store.transaction(() => {
+          for (const media of store.listMedia(game.id)) {
+            if (media.kind === 'backdrop') store.deleteMedia(game.id, media.id);
+          }
+          store.addMedia(game.id, 'backdrop', image, 'user');
+        });
+        return toAdminGame(store.getGame(game.id) as Game);
+      });
+
+      admin.post('/games/:id/screenshots', { bodyLimit: MAX_IMAGE_BYTES }, (request, reply) => {
+        const game = gameOf(request);
+        const image = imageOf(request.body);
+        const count = store.listMedia(game.id).filter(({ kind }) => kind === 'screenshot').length;
+        if (count >= MAX_SCREENSHOTS) {
+          throw new ApiError(
+            409,
+            'TOO_MANY_IMAGES',
+            `Cada juego admite ${MAX_SCREENSHOTS} capturas. Quita alguna antes de añadir otra.`,
+          );
+        }
+        store.addMedia(game.id, 'screenshot', image, 'user');
+        return reply.code(201).send(toAdminGame(store.getGame(game.id) as Game));
+      });
+
+      admin.delete('/games/:id/media/:mediaId', (request) => {
+        const game = gameOf(request);
+        const { mediaId } = z.object({ mediaId: z.string() }).parse(request.params);
+        if (!store.deleteMedia(game.id, mediaId)) throw notFound('La imagen');
+        return toAdminGame(store.getGame(game.id) as Game);
+      });
+
+      admin.post('/games/:id/info', (request, reply) => {
+        const { query } = z.object({ query: text(200).optional() }).parse(request.body ?? {});
+        return reply.code(202).send(library.findInfo(gameOf(request), query || null));
+      });
+
+      admin.get('/info', () => ({
+        mode: config.gameInfo,
+        pending: store.gamesWithoutInfo(false).length,
+        missing: store.gamesWithoutInfo(true).length,
+      }));
+      admin.post('/info', (request, reply) => {
+        const { retry } = z.object({ retry: z.boolean().default(false) }).parse(request.body ?? {});
+        return reply.code(202).send(library.findMissingInfo(retry));
+      });
+
+      admin.get('/genres', () => store.listGenres());
 
       admin.get('/devices', () => store.listDevices());
       admin.post('/pairing-codes', (_request, reply) => reply.code(201).send(pairing.create()));

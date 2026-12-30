@@ -6,8 +6,10 @@
 import {
   INTEGRITY_STATES,
   PLATFORMS,
+  type Discover,
   type GameDetail,
   type GameSummary,
+  type GenreCount,
   type HealthInfo,
   type Page,
   type PairResult,
@@ -71,6 +73,27 @@ function serverPath(fields: Fields, key: string, path: string): string {
   return value;
 }
 
+/** Lee un campo añadido después de la 0.1: un servidor anterior no lo envía. */
+function optional<T>(
+  read: (fields: Fields, key: string, path: string) => T,
+  fields: Fields,
+  key: string,
+  path: string,
+): T | null {
+  return fields[key] === undefined || fields[key] === null ? null : read(fields, key, path);
+}
+
+function list<T>(value: unknown, path: string, parse: (item: unknown, path: string) => T): T[] {
+  if (!Array.isArray(value)) throw new ContractError(path, 'una lista');
+  return value.map((item, index) => parse(item, `${path}[${index}]`));
+}
+
+const strings = (fields: Fields, key: string, path: string): string[] =>
+  list(fields[key], `${path}.${key}`, (value, at) => string({ value }, 'value', at));
+
+const serverPaths = (fields: Fields, key: string, path: string): string[] =>
+  list(fields[key], `${path}.${key}`, (value, at) => serverPath({ value }, 'value', at));
+
 export function parseHealth(value: unknown): HealthInfo {
   const fields = object(value, 'health');
   return {
@@ -92,6 +115,11 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
     platform: oneOf(fields, 'platform', PLATFORMS, path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
     coverPath: fields.coverPath === null ? null : serverPath(fields, 'coverPath', path),
+    backdropPath: optional(serverPath, fields, 'backdropPath', path),
+    description: optional(string, fields, 'description', path) ?? '',
+    genres: optional(strings, fields, 'genres', path) ?? [],
+    year: optional(count, fields, 'year', path),
+    score: optional(count, fields, 'score', path),
     integrity: oneOf(fields, 'integrity', INTEGRITY_STATES, path),
     addedAt: string(fields, 'addedAt', path),
   };
@@ -105,6 +133,8 @@ export function parseGameDetail(value: unknown): GameDetail {
   }
   return {
     ...parseGameSummary(value),
+    developer: optional(string, fields, 'developer', 'game'),
+    screenshots: optional(serverPaths, fields, 'screenshots', 'game') ?? [],
     notes: string(fields, 'notes', 'game'),
     fileName: string(fields, 'fileName', 'game'),
     sha256,
@@ -114,14 +144,35 @@ export function parseGameDetail(value: unknown): GameDetail {
 
 export function parseGamePage(value: unknown): Page<GameSummary> {
   const fields = object(value, 'page');
-  if (!Array.isArray(fields.items)) throw new ContractError('page.items', 'una lista');
   return {
-    items: fields.items.map((item, index) => parseGameSummary(item, `items[${index}]`)),
+    items: list(fields.items, 'items', parseGameSummary),
     page: count(fields, 'page', 'page'),
     pageSize: count(fields, 'pageSize', 'page'),
     total: count(fields, 'total', 'page'),
     totalPages: count(fields, 'totalPages', 'page'),
   };
+}
+
+export function parseDiscover(value: unknown): Discover {
+  const fields = object(value, 'discover');
+  return {
+    featured: list(fields.featured, 'featured', parseGameSummary),
+    rows: list(fields.rows, 'rows', (item, path) => {
+      const row = object(item, path);
+      return {
+        id: string(row, 'id', path),
+        title: string(row, 'title', path),
+        items: list(row.items, `${path}.items`, parseGameSummary),
+      };
+    }),
+  };
+}
+
+export function parseGenres(value: unknown): GenreCount[] {
+  return list(value, 'genres', (item, path) => {
+    const fields = object(item, path);
+    return { name: string(fields, 'name', path), count: count(fields, 'count', path) };
+  });
 }
 
 export function parsePairResult(value: unknown): PairResult {

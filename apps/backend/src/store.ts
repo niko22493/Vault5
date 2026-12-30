@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { GameSort, IntegrityState, Page, Platform } from '@vault5/contracts';
+import type { GameSort, GenreCount, IntegrityState, Page, Platform } from '@vault5/contracts';
 import { hashToken, newToken, type SecretBox } from './crypto.ts';
 import { providerFor, type SourceKind } from './providers/registry.ts';
 
 /** Cada elemento lleva la base de datos a la versión siguiente. Nunca se edita uno publicado. */
-const MIGRATIONS = [
+/** Solo se añaden al final: las bases de datos existentes ya aplicaron las anteriores. */
+export const MIGRATIONS = [
   `CREATE TABLE sources (
      id TEXT PRIMARY KEY,
      name TEXT NOT NULL,
@@ -44,7 +45,44 @@ const MIGRATIONS = [
      created_at TEXT NOT NULL,
      last_seen_at TEXT
    ) STRICT;`,
+  // Las carátulas ya guardadas cuentan como del usuario, salvo las leídas del paquete al importar.
+  `ALTER TABLE games ADD COLUMN description TEXT NOT NULL DEFAULT '';
+   ALTER TABLE games ADD COLUMN genres TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE games ADD COLUMN developer TEXT;
+   ALTER TABLE games ADD COLUMN year INTEGER;
+   ALTER TABLE games ADD COLUMN score INTEGER;
+   ALTER TABLE games ADD COLUMN info_checked_at TEXT;
+   CREATE INDEX games_added ON games (added_at);
+   ALTER TABLE covers ADD COLUMN origin TEXT NOT NULL DEFAULT 'user';
+   UPDATE covers SET origin = 'package' WHERE mime = 'image/png' AND EXISTS (
+     SELECT 1 FROM games WHERE games.id = covers.game_id AND
+       abs(covers.updated_at - CAST(strftime('%s', games.added_at) AS INTEGER) * 1000) < 60000);
+   CREATE TABLE media (
+     id TEXT PRIMARY KEY,
+     game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     origin TEXT NOT NULL,
+     position INTEGER NOT NULL,
+     mime TEXT NOT NULL,
+     data BLOB NOT NULL
+   ) STRICT;
+   CREATE INDEX media_game ON media (game_id, kind, position);`,
 ];
+
+/** De dónde salió una imagen. Las del usuario nunca se sustituyen solas. */
+export type ImageOrigin = 'package' | 'provider' | 'user';
+export type MediaKind = 'backdrop' | 'screenshot';
+
+export interface ImageData {
+  mime: string;
+  data: Uint8Array;
+}
+
+export interface MediaRef {
+  id: string;
+  kind: MediaKind;
+  origin: ImageOrigin;
+}
 
 export interface Source {
   id: string;
@@ -69,17 +107,32 @@ export interface Game {
   sha256: string | null;
   integrity: IntegrityState;
   addedAt: string;
+  description: string;
+  genres: string[];
+  developer: string | null;
+  year: number | null;
+  score: number | null;
+  /** Última búsqueda de información terminada, con o sin resultado. */
+  infoCheckedAt: string | null;
   coverUpdatedAt: number | null;
+  coverOrigin: ImageOrigin | null;
+  /** Fondo o, si no hay, la primera captura. */
+  backdropId: string | null;
 }
 
 export type NewGame = Pick<Game, 'sourceId' | 'path' | 'title' | 'platform'> &
   Partial<Pick<Game, 'titleId' | 'contentId' | 'version' | 'sizeBytes' | 'notes' | 'sha256'>>;
 
-export type GameChanges = Partial<Omit<Game, 'id' | 'sourceId' | 'addedAt' | 'coverUpdatedAt'>>;
+export type GameChanges = Partial<
+  Omit<Game, 'id' | 'sourceId' | 'addedAt' | 'coverUpdatedAt' | 'coverOrigin' | 'backdropId'>
+>;
 
 export interface GameQuery {
   search: string;
   platform: Platform | null;
+  genre: string | null;
+  /** Solo estos juegos; null para todos. */
+  ids: string[] | null;
   sort: GameSort;
   page: number;
   pageSize: number;
@@ -105,15 +158,25 @@ const GAME_COLUMNS = {
   notes: 'notes',
   sha256: 'sha256',
   integrity: 'integrity',
+  description: 'description',
+  genres: 'genres',
+  developer: 'developer',
+  year: 'year',
+  score: 'score',
+  infoCheckedAt: 'info_checked_at',
 } as const satisfies Record<keyof GameChanges, string>;
 
 const GAME_ORDER: Record<GameSort, string> = {
   title: 'title COLLATE NOCASE, id',
   recent: 'added_at DESC, id',
   size: 'size_bytes DESC, id',
+  score: 'score DESC, title COLLATE NOCASE, id',
 };
 
-const SELECT_GAME = `SELECT games.*, covers.updated_at AS cover_updated_at
+const SELECT_GAME = `SELECT games.*, covers.updated_at AS cover_updated_at,
+    covers.origin AS cover_origin,
+    (SELECT id FROM media WHERE media.game_id = games.id
+      ORDER BY kind = 'backdrop' DESC, position LIMIT 1) AS backdrop_id
   FROM games LEFT JOIN covers ON covers.game_id = games.id`;
 
 function toGame(row: Row): Game {
@@ -131,7 +194,15 @@ function toGame(row: Row): Game {
     sha256: row.sha256 as string | null,
     integrity: row.integrity as IntegrityState,
     addedAt: row.added_at as string,
+    description: row.description as string,
+    genres: JSON.parse(row.genres as string) as string[],
+    developer: row.developer as string | null,
+    year: row.year as number | null,
+    score: row.score as number | null,
+    infoCheckedAt: row.info_checked_at as string | null,
     coverUpdatedAt: row.cover_updated_at as number | null,
+    coverOrigin: row.cover_origin as ImageOrigin | null,
+    backdropId: row.backdrop_id as string | null,
   };
 }
 
@@ -215,6 +286,14 @@ export class Store {
       where.push('platform = ?');
       params.push(query.platform);
     }
+    if (query.genre !== null) {
+      where.push('EXISTS (SELECT 1 FROM json_each(games.genres) WHERE value = ?)');
+      params.push(query.genre);
+    }
+    if (query.ids !== null) {
+      where.push('games.id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(query.ids));
+    }
     const filter = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number(this.get(`SELECT COUNT(*) AS n FROM games ${filter}`, ...params)?.n ?? 0);
     const rows = this.all(
@@ -230,6 +309,32 @@ export class Store {
       total,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
+  }
+
+  /** Géneros con su número de juegos, de más a menos. */
+  listGenres(): GenreCount[] {
+    return this.all(
+      `SELECT value AS name, COUNT(*) AS n FROM games, json_each(games.genres)
+       GROUP BY value ORDER BY n DESC, value COLLATE NOCASE`,
+    ).map((row) => ({ name: row.name as string, count: Number(row.n) }));
+  }
+
+  /** Selección que cambia con la semilla y se mantiene mientras no cambie. */
+  sampleGames(seed: number, limit: number): Game[] {
+    return this.all(
+      `${SELECT_GAME} ORDER BY (games.rowid * 7919 + ?) * (games.rowid + ?) % 10007 LIMIT ?`,
+      seed,
+      seed,
+      limit,
+    ).map(toGame);
+  }
+
+  /** Juegos sin información: los nunca buscados o, con `retry`, también los que no se encontraron. */
+  gamesWithoutInfo(retry: boolean): string[] {
+    const filter = retry ? "description = ''" : 'info_checked_at IS NULL';
+    return this.all(`SELECT id FROM games WHERE ${filter} ORDER BY added_at DESC`).map(
+      (row) => row.id as string,
+    );
   }
 
   getGame(id: string): Game | null {
@@ -271,7 +376,10 @@ export class Store {
     if (keys.length > 0) {
       this.run(
         `UPDATE games SET ${keys.map((key) => `${GAME_COLUMNS[key]} = ?`).join(', ')} WHERE id = ?`,
-        ...keys.map((key) => changes[key] as SQLInputValue),
+        ...keys.map((key) => {
+          const value = changes[key];
+          return Array.isArray(value) ? JSON.stringify(value) : (value as SQLInputValue);
+        }),
         id,
       );
     }
@@ -282,21 +390,75 @@ export class Store {
     return this.run('DELETE FROM games WHERE id = ?', id) > 0;
   }
 
-  setCover(gameId: string, mime: string, data: Uint8Array): void {
+  setCover(gameId: string, { mime, data }: ImageData, origin: ImageOrigin): void {
     this.run(
-      `INSERT INTO covers (game_id, mime, data, updated_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO covers (game_id, mime, data, updated_at, origin) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (game_id) DO UPDATE SET mime = excluded.mime, data = excluded.data,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at, origin = excluded.origin`,
       gameId,
       mime,
       data,
       Date.now(),
+      origin,
     );
   }
 
   getCover(gameId: string): { mime: string; data: Buffer } | null {
     const row = this.get('SELECT mime, data FROM covers WHERE game_id = ?', gameId);
     return row ? { mime: row.mime as string, data: Buffer.from(row.data as Uint8Array) } : null;
+  }
+
+  // --- Fondos y capturas ---
+
+  listMedia(gameId: string): MediaRef[] {
+    return this.all(
+      'SELECT id, kind, origin FROM media WHERE game_id = ? ORDER BY kind, position',
+      gameId,
+    ).map((row) => ({
+      id: row.id as string,
+      kind: row.kind as MediaKind,
+      origin: row.origin as ImageOrigin,
+    }));
+  }
+
+  addMedia(gameId: string, kind: MediaKind, image: ImageData, origin: ImageOrigin): void {
+    this.run(
+      `INSERT INTO media (id, game_id, kind, origin, position, mime, data)
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM media WHERE game_id = ?), ?, ?)`,
+      randomUUID(),
+      gameId,
+      kind,
+      origin,
+      gameId,
+      image.mime,
+      image.data,
+    );
+  }
+
+  getMedia(gameId: string, id: string): { mime: string; data: Buffer } | null {
+    const row = this.get('SELECT mime, data FROM media WHERE id = ? AND game_id = ?', id, gameId);
+    return row ? { mime: row.mime as string, data: Buffer.from(row.data as Uint8Array) } : null;
+  }
+
+  deleteMedia(gameId: string, id: string): boolean {
+    return this.run('DELETE FROM media WHERE id = ? AND game_id = ?', id, gameId) > 0;
+  }
+
+  deleteMediaFrom(gameId: string, origin: ImageOrigin): void {
+    this.run('DELETE FROM media WHERE game_id = ? AND origin = ?', gameId, origin);
+  }
+
+  /** Aplica todos los cambios o ninguno. */
+  transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   // --- Consolas emparejadas ---

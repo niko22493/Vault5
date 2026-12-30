@@ -2,11 +2,19 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseGameDetail, parseGamePage, parseHealth, parsePairResult } from '@vault5/contracts';
+import {
+  parseDiscover,
+  parseGameDetail,
+  parseGamePage,
+  parseGenres,
+  parseHealth,
+  parsePairResult,
+} from '@vault5/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type App } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { parseRange } from '../src/download.ts';
+import type { GameInfo } from '../src/game-info.ts';
 import { PNG, fakePackage } from './fixtures.ts';
 
 const ADMIN = 'admin-token-de-prueba-0123456789abcdef';
@@ -22,10 +30,27 @@ const pkgHash = createHash('sha256').update(pkg).digest('hex');
 let root: string;
 let app: App;
 
-const start = () =>
+const image = { mime: 'image/png', data: PNG };
+const info: GameInfo = {
+  title: 'Juego de prueba',
+  description: 'Un juego para probar.',
+  genres: ['Aventura', 'Indie'],
+  developer: 'Estudio',
+  year: 2020,
+  score: 85,
+  cover: image,
+  backdrop: image,
+  screenshots: [image, image],
+};
+
+const start = (extraEnv: Record<string, string> = {}) =>
   createApp({
-    config: loadConfig({ ...env, VAULT5_LIBRARY_DIR: join(root, 'library') }),
+    config: loadConfig({ ...env, VAULT5_LIBRARY_DIR: join(root, 'library'), ...extraEnv }),
     databaseFile: join(root, 'vault5.sqlite'),
+    infoProvider: {
+      find: async (title) => (title === info.title ? info : null),
+      lookup: async (query) => ({ ...info, title: query, description: `Ficha de ${query}` }),
+    },
   });
 
 beforeEach(async () => {
@@ -248,6 +273,106 @@ describe('catálogo', () => {
       });
     expect((await put(PNG)).statusCode).toBe(200);
     expect((await put(Buffer.from('<svg xmlns="x"></svg>'))).statusCode).toBe(415);
+  });
+});
+
+describe('fichas', () => {
+  const finished = () =>
+    vi.waitFor(() => expect(app.jobs.list().every((job) => job.finishedAt)).toBe(true));
+  const send = (method: 'PUT' | 'POST', url: string, payload = PNG) =>
+    app.server.inject({
+      method,
+      url: `/api/v1/admin${url}`,
+      headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'image/png' },
+      payload,
+    });
+
+  it('no consulta fuera hasta que se pide', async () => {
+    await scanLibrary();
+    expect(app.jobs.list()).toHaveLength(1);
+    expect((await call('GET', '/admin/info')).json()).toEqual({
+      mode: 'manual',
+      pending: 2,
+      missing: 2,
+    });
+    expect((await call('POST', '/admin/info')).statusCode).toBe(202);
+    await finished();
+    expect(app.jobs.list()[0]?.message).toBe('1 de 2 fichas encontradas');
+    expect((await call('GET', '/admin/info')).json()).toMatchObject({ pending: 0, missing: 1 });
+
+    const game = await firstGame();
+    expect(game).toMatchObject({ description: info.description, year: 2020, score: 85 });
+    expect(game.screenshots).toHaveLength(2);
+    for (const path of [game.backdropPath, ...game.screenshots]) {
+      const response = await app.server.inject({ url: path ?? '' });
+      expect(response.rawPayload.equals(PNG)).toBe(true);
+    }
+    const [first, second] = game.screenshots;
+    const swapped = (first ?? '').replace(
+      /media\/[^?]+/,
+      /media\/[^?]+/.exec(second ?? '')?.[0] ?? '',
+    );
+    expect((await app.server.inject({ url: swapped })).statusCode).toBe(403);
+  });
+
+  it('respeta lo escrito a mano salvo que se elija otra ficha', async () => {
+    await scanLibrary();
+    const { id } = await firstGame();
+    await call('PATCH', `/admin/games/${id}`, { body: { description: 'La mía', genres: ['Mío'] } });
+    await call('POST', `/admin/games/${id}/info`);
+    await finished();
+    expect(await firstGame()).toMatchObject({ description: 'La mía', genres: ['Mío'], score: 85 });
+    await call('POST', `/admin/games/${id}/info`, { body: { query: 'Otro título' } });
+    await finished();
+    const game = await firstGame();
+    expect(game).toMatchObject({ title: 'Juego de prueba', description: 'Ficha de Otro título' });
+    expect(game.screenshots).toHaveLength(2);
+  });
+
+  it('con «auto» busca tras escanear y con «off» no permite buscar', async () => {
+    await app.server.close();
+    app = start({ VAULT5_GAME_INFO: 'auto' });
+    await scanLibrary();
+    await finished();
+    expect((await firstGame()).description).toBe(info.description);
+
+    await app.server.close();
+    app = start({ VAULT5_GAME_INFO: 'off' });
+    expect((await call('POST', '/admin/info')).json()).toMatchObject({
+      error: { code: 'INFO_DISABLED' },
+    });
+  });
+
+  it('permite subir y quitar imágenes', async () => {
+    await scanLibrary();
+    const { id } = await firstGame();
+    expect((await send('PUT', `/games/${id}/backdrop`)).statusCode).toBe(200);
+    expect((await send('PUT', `/games/${id}/backdrop`)).statusCode).toBe(200);
+    const added = await send('POST', `/games/${id}/screenshots`);
+    const { media } = added.json<{ media: { id: string; kind: string }[] }>();
+    expect(media.map(({ kind }) => kind)).toEqual(['backdrop', 'screenshot']);
+    expect((await send('POST', `/games/${id}/screenshots`, Buffer.from('x'))).statusCode).toBe(415);
+    await call('DELETE', `/admin/games/${id}/media/${media[1]?.id}`);
+    expect((await firstGame()).screenshots).toHaveLength(0);
+  });
+
+  it('sirve Descubrir, los géneros y los filtros a la consola', async () => {
+    await scanLibrary();
+    const token = await pairConsole();
+    await call('POST', '/admin/info');
+    await finished();
+    const get = async (url: string) => (await call('GET', url, { token })).json<unknown>();
+    const discover = parseDiscover(await get('/discover'));
+    expect(discover.featured[0]?.title).toBe('Juego de prueba');
+    expect(discover.rows[0]).toMatchObject({ id: 'recent' });
+    expect(parseGenres(await get('/genres'))).toEqual([
+      { name: 'Aventura', count: 1 },
+      { name: 'Indie', count: 1 },
+    ]);
+    expect(parseGamePage(await get('/games?genre=Indie')).total).toBe(1);
+    const { id } = await firstGame();
+    expect(parseGamePage(await get(`/games?ids=${id},no-existe`)).total).toBe(1);
+    expect(parseGamePage(await get('/games?ids=')).total).toBe(0);
   });
 });
 

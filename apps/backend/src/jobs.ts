@@ -5,7 +5,7 @@ export type JobState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelle
 
 export interface Job {
   id: string;
-  kind: 'scan' | 'verify';
+  kind: 'scan' | 'verify' | 'info';
   label: string;
   state: JobState;
   /** De 0 a 1, o null si no se conoce el total. */

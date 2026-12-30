@@ -22,6 +22,7 @@ const schema = z.object({
   VAULT5_LIBRARY_DIR: z.string().default('./library'),
   VAULT5_ADMIN_TOKEN: secret('VAULT5_ADMIN_TOKEN'),
   VAULT5_SECRET_KEY: secret('VAULT5_SECRET_KEY'),
+  VAULT5_GAME_INFO: z.enum(['manual', 'auto', 'off']).default('manual'),
   VAULT5_TRUST_PROXY: flag,
   VAULT5_CORS_ORIGINS: z
     .string()
@@ -43,6 +44,8 @@ export interface Config {
   libraryDir: string;
   adminToken: string;
   secretKey: string;
+  /** Cuándo se buscan descripciones y capturas en Steam. */
+  gameInfo: 'manual' | 'auto' | 'off';
   trustProxy: boolean;
   corsOrigins: string[];
 }
@@ -62,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     libraryDir: resolve(value.VAULT5_LIBRARY_DIR),
     adminToken: value.VAULT5_ADMIN_TOKEN,
     secretKey: value.VAULT5_SECRET_KEY,
+    gameInfo: value.VAULT5_GAME_INFO,
     trustProxy: value.VAULT5_TRUST_PROXY,
     corsOrigins: value.VAULT5_CORS_ORIGINS,
   };

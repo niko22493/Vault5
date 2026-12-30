@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ContractError, parseGameDetail, parseGamePage, parseServerAddress } from './index.ts';
+import {
+  ContractError,
+  parseDiscover,
+  parseGameDetail,
+  parseGamePage,
+  parseServerAddress,
+} from './index.ts';
 
 describe('parseServerAddress', () => {
   it.each([
@@ -41,6 +47,13 @@ describe('validadores', () => {
     platform: 'ps4',
     sizeBytes: 10,
     coverPath: null,
+    backdropPath: null,
+    description: 'Una demo.',
+    genres: ['Acción'],
+    year: 2024,
+    score: 80,
+    developer: null,
+    screenshots: ['/api/v1/games/g1/media/m1?exp=1&sig=a'],
     integrity: 'unverified',
     addedAt: '2026-01-01T00:00:00.000Z',
     notes: '',
@@ -53,7 +66,22 @@ describe('validadores', () => {
     expect(parseGameDetail({ ...detail, extra: true })).toEqual(detail);
   });
 
+  it('entiende a un servidor anterior a las descripciones y capturas', () => {
+    const added = 'backdropPath description genres year score developer screenshots'.split(' ');
+    const old = Object.fromEntries(Object.entries(detail).filter(([key]) => !added.includes(key)));
+    expect(parseGameDetail(old)).toMatchObject({ description: '', genres: [], screenshots: [] });
+  });
+
+  it('valida la portada de Descubrir', () => {
+    const row = { id: 'recent', title: 'Añadidos hace poco', items: [detail] };
+    expect(parseDiscover({ featured: [detail], rows: [row] }).rows[0]?.items).toHaveLength(1);
+    expect(() => parseDiscover({ featured: [], rows: [{ ...row, items: [{}] }] })).toThrow(
+      'rows[0].items[0].id',
+    );
+  });
+
   it.each([
+    ['captura en otro host', { screenshots: ['https://malo.example/x.jpg'] }],
     ['tamaño negativo', { sizeBytes: -1 }],
     ['plataforma desconocida', { platform: 'ps3' }],
     ['descarga en otro host', { downloadPath: 'https://malo.example/x' }],

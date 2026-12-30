@@ -1,14 +1,19 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
+import { ApiError } from './errors.ts';
+import type { GameInfo, GameInfoProvider } from './game-info.ts';
 import type { Job, JobQueue } from './jobs.ts';
 import { readPackageMetadata, type ReadAt } from './pkg-metadata.ts';
 import { providerFor } from './providers/registry.ts';
 import { normalizePath, type SourceProvider, type SourceStat } from './providers/types.ts';
-import type { Game, NewGame, Source, Store } from './store.ts';
+import type { Game, GameChanges, MediaKind, NewGame, Source, Store } from './store.ts';
 
 const STAT_TTL_MS = 30_000;
 const MAX_SCAN_DEPTH = 8;
 const MAX_SCAN_FILES = 10_000;
+/** Steam limita las consultas a unas 200 cada 5 minutos, y cada juego gasta dos. */
+const INFO_PAUSE_MS = 3_000;
+const MAX_INFO_FAILURES = 3;
 
 export type ProviderFactory = (source: Source) => SourceProvider;
 
@@ -28,17 +33,38 @@ async function readRange(
   return Buffer.concat(parts);
 }
 
-/** Une el catálogo con los orígenes: localizar, importar, escanear y verificar. */
+export interface InfoOptions {
+  /** null si está desactivado. */
+  provider: GameInfoProvider | null;
+  /** Buscar también al terminar un escaneo. */
+  automatic: boolean;
+  pauseMs?: number;
+}
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish);
+  });
+
+/** Une el catálogo con los orígenes: localizar, importar, escanear, verificar y documentar. */
 export class Library {
   private readonly store: Store;
   private readonly jobs: JobQueue;
   private readonly createProvider: ProviderFactory;
+  private readonly info: InfoOptions;
   private readonly stats = new Map<string, { expires: number; stat: Promise<SourceStat> }>();
 
-  constructor(store: Store, jobs: JobQueue, createProvider: ProviderFactory) {
+  constructor(store: Store, jobs: JobQueue, createProvider: ProviderFactory, info: InfoOptions) {
     this.store = store;
     this.jobs = jobs;
     this.createProvider = createProvider;
+    this.info = info;
   }
 
   provider(source: Source): SourceProvider {
@@ -119,7 +145,11 @@ export class Library {
       });
     }
     if (metadata.icon && game.coverUpdatedAt === null) {
-      this.store.setCover(game.id, 'image/png', metadata.icon);
+      this.store.setCover(game.id, { mime: 'image/png', data: metadata.icon }, 'package');
+    }
+    if (metadata.backdrop && game.backdropId === null) {
+      const image = { mime: 'image/png', data: metadata.backdrop };
+      this.store.addMedia(game.id, 'backdrop', image, 'package');
     }
     this.invalidate();
     return this.store.getGame(game.id) as Game;
@@ -151,8 +181,95 @@ export class Library {
         // Un paquete ilegible no debe impedir importar los demás.
         await this.importGame(source, path).catch(() => (failed += 1));
       }
+      if (this.info.automatic && this.store.gamesWithoutInfo(false).length > 0) {
+        this.findMissingInfo(false);
+      }
       const summary = `${files.length - failed} paquetes en el catálogo`;
       return failed > 0 ? `${summary}; ${failed} no se pudieron leer` : summary;
+    });
+  }
+
+  /** Busca la ficha de un juego. Con `query` manda el usuario y se sustituye lo que hubiera. */
+  findInfo(game: Game, query: string | null): Job {
+    const provider = this.infoProvider();
+    return this.jobs.add('info', `Buscar ficha de ${game.title}`, async ({ signal, report }) => {
+      report(null, 'Consultando Steam');
+      const info = query
+        ? await provider.lookup(query, signal)
+        : await provider.find(game.title, signal);
+      signal.throwIfAborted();
+      this.applyInfo(game.id, info, query !== null);
+      if (!info) throw new Error('No hay ningún juego con ese título en Steam.');
+      return `Ficha de ${info.title}`;
+    });
+  }
+
+  /** Busca las fichas que faltan. Con `retry` insiste en los juegos que no se encontraron. */
+  findMissingInfo(retry: boolean): Job {
+    const provider = this.infoProvider();
+    return this.jobs.add('info', 'Buscar fichas', async ({ signal, report }) => {
+      const ids = this.store.gamesWithoutInfo(retry);
+      let found = 0;
+      let failures = 0;
+      for (const [index, id] of ids.entries()) {
+        const game = this.store.getGame(id);
+        if (!game) continue;
+        report(index / ids.length, `Buscando ${game.title}`);
+        try {
+          const info = await provider.find(game.title, signal);
+          signal.throwIfAborted();
+          this.applyInfo(id, info, false);
+          if (info) found += 1;
+          failures = 0;
+        } catch (error) {
+          signal.throwIfAborted();
+          failures += 1;
+          if (failures >= MAX_INFO_FAILURES) throw error;
+        }
+        if (index < ids.length - 1) await pause(this.info.pauseMs ?? INFO_PAUSE_MS, signal);
+        signal.throwIfAborted();
+      }
+      return `${found} de ${ids.length} fichas encontradas`;
+    });
+  }
+
+  private infoProvider(): GameInfoProvider {
+    if (this.info.provider) return this.info.provider;
+    throw new ApiError(
+      409,
+      'INFO_DISABLED',
+      'La búsqueda de fichas está desactivada con VAULT5_GAME_INFO.',
+    );
+  }
+
+  private applyInfo(id: string, info: GameInfo | null, replace: boolean): void {
+    this.store.transaction(() => {
+      // Se relee: el usuario pudo editar o borrar el juego durante la búsqueda.
+      const game = this.store.getGame(id);
+      if (!game) return;
+      const changes: GameChanges = { infoCheckedAt: new Date().toISOString() };
+      if (info) {
+        if (replace || game.description === '') changes.description = info.description;
+        if (replace || game.genres.length === 0) changes.genres = info.genres;
+        if (replace || game.developer === null) changes.developer = info.developer;
+        if (replace || game.year === null) changes.year = info.year;
+        if (replace || game.score === null) changes.score = info.score;
+        if (info.cover && game.coverOrigin !== 'user') {
+          this.store.setCover(id, info.cover, 'provider');
+        }
+        this.store.deleteMediaFrom(id, 'provider');
+        const kept = this.store.listMedia(id);
+        const missing = (kind: MediaKind) => !kept.some((media) => media.kind === kind);
+        if (info.backdrop && missing('backdrop')) {
+          this.store.addMedia(id, 'backdrop', info.backdrop, 'provider');
+        }
+        if (missing('screenshot')) {
+          for (const image of info.screenshots) {
+            this.store.addMedia(id, 'screenshot', image, 'provider');
+          }
+        }
+      }
+      this.store.updateGame(id, changes);
     });
   }
 

@@ -2,8 +2,8 @@
  * Metadatos de un paquete: los lee de la cabecera cuando el formato es conocido
  * (contenedor `\x7FCNT` de PS4) y, si no, los deduce del nombre del fichero.
  *
- * Solo se consultan entradas públicas (`param.sfo` e `icon0.png`), que van sin
- * cifrar. Los paquetes de PS5 usan otro contenedor que no se interpreta aquí: su
+ * Solo se consultan entradas públicas (`param.sfo`, `icon0.png`, `pic1.png` y
+ * `pic0.png`), que van sin cifrar. Los paquetes de PS5 usan otro contenedor que no se interpreta aquí: su
  * título y versión salen del nombre y se corrigen desde el panel.
  */
 import type { Platform } from '@vault5/contracts';
@@ -17,6 +17,8 @@ export interface PackageMetadata {
   version: string | null;
   platform: Platform;
   icon: Buffer | null;
+  /** Imagen apaisada que la consola pone de fondo. */
+  backdrop: Buffer | null;
 }
 
 const HEADER_BYTES = 0x80;
@@ -24,8 +26,13 @@ const ENTRY_BYTES = 32;
 const MAX_ENTRIES = 4096;
 const PARAM_SFO = 0x1000;
 const ICON0_PNG = 0x1200;
+const PIC1_PNG = 0x1006;
+const PIC0_PNG = 0x1220;
 const MAX_SFO_BYTES = 64 * 1024;
-const MAX_ICON_BYTES = 5 * 1024 * 1024;
+
+/** Límites de las imágenes en la consola, según docs/IMAGES.md de ps5-react. */
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 5_000_000;
 
 const TITLE_ID = /(?:CUSA|PPSA|PCAS|PCJS|PLAS|PLJS|NPXS)\d{5}/i;
 
@@ -53,6 +60,7 @@ export function metadataFromFileName(fileName: string): PackageMetadata {
     version,
     platform: platformOf(titleId),
     icon: null,
+    backdrop: null,
   };
 }
 
@@ -122,18 +130,36 @@ export async function readPackageMetadata(
     result.title = sfo.get('TITLE') || result.title;
     result.version = sfo.get('APP_VER') || sfo.get('VERSION') || result.version;
   }
-  const icon = await readEntry(ICON0_PNG, MAX_ICON_BYTES);
-  if (icon && imageMime(icon) === 'image/png') result.icon = icon;
+  const readImage = async (wanted: number): Promise<Buffer | null> => {
+    const image = await readEntry(wanted, MAX_IMAGE_BYTES);
+    return image && consoleImageMime(image) !== null ? image : null;
+  };
+  result.icon = await readImage(ICON0_PNG);
+  result.backdrop = (await readImage(PIC1_PNG)) ?? (await readImage(PIC0_PNG));
   return result;
 }
 
-/** Tipo real según los primeros bytes: no se confía en lo que diga el cliente. */
-export function imageMime(data: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | null {
-  if (data.length < 12) return null;
-  if (data.readUInt32BE(0) === 0x89504e47) return 'image/png';
-  if (data.readUInt32BE(0) >>> 8 === 0xffd8ff) return 'image/jpeg';
-  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') {
-    return 'image/webp';
+function jpegPixels(data: Buffer): number {
+  for (let at = 2; at + 9 < data.length && data[at] === 0xff;) {
+    const marker = data[at + 1] as number;
+    // SOF0 a SOF15, salvo las tablas DHT, JPG y DAC, que comparten el rango.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return data.readUInt16BE(at + 5) * data.readUInt16BE(at + 7);
+    }
+    at += 2 + data.readUInt16BE(at + 2);
   }
-  return null;
+  return 0;
+}
+
+/**
+ * Tipo real de una imagen que la consola sabe dibujar, o null. Se mira el contenido, no lo que diga
+ * el cliente: solo PNG y JPEG, y dentro de los límites de ps5-react.
+ */
+export function consoleImageMime(data: Buffer): 'image/png' | 'image/jpeg' | null {
+  if (data.length < 24 || data.length > MAX_IMAGE_BYTES) return null;
+  const png = data.readUInt32BE(0) === 0x89504e47;
+  if (!png && data.readUInt32BE(0) >>> 8 !== 0xffd8ff) return null;
+  const pixels = png ? data.readUInt32BE(16) * data.readUInt32BE(20) : jpegPixels(data);
+  if (pixels === 0 || pixels > MAX_IMAGE_PIXELS) return null;
+  return png ? 'image/png' : 'image/jpeg';
 }

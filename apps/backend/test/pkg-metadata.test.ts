@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { imageMime, metadataFromFileName, readPackageMetadata } from '../src/pkg-metadata.ts';
+import {
+  MAX_IMAGE_BYTES,
+  consoleImageMime,
+  metadataFromFileName,
+  readPackageMetadata,
+} from '../src/pkg-metadata.ts';
 import { PNG, fakePackage } from './fixtures.ts';
 
 const readerOf = (data: Buffer) => async (offset: number, length: number) =>
@@ -23,8 +28,8 @@ describe('metadataFromFileName', () => {
 });
 
 describe('readPackageMetadata', () => {
-  it('lee título, versión e icono de la cabecera', async () => {
-    const data = fakePackage({ TITLE: 'Título real', APP_VER: '01.07' });
+  it('lee título, versión, icono y fondo de la cabecera', async () => {
+    const data = fakePackage({ TITLE: 'Título real', APP_VER: '01.07' }, 0, true);
     expect(await readPackageMetadata('x.pkg', data.length, readerOf(data))).toEqual({
       title: 'Título real',
       titleId: 'CUSA00001',
@@ -32,6 +37,7 @@ describe('readPackageMetadata', () => {
       version: '01.07',
       platform: 'ps4',
       icon: PNG,
+      backdrop: PNG,
     });
   });
 
@@ -55,12 +61,26 @@ describe('readPackageMetadata', () => {
   });
 });
 
-describe('imageMime', () => {
+describe('consoleImageMime', () => {
+  /** Cabecera de un JPEG con un segmento APP0 antes del tamaño. */
+  const jpeg = (width: number, height: number) => {
+    const data = Buffer.alloc(40);
+    data.set([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8]);
+    data.writeUInt16BE(height, 13);
+    data.writeUInt16BE(width, 15);
+    return data;
+  };
+
   it('se guía por el contenido', () => {
-    expect(imageMime(PNG)).toBe('image/png');
-    expect(imageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe(
-      'image/jpeg',
-    );
-    expect(imageMime(Buffer.from('<svg onload="alert(1)">'))).toBeNull();
+    expect(consoleImageMime(PNG)).toBe('image/png');
+    expect(consoleImageMime(jpeg(1920, 1080))).toBe('image/jpeg');
+    expect(consoleImageMime(Buffer.from('<svg onload="alert(1)"></svg>'))).toBeNull();
+    expect(consoleImageMime(Buffer.from([0xff, 0xd8, 0xff]))).toBeNull();
+  });
+
+  it('rechaza lo que la consola no puede dibujar', () => {
+    expect(consoleImageMime(jpeg(3840, 2160))).toBeNull();
+    expect(consoleImageMime(Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_BYTES)]))).toBeNull();
+    expect(consoleImageMime(Buffer.from('RIFF....WEBPVP8 ............'))).toBeNull();
   });
 });
