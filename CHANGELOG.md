@@ -2,6 +2,18 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.3.0](https://github.com/niko22493/Vault5/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Novedades
+
+* **backend:** fichas de PlayStation Store en lugar de Steam, buscadas por el ID del paquete ([66c38c7](https://github.com/niko22493/Vault5/commit/66c38c731dec0fbe43291c322547d6fc0704c2cd))
+
+
+### Correcciones
+
+* **tienda:** la ficha muestra la compañía en lugar del desarrollador ([b170482](https://github.com/niko22493/Vault5/commit/b17048207e853eb0ed8fbee338e1d5d76b913ed3))
+
 ## [0.2.0](https://github.com/niko22493/Vault5/compare/v0.1.0...v0.2.0) (2026-12-30)
 
 
