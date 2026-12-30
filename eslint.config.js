@@ -54,6 +54,7 @@ export default tseslint.config(
         sessionStorage: 'readonly',
         navigator: 'readonly',
         FormData: 'readonly',
+        URLSearchParams: 'readonly',
         TextDecoder: 'readonly',
         AbortController: 'readonly',
         setTimeout: 'readonly',

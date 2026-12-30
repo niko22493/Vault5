@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vault5: administración</title>
+    <link rel="stylesheet" href="/admin/panel.css" />
+  </head>
+  <body>
+    <main id="login" class="login" hidden>
+      <form id="login-form" class="stack">
+        <h1>Vault5</h1>
+        <label>
+          Token de administrador
+          <input name="token" type="password" autocomplete="off" required />
+        </label>
+        <p class="hint">
+          Es el valor de <code>VAULT5_ADMIN_TOKEN</code> en el fichero .env del servidor.
+        </p>
+        <button class="primary">Entrar</button>
+        <p class="error" role="alert"></p>
+      </form>
+    </main>
+
+    <div id="app" hidden>
+      <header class="top">
+        <h1>Vault5</h1>
+        <nav aria-label="Secciones">
+          <button data-view="games">Juegos</button>
+          <button data-view="sources">Orígenes</button>
+          <button data-view="devices">Consolas</button>
+          <button data-view="jobs">Trabajos</button>
+        </nav>
+        <button id="logout" class="quiet">Salir</button>
+      </header>
+      <main id="view" tabindex="-1"></main>
+    </div>
+
+    <dialog id="dialog"></dialog>
+    <p id="toast" role="status" hidden></p>
+    <script type="module" src="/admin/panel.js"></script>
+  </body>
+</html>
