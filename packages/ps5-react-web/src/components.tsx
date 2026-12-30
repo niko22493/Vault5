@@ -217,8 +217,19 @@ export interface ScrollViewProps {
 }
 
 export function ScrollView({ horizontal = false, style, children }: ScrollViewProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  // La consola solo cuenta el ancho de los hijos directos: lo que sobresale de ellos no se alcanza.
+  useEffect(() => {
+    if (!horizontal) return;
+    for (const child of ref.current?.children ?? []) {
+      if (child.scrollWidth > child.clientWidth + 1 && child.clientWidth > 0) {
+        console.error('ps5-react no desplazaría esta fila: da un ancho a su contenido', child);
+      }
+    }
+  });
   return (
     <div
+      ref={ref}
       {...{ [SCROLL_ATTRIBUTE]: horizontal ? 'x' : 'y' }}
       style={{
         ...BOX,
@@ -233,6 +244,9 @@ export function ScrollView({ horizontal = false, style, children }: ScrollViewPr
     </div>
   );
 }
+
+/** Las medidas de la lista van en una pantalla lógica de 1280 px de ancho, no en píxeles. */
+const LIST_SCALE = 1920 / 1280;
 
 export interface VirtualListProps<T> {
   data: T[];
@@ -266,15 +280,26 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
     data.slice(row * numColumns, (row + 1) * numColumns),
   );
   return (
-    <div ref={ref} style={{ ...BOX, rowGap: props.rowGap }}>
+    <div ref={ref} style={{ ...BOX, rowGap: (props.rowGap ?? 0) * LIST_SCALE }}>
       {rows.map((items, row) => (
-        <div key={row} style={{ ...BOX, flexDirection: 'row', columnGap: props.columnGap }}>
+        <div
+          key={row}
+          style={{
+            ...BOX,
+            flexDirection: 'row',
+            columnGap: (props.columnGap ?? 0) * LIST_SCALE,
+          }}
+        >
           {items.map((item, column) => {
             const index = row * numColumns + column;
             return (
               <div
                 key={keyExtractor(item, index)}
-                style={{ ...BOX, height: itemHeight, flex: numColumns === 1 ? 1 : undefined }}
+                style={{
+                  ...BOX,
+                  height: itemHeight * LIST_SCALE,
+                  flex: numColumns === 1 ? 1 : undefined,
+                }}
               >
                 {renderItem({ item, index })}
               </div>

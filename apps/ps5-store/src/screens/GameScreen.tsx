@@ -36,6 +36,7 @@ const COVER = { width: 330, height: 440 };
 const COLUMN = 1060;
 const BACKDROP = { left: 320, width: screen.width - 320, height: 760 };
 const SHOT = { width: 480, height: 270 };
+const SHOT_GAP = 26;
 
 const INTEGRITY: Record<IntegrityState, string> = {
   verified: 'Verificada',
@@ -131,7 +132,15 @@ function Screenshots({ urls, onOpen }: { urls: string[]; onOpen: (index: number)
             height: SHOT.height + BLEED * 2,
           }}
         >
-          <View style={{ flexDirection: 'row', gap: 26, padding: BLEED }}>
+          <View
+            style={{
+              // Sin un ancho explícito, la consola no sabe que hay más que desplazar.
+              width: urls.length * (SHOT.width + SHOT_GAP) - SHOT_GAP + BLEED + screen.margin,
+              flexDirection: 'row',
+              gap: SHOT_GAP,
+              padding: BLEED,
+            }}
+          >
             {urls.map((url, index) => (
               <Shot key={url} url={url} onPress={() => onOpen(index)} />
             ))}

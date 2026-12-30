@@ -16,6 +16,8 @@ import { CARD_TEXT_HEIGHT, GameCard, PLATFORM_LABEL, coverHeight } from '../ui/G
 import { BLEED, color, contentHeight, contentWidth, screen, type } from '../ui/theme.ts';
 import { Button, Hints, Notice, Overlay, Pill, SECTION_HINT } from '../ui/widgets.tsx';
 
+/** VirtualList mide en una pantalla lógica de 1280 px; el resto de la interfaz, en píxeles. */
+const LIST_SCALE = screen.width / 1280;
 const COLUMNS = 6;
 const GAP = 32;
 const CARD_WIDTH = Math.floor((contentWidth - GAP * (COLUMNS - 1)) / COLUMNS);
@@ -287,10 +289,10 @@ function GameGrid(props: {
               data={items}
               renderItem={renderItem}
               keyExtractor={(game) => game.id}
-              itemHeight={coverHeight(CARD_WIDTH) + CARD_TEXT_HEIGHT}
+              itemHeight={(coverHeight(CARD_WIDTH) + CARD_TEXT_HEIGHT) / LIST_SCALE}
               numColumns={COLUMNS}
-              rowGap={20}
-              columnGap={GAP}
+              rowGap={20 / LIST_SCALE}
+              columnGap={GAP / LIST_SCALE}
               onEndReached={loadMore}
             />
           </ScrollView>

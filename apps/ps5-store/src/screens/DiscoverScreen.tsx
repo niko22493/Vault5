@@ -132,7 +132,15 @@ function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus
             height: coverHeight(CARD_WIDTH) + CARD_TEXT_HEIGHT + BLEED * 2,
           }}
         >
-          <View style={{ flexDirection: 'row', gap: CARD_GAP, padding: BLEED }}>
+          <View
+            style={{
+              // Sin un ancho explícito, la consola no sabe que hay más que desplazar.
+              width: row.items.length * (CARD_WIDTH + CARD_GAP) - CARD_GAP + BLEED * 2,
+              flexDirection: 'row',
+              gap: CARD_GAP,
+              padding: BLEED,
+            }}
+          >
             {row.items.map((game) => (
               <GameCard
                 key={game.id}
