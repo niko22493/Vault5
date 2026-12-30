@@ -251,7 +251,7 @@ function About({ game }: { game: GameDetail }) {
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 22, columnGap: 36 }}>
-        <Fact label="Desarrollador" value={game.developer} />
+        <Fact label="Compañía" value={game.developer} />
         <Fact label="ID" value={game.titleId} />
         <Fact label="Versión" value={game.version} />
         <Fact label="Tamaño" value={formatBytes(game.sizeBytes)} />
