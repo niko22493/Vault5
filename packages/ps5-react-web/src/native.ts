@@ -290,10 +290,22 @@ export interface KeyboardResult {
   text: string;
 }
 
+let keyboardOpen = false;
+
 export const Keyboard = {
   available: true,
-  open(options: KeyboardOptions = {}): Promise<KeyboardResult> {
-    if (!simulation.keyboard) return Promise.resolve({ status: 'aborted', text: '' });
-    return simulation.keyboard(options);
+  get isOpen(): boolean {
+    return keyboardOpen;
+  },
+  async open(options: KeyboardOptions = {}): Promise<KeyboardResult> {
+    // Como en la consola: abrir un segundo teclado es un error de programación.
+    if (keyboardOpen) throw new Error('Ya hay un teclado abierto');
+    if (!simulation.keyboard) return { status: 'aborted', text: '' };
+    keyboardOpen = true;
+    try {
+      return await simulation.keyboard(options);
+    } finally {
+      keyboardOpen = false;
+    }
   },
 };

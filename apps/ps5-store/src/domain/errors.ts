@@ -1,0 +1,48 @@
+export type AppErrorCode =
+  | 'NETWORK'
+  | 'AUTH'
+  | 'NOT_FOUND'
+  | 'SERVER'
+  | 'BAD_RESPONSE'
+  | 'INCOMPATIBLE'
+  | 'INVALID_CODE'
+  | 'NO_PROFILE'
+  | 'NO_SPACE'
+  | 'CHECKSUM'
+  | 'INTERRUPTED'
+  | 'INSTALLER_UNAVAILABLE'
+  | 'INSTALL_FAILED'
+  | 'UNKNOWN';
+
+/** Fallos que suelen resolverse solos: la cola los reintenta sin preguntar. */
+const TRANSIENT: AppErrorCode[] = ['NETWORK', 'SERVER'];
+
+/** Error con un mensaje que se puede mostrar tal cual en la tele. */
+export class AppError extends Error {
+  readonly code: AppErrorCode;
+
+  constructor(code: AppErrorCode, message: string) {
+    super(message);
+    this.name = 'AppError';
+    this.code = code;
+  }
+
+  get transient(): boolean {
+    return TRANSIENT.includes(this.code);
+  }
+}
+
+export function toAppError(error: unknown): AppError {
+  if (error instanceof AppError) return error;
+  return new AppError('UNKNOWN', error instanceof Error ? error.message : String(error));
+}
+
+export function errorForStatus(status: number): AppError {
+  if (status === 401 || status === 403) {
+    return new AppError('AUTH', 'El servidor ya no reconoce esta consola. Vuelve a emparejarla.');
+  }
+  if (status === 404) {
+    return new AppError('NOT_FOUND', 'El servidor ya no encuentra este juego en su origen.');
+  }
+  return new AppError('SERVER', `El servidor respondió con un error (HTTP ${status}).`);
+}

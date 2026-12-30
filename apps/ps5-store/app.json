@@ -1,0 +1,11 @@
+{
+  "titleId": "PPSA99105",
+  "contentId": "IV9999-PPSA99105_00-VAULT5STORE00000",
+  "name": "Vault5",
+  "render": { "width": 1920, "height": 1080 },
+  "surface": { "width": 1920, "height": 1080 },
+  "timeoutSeconds": 0,
+  "networking": true,
+  "filesystemAccess": "console",
+  "textFonts": ["japanese", "symbols"]
+}

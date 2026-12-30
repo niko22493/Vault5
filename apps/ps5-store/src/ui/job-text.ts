@@ -1,0 +1,45 @@
+import { formatBytes, formatPercent, formatRemaining } from '../domain/format.ts';
+import { RETRY_DELAYS_MS, type QueueJob } from '../domain/queue.ts';
+
+/** Avance de la fase actual, o null si no se conoce. */
+export function jobFraction(job: QueueJob): number | null {
+  switch (job.state) {
+    case 'downloading':
+    case 'waiting':
+      return job.sizeBytes ? job.receivedBytes / job.sizeBytes : null;
+    case 'verifying':
+      return 1;
+    case 'installing':
+      return job.installFraction;
+    default:
+      return null;
+  }
+}
+
+/** Una frase que dice qué está pasando con el juego. */
+export function jobText(job: QueueJob): string {
+  const fraction = jobFraction(job);
+  switch (job.state) {
+    case 'queued':
+      return 'En cola';
+    case 'downloading': {
+      const total = job.sizeBytes ?? 0;
+      const remaining = formatRemaining(total - job.receivedBytes, job.bytesPerSecond);
+      const progress = `${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
+      if (remaining === null) return `Descargando: ${progress}`;
+      return `Descargando: ${progress} a ${formatBytes(job.bytesPerSecond)}/s, queda ${remaining}`;
+    }
+    case 'waiting':
+      return `Sin conexión. Reintento automático ${job.retries + 1} de ${RETRY_DELAYS_MS.length}`;
+    case 'verifying':
+      return 'Comprobando que la descarga está completa';
+    case 'installing':
+      return fraction === null ? 'Instalando' : `Instalando: ${formatPercent(fraction)}`;
+    case 'completed':
+      return 'Instalado';
+    case 'cancelled':
+      return 'Cancelado';
+    case 'failed':
+      return job.error?.message ?? 'No se pudo completar';
+  }
+}

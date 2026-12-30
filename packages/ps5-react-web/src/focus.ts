@@ -107,10 +107,12 @@ export function requestAutoFocus(element: HTMLElement): void {
   if (reachable(element)) setFocus(element);
 }
 
-/** Recorre los ámbitos de dentro hacia fuera hasta que uno consuma la acción. */
+/**
+ * Recorre los ámbitos de dentro hacia fuera hasta que uno consuma la acción. Sin foco
+ * no llega a nadie, igual que en ps5-react: toda pantalla necesita algo enfocable.
+ */
 function bubble(handle: (scope: FocusScopeNode) => boolean | undefined): boolean {
-  const start = current ?? activeTrap() ?? [...scopes.keys()].at(-1) ?? null;
-  for (let element = start; element; element = element.parentElement) {
+  for (let element = current; element; element = element.parentElement) {
     const scope = scopes.get(element);
     if (scope && handle(scope) === true) return true;
     if (element === activeTrap()) return false;
