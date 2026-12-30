@@ -17,6 +17,8 @@ export VAULT5_PS5_REACT_DIR="${VAULT5_PS5_REACT_DIR:-$HOME/ps5-react}"
 FRAMEWORK="$VAULT5_PS5_REACT_DIR"
 OUT="$(realpath -m "${1:-$(dirname "$0")/../dist/ps5}")"
 
+# La revisión de ps5-react con la que se ha probado Vault5.
+FRAMEWORK_REVISION=c1572f6
 # El SDK 0.42 que descarga ps5-react no reconoce firmwares posteriores al 13.60. Esta revisión, la
 # que ps5-react fija como sdkSource, llega hasta el 14.42.
 SDK_REVISION=dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
@@ -50,14 +52,18 @@ export PATH="$node_dir/bin:/usr/lib/llvm-18/bin:$PATH"
 
 step "3/7 Vault5 en $WORK"
 if [ -d "$WORK/.git" ]; then
-  git -C "$WORK" pull --ff-only
+  # Con un tag o un commit concretos, como en GitHub Actions, no hay rama que actualizar.
+  if git -C "$WORK" symbolic-ref --quiet HEAD >/dev/null; then git -C "$WORK" pull --ff-only; fi
 else
   git clone "$REPO" "$WORK"
 fi
 (cd "$WORK" && npm ci --no-audit --no-fund)
 
 step '4/7 ps5-react'
-[ -d "$FRAMEWORK/.git" ] || git clone https://github.com/JVK3R/ps5-react.git "$FRAMEWORK"
+if [ ! -d "$FRAMEWORK/.git" ]; then
+  git clone https://github.com/JVK3R/ps5-react.git "$FRAMEWORK"
+  git -C "$FRAMEWORK" checkout --quiet "$FRAMEWORK_REVISION"
+fi
 git -C "$FRAMEWORK" log -1 --format='Versión: %h %cs %s'
 [ -d "$FRAMEWORK/.venv" ] || python3 -m venv "$FRAMEWORK/.venv"
 # shellcheck disable=SC1091
