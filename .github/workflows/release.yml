@@ -1,0 +1,24 @@
+name: Versiones
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: versiones
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Mantiene un PR con el CHANGELOG. Al fusionarlo, crea el tag vX.Y.Z y la release.
+      # Con el token por defecto, ese PR no lanza la CI: ver CONTRIBUTING.md.
+      - uses: googleapis/release-please-action@v5.0.4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

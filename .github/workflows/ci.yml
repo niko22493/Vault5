@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  comprobar:
+    name: Comprobar (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  commits:
+    name: Mensajes de commit
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx commitlint --from "$BASE" --to "$HEAD" --verbose
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
+  smb:
+    name: Conector SMB contra Samba
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Preparar Samba
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes samba
+          node apps/backend/test/smb-fixture.ts "$RUNNER_TEMP/uno.pkg"
+          sudo install -D --mode=644 "$RUNNER_TEMP/uno.pkg" /srv/vault5/juegos/uno.pkg
+          printf '[vault5]\npath = /srv/vault5\nread only = yes\nvalid users = vault5\n' \
+            | sudo tee --append /etc/samba/smb.conf
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          sudo useradd --no-create-home --shell /usr/sbin/nologin vault5
+          printf '%s\n%s\n' "$password" "$password" | sudo smbpasswd -s -a vault5
+          sudo systemctl restart smbd
+          echo "VAULT5_TEST_SMB_PASSWORD=$password" >> "$GITHUB_ENV"
+      - run: npx vitest run apps/backend/test/smb.integration.test.ts
+        env:
+          VAULT5_TEST_SMB_HOST: 127.0.0.1
+          VAULT5_TEST_SMB_SHARE: vault5
+          VAULT5_TEST_SMB_USER: vault5
+
+  docker:
+    name: Imagen Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          # Solo se construye. Ni se publica ni se usan credenciales de ningún registro.
+          push: false
+          load: true
+          tags: vault5:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Arrancar y esperar al healthcheck
+        run: |
+          mkdir library
+          export VAULT5_ADMIN_TOKEN="$(openssl rand -hex 32)" VAULT5_SECRET_KEY="$(openssl rand -hex 32)"
+          docker compose up --detach --no-build --wait --wait-timeout 60
+          curl --fail --silent --show-error http://127.0.0.1:8787/api/v1/health
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8787/admin/
+          VAULT5_DOMAIN=vault.example.com \
+            docker compose -f docker-compose.yml -f docker-compose.proxy.yml config --quiet
