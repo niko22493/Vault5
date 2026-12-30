@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# En un pull request solo importa el último commit. En main cada commit se comprueba por separado.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   comprobar:
