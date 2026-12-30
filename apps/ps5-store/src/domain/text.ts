@@ -48,5 +48,5 @@ export function excerpt(text: string): string {
     if (utf8Length(`${short} ${word}…`) > MAX_TEXT_BYTES) break;
     short = short === '' ? word : `${short} ${word}`;
   }
-  return `${short}…`;
+  return `${short.replace(/[\s.,;:…]+$/, '')}…`;
 }

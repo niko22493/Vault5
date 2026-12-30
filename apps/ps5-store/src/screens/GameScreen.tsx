@@ -43,30 +43,45 @@ const INTEGRITY: Record<IntegrityState, string> = {
   mismatch: 'El hash no coincide',
 };
 
-function Actions(props: { game: GameDetail; profileId: string; job: QueueJob | null }) {
-  const { game, profileId, job } = props;
+/**
+ * Aparece antes que los datos completos (`game`) para tener el foco desde el principio. Si se pulsa
+ * mientras cargan, la descarga empieza en cuanto llegan.
+ */
+function Actions(props: {
+  summary: GameSummary;
+  game: GameDetail | null;
+  profileId: string;
+  job: QueueJob | null;
+}) {
+  const { summary, game, profileId, job } = props;
   const { queue } = useServices();
   const [confirming, setConfirming] = useState(false);
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => {
+    if (wanted && game && game.integrity !== 'mismatch') queue.add(profileId, game);
+  }, [wanted, game, profileId, queue]);
 
-  if (game.integrity === 'mismatch') return null;
+  if ((game ?? summary).integrity === 'mismatch') return null;
   return (
     <>
       {job && canCancel(job) ? (
-        <Button label="Cancelar descarga" onPress={() => setConfirming(true)} />
+        <Button autoFocus label="Cancelar descarga" onPress={() => setConfirming(true)} />
       ) : job && canRetry(job) ? (
-        <Button primary label="Reintentar" onPress={() => queue.retry(job.id)} />
+        <Button primary autoFocus label="Reintentar" onPress={() => queue.retry(job.id)} />
       ) : job?.state === 'installing' ? null : (
         <Button
           primary
           autoFocus
           icon="download"
-          label={job ? 'Instalar de nuevo' : 'Descargar e instalar'}
-          onPress={() => queue.add(profileId, game)}
+          label={
+            wanted && !game ? 'Preparando' : job ? 'Instalar de nuevo' : 'Descargar e instalar'
+          }
+          onPress={() => (game ? queue.add(profileId, game) : setWanted(true))}
         />
       )}
       {confirming && job ? (
         <ConfirmDialog
-          title={`¿Cancelar ${game.title}?`}
+          title={`¿Cancelar ${summary.title}?`}
           message="Se borrará lo que ya se ha descargado."
           confirmLabel="Cancelar descarga"
           keepLabel="Seguir descargando"
@@ -348,8 +363,8 @@ export function GameScreen(props: {
               />
             ) : (
               <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
-                {game ? <Actions game={game} profileId={profileId} job={job ?? null} /> : null}
-                {/* Siempre presente: garantiza que haya foco mientras carga o si no se puede instalar. */}
+                <Actions summary={summary} game={game} profileId={profileId} job={job ?? null} />
+                {/* Siempre presente: garantiza que haya foco cuando no se puede instalar. */}
                 <Button
                   autoFocus
                   icon={favorite ? 'heartFull' : 'heart'}

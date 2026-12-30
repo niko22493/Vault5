@@ -78,6 +78,7 @@ describe('textos largos', () => {
 
   it('resume sin cortar palabras', () => {
     expect(excerpt('  corto\n texto ')).toBe('corto texto');
+    expect(excerpt('Fin. '.repeat(80))).toMatch(/Fin…$/);
     const short = excerpt('palabra '.repeat(80));
     expect(short).toMatch(/palabra…$/);
     expect(utf8Length(short)).toBeLessThanOrEqual(MAX_TEXT_BYTES);
