@@ -5,51 +5,109 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SecretBox } from '../src/crypto.ts';
 import { buildDiscover } from '../src/discover.ts';
-import { SteamInfoProvider, plainText, titleKey } from '../src/game-info.ts';
+import {
+  PlayStationInfoProvider,
+  plainText,
+  storeDescription,
+  titleKey,
+} from '../src/game-info.ts';
 import { MIGRATIONS, Store } from '../src/store.ts';
 import { PNG } from './fixtures.ts';
 
 const signal = new AbortController().signal;
 const box = new SecretBox('clave-de-prueba-0123456789abcdefghij');
 
-/** Steam de mentira: responde según la ruta y anota lo que se le pide. */
-function fakeSteam(names: Record<number, string>, status = 200) {
+const productId = (titleId: string) => `EP0001-${titleId}_00-GRANJUEGO0000000`;
+const image = (path: string) => `https://vulcan.dl.playstation.net/ap/${path}`;
+
+interface FakeProduct {
+  name: string;
+  region?: string;
+  /** Otros ID con los que la tienda lo relaciona. */
+  aliases?: string[];
+  platform?: string;
+  category?: string;
+  /** Sin detalle en la API: solo aparece en búsquedas y en la web. */
+  webOnly?: boolean;
+}
+
+/** PlayStation Store de mentira: responde según la ruta y anota lo que se le pide. */
+function fakeStore(products: Record<string, FakeProduct>, status = 200) {
   const requests: string[] = [];
-  const answer = (url: URL): Response => {
-    if (url.hostname.endsWith('steamstatic.com')) return new Response(new Uint8Array(PNG));
-    if (url.pathname.endsWith('/storesearch/')) {
-      const items = Object.entries(names).map(([id, name]) => ({
-        type: 'app',
-        name,
-        id: Number(id),
-      }));
-      return Response.json({ items }, { status });
-    }
-    if (url.pathname.endsWith('/appdetails')) {
-      const id = url.searchParams.get('appids') ?? '';
-      const data = {
-        type: 'game',
-        name: names[Number(id)],
-        short_description: 'Explora &amp; <b>construye</b>.',
-        developers: ['Estudio'],
-        genres: [{ description: 'Aventura' }],
-        release_date: { date: '16 MAY 2011' },
-        metacritic: { score: 83 },
-        screenshots: [
-          { path_full: 'https://shared.akamai.steamstatic.com/a.jpg' },
-          { path_full: 'https://malo.example/b.jpg' },
-        ],
-      };
-      return Response.json({ [id]: { success: true, data } });
-    }
-    const assets = { asset_url_format: 'steam/${FILENAME}?t=1', library_capsule: 'cover.jpg' };
-    return Response.json({ response: { store_items: [{ assets }] } });
+  const summary = (titleId: string, { name, platform, category }: FakeProduct) => ({
+    id: productId(titleId),
+    name,
+    container_type: 'product',
+    top_category: category ?? 'downloadable_game',
+    playable_platform: [platform ?? 'PS4™'],
+    metadata: { genre: { values: ['ADVENTURE'] } },
+  });
+  const detail = (titleId: string, product: FakeProduct) => ({
+    ...summary(titleId, product),
+    long_desc: `<b>Consulta PlayStation.com/bc.</b><br>Explora &amp; construye en ${product.name}.`,
+    provider_name: 'Estudio',
+    release_date: '2011-05-16T00:00:00Z',
+    images: [{ type: 12, url: 'https://apollo2.dl.playstation.net/cdn/fondo.jpg' }],
+    mediaList: {
+      screenshots: [{ url: image('a.jpg') }, { url: 'https://malo.example/b.jpg' }],
+    },
+    metadata: { genre: { values: ['Aventura', 'Único'] } },
+    star_rating: { total: '10', score: '4.15' },
+  });
+  const page = (titleId: string, { name }: FakeProduct) => {
+    const script = (value: unknown) =>
+      `<script type="application/json">${JSON.stringify(value)}</script>`;
+    const key = `Product:${productId(titleId)}`;
+    return [
+      script({ otra: 'cosa' }),
+      '<script type="application/json">roto</script>',
+      script({ cache: { [key]: { name, publisherName: 'Editora', media: [null, { rol: 1 }] } } }),
+      script({
+        cache: {
+          [key]: {
+            descriptions: [{ type: 'LONG', value: 'Texto de la web.' }],
+            localizedGenres: [{ value: 'Puzles' }],
+            starRating: { averageRating: 4.5 },
+            personalizedMeta: { media: [{ role: 'PORTRAIT_BANNER', url: image('cover.png') }] },
+          },
+        },
+      }),
+    ].join('');
   };
-  const provider = new SteamInfoProvider(async (input) => {
+  const answer = (url: URL): Response => {
+    if (url.hostname === 'image.api.playstation.com') return new Response(new Uint8Array(PNG));
+    if (status !== 200) return new Response('', { status });
+    const all = Object.entries(products);
+    const api = /chihiro\/00_09_000\/(\w+)\/(\w\w)\/\w\w\/999\/(.+)$/.exec(url.pathname);
+    if (api) {
+      const [, kind, country, term] = api;
+      const here = all.filter(([, { region }]) => (region ?? 'ES') === country);
+      if (kind === 'tumbler') {
+        return Response.json({
+          links: [{ raro: true }, ...here.map((entry) => summary(...entry))],
+        });
+      }
+      const found = here.find(
+        ([titleId, { aliases, webOnly }]) =>
+          !webOnly &&
+          (kind === 'container'
+            ? term === productId(titleId)
+            : [titleId, ...(aliases ?? [])].includes(String(term).slice(0, 9))),
+      );
+      return found ? Response.json(detail(...found)) : new Response(null, { status: 204 });
+    }
+    const found = all.find(([titleId]) => url.pathname.endsWith(productId(titleId)));
+    if (found) return new Response(page(...found));
+    if (url.pathname.endsWith('/concept/77')) return new Response(productId('CUSA00010'));
+    return new Response(null, { status: 302, headers: { location: '/es-es/error' } });
+  };
+  const provider = new PlayStationInfoProvider(async (input) => {
     requests.push(String(input));
     return answer(new URL(String(input)));
   });
-  return { provider, requests };
+  const find = (title: string, titleId: string | null = null, contentId: string | null = null) =>
+    provider.find({ title, titleId, contentId }, signal);
+  return { provider, find, requests };
 }
 
 describe('textos', () => {
@@ -57,6 +115,7 @@ describe('textos', () => {
     expect(titleKey('Pokémon™: El Juego® – PS4')).toBe('pokemon el juego');
     expect(titleKey("Baldur's Gate 3")).toBe('baldurs gate 3');
     expect(titleKey('Juego - PlayStation®4 Edition')).toBe('juego');
+    expect(titleKey('Juego (PS4™ y PS5™)')).toBe('juego');
   });
 
   it('convierte el HTML en texto', () => {
@@ -65,41 +124,108 @@ describe('textos', () => {
   });
 });
 
-describe('SteamInfoProvider', () => {
-  it('traduce la ficha y solo descarga imágenes de Steam', async () => {
-    const { provider, requests } = fakeSteam({ 10: 'Gran Juego™' });
-    const info = await provider.find('Gran juego', signal);
+describe('descripción de la tienda', () => {
+  it('quita avisos, encabezados, listas y texto legal', () => {
+    const html = [
+      '<b>Para jugar en PS5, consulta PlayStation.com/bc.</b>',
+      'Con este producto podrás descargar la versión digital para PS4™.<br/>',
+      'EXPLORA <br/>Descubre un mundo enorme.<br/>- Modo foto.<br/>¡Y vuelve!',
+      'Sujeto a los Términos de servicio.<br/>Otra frase legal.',
+    ].join('<br/>');
+    expect(storeDescription(html)).toBe('Descubre un mundo enorme. ¡Y vuelve!');
+    expect(storeDescription('Sin punto final')).toBe('Sin punto final');
+  });
+
+  it('se queda en frases enteras', () => {
+    const text = storeDescription('Una frase de ejemplo. '.repeat(100));
+    expect(text.length).toBeLessThanOrEqual(600);
+    expect(text.endsWith('ejemplo.')).toBe(true);
+    expect(storeDescription('palabra '.repeat(200))).toMatch(/palabra…$/);
+  });
+});
+
+describe('PlayStationInfoProvider', () => {
+  it('busca por ID aunque el título sea otro y solo descarga imágenes de PlayStation', async () => {
+    const { find, requests } = fakeStore({ CUSA00010: { name: 'Gran Juego™' } });
+    const info = await find('dump_final_v2', 'CUSA00010');
     expect(info).toMatchObject({
       title: 'Gran Juego™',
-      description: 'Explora & construye .',
-      genres: ['Aventura'],
+      description: 'Explora & construye en Gran Juego™.',
+      genres: ['Puzles'],
       developer: 'Estudio',
       year: 2011,
       score: 83,
       cover: { mime: 'image/png' },
-      backdrop: null,
+      backdrop: { mime: 'image/png' },
     });
     expect(info?.screenshots).toHaveLength(1);
-    expect(requests.some((url) => url.includes('malo.example'))).toBe(false);
+    const images = requests.filter((url) => !url.startsWith('https://store.playstation.com/'));
+    expect(images.sort()).toEqual([
+      'https://image.api.playstation.com/cdn/fondo.jpg?w=1920',
+      'https://image.api.playstation.com/vulcan/ap/a.jpg?w=1280',
+      'https://image.api.playstation.com/vulcan/ap/cover.png?w=720',
+    ]);
   });
 
-  it('no confunde un juego con su continuación', async () => {
-    const { provider } = fakeSteam({ 10: 'Gran Juego 2', 11: 'Gran Juego Soundtrack' });
-    expect(await provider.find('Gran Juego', signal)).toBeNull();
+  it('prueba en otras regiones y empieza por la del paquete', async () => {
+    const { find, requests } = fakeStore({ CUSA00010: { name: 'Gran Juego', region: 'MX' } });
+    expect((await find('x', 'CUSA00010'))?.title).toBe('Gran Juego');
+    requests.length = 0;
+    await find('x', 'CUSA99999', 'JP0001-CUSA99999_00-GRANJUEGO0000000');
+    expect(requests[0]).toContain('/JP/ja/');
+  });
+
+  it('prefiere el juego a un lote que lo incluye', async () => {
+    const bundle = { name: 'Lote con monedas', aliases: ['CUSA00010'] };
+    const both = fakeStore({
+      CUSA00011: bundle,
+      CUSA00010: { name: 'Gran Juego', region: 'MX' },
+    });
+    expect((await both.find('Gran Juego', 'CUSA00010'))?.title).toBe('Gran Juego');
+    const only = fakeStore({ CUSA00011: bundle });
+    expect((await only.find('Gran Juego', 'CUSA00010'))?.title).toBe('Lote con monedas');
+  });
+
+  it('usa la página web si la API no tiene el detalle', async () => {
+    const { find } = fakeStore({ PPSA00010: { name: 'Nuevo', platform: 'PS5™', webOnly: true } });
+    expect(await find('Nuevo')).toMatchObject({
+      title: 'Nuevo',
+      description: 'Texto de la web.',
+      genres: ['Puzles'],
+      developer: 'Editora',
+      score: 90,
+    });
+    expect((await find('', null, productId('PPSA00010')))?.title).toBe('Nuevo');
+  });
+
+  it('por título no confunde continuaciones, complementos ni consolas antiguas', async () => {
+    const { find, provider } = fakeStore({
+      CUSA00012: { name: 'Gran Juego 2' },
+      CUSA00013: { name: 'Gran Juego', category: 'add_on' },
+      NPEB00014: { name: 'Gran Juego', platform: 'PS3™' },
+    });
+    expect(await find('Gran Juego')).toBeNull();
     // Si lo pide el usuario, sí vale el primer resultado.
     expect((await provider.lookup('Gran Juego', signal))?.title).toBe('Gran Juego 2');
   });
 
-  it('ignora la edición y acepta la dirección de la tienda', async () => {
-    const { provider } = fakeSteam({ 10: 'Gran Juego' });
-    expect((await provider.find('Gran Juego: Deluxe Edition', signal))?.title).toBe('Gran Juego');
-    const url = 'https://store.steampowered.com/app/10/Gran_Juego/';
-    expect((await provider.lookup(url, signal))?.title).toBe('Gran Juego');
+  it('acepta otra edición, un ID y las direcciones de la tienda', async () => {
+    const { find, provider } = fakeStore({ CUSA00010: { name: 'Gran Juego' } });
+    expect((await find('Gran Juego: Deluxe Edition'))?.title).toBe('Gran Juego');
+    for (const query of [
+      'cusa00010',
+      productId('CUSA00010'),
+      `https://store.playstation.com/es-es/product/${productId('CUSA00010')}`,
+      'https://store.playstation.com/es-es/concept/77',
+    ]) {
+      expect((await provider.lookup(query, signal))?.title).toBe('Gran Juego');
+    }
+    expect(await provider.lookup('CUSA99999', signal)).toBeNull();
   });
 
   it('explica el límite de consultas', async () => {
-    const { provider } = fakeSteam({}, 429);
-    await expect(provider.find('Gran Juego', signal)).rejects.toThrow('Espera unos minutos');
+    const { find } = fakeStore({}, 429);
+    await expect(find('Gran Juego')).rejects.toThrow('Espera unos minutos');
   });
 });
 

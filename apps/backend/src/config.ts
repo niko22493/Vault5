@@ -44,7 +44,7 @@ export interface Config {
   libraryDir: string;
   adminToken: string;
   secretKey: string;
-  /** Cuándo se buscan descripciones y capturas en Steam. */
+  /** Cuándo se buscan descripciones y capturas en PlayStation Store. */
   gameInfo: 'manual' | 'auto' | 'off';
   trustProxy: boolean;
   corsOrigins: string[];

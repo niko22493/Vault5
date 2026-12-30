@@ -48,7 +48,7 @@ const start = (extraEnv: Record<string, string> = {}) =>
     config: loadConfig({ ...env, VAULT5_LIBRARY_DIR: join(root, 'library'), ...extraEnv }),
     databaseFile: join(root, 'vault5.sqlite'),
     infoProvider: {
-      find: async (title) => (title === info.title ? info : null),
+      find: async ({ title }) => (title === info.title ? info : null),
       lookup: async (query) => ({ ...info, title: query, description: `Ficha de ${query}` }),
     },
   });

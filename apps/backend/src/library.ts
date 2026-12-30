@@ -11,7 +11,7 @@ import type { Game, GameChanges, MediaKind, NewGame, Source, Store } from './sto
 const STAT_TTL_MS = 30_000;
 const MAX_SCAN_DEPTH = 8;
 const MAX_SCAN_FILES = 10_000;
-/** Steam limita las consultas a unas 200 cada 5 minutos, y cada juego gasta dos. */
+/** Cortesía con PlayStation Store: una biblioteca grande no debe parecer un ataque. */
 const INFO_PAUSE_MS = 3_000;
 const MAX_INFO_FAILURES = 3;
 
@@ -193,13 +193,14 @@ export class Library {
   findInfo(game: Game, query: string | null): Job {
     const provider = this.infoProvider();
     return this.jobs.add('info', `Buscar ficha de ${game.title}`, async ({ signal, report }) => {
-      report(null, 'Consultando Steam');
-      const info = query
-        ? await provider.lookup(query, signal)
-        : await provider.find(game.title, signal);
+      report(null, 'Consultando PlayStation Store');
+      // Si el usuario no cambia el título propuesto, los ID del paquete son más fiables.
+      const known =
+        query === null || query === game.title ? await provider.find(game, signal) : null;
+      const info = known ?? (query === null ? null : await provider.lookup(query, signal));
       signal.throwIfAborted();
       this.applyInfo(game.id, info, query !== null);
-      if (!info) throw new Error('No hay ningún juego con ese título en Steam.');
+      if (!info) throw new Error('No se ha encontrado ese juego en PlayStation Store.');
       return `Ficha de ${info.title}`;
     });
   }
@@ -216,7 +217,7 @@ export class Library {
         if (!game) continue;
         report(index / ids.length, `Buscando ${game.title}`);
         try {
-          const info = await provider.find(game.title, signal);
+          const info = await provider.find(game, signal);
           signal.throwIfAborted();
           this.applyInfo(id, info, false);
           if (info) found += 1;

@@ -274,8 +274,8 @@ async function gamesView() {
   ];
 }
 
-const STEAM_NOTICE =
-  'La información viene de la tienda de Steam. Para buscarla, este servidor le envía el título de cada juego.';
+const STORE_NOTICE =
+  'La información viene de PlayStation Store. Para buscarla, este servidor le envía el ID y el título de cada juego.';
 
 /** Los títulos salen de la red local, así que siempre se avisa antes de buscar. */
 function findAllInfo({ pending, missing }) {
@@ -285,7 +285,7 @@ function findAllInfo({ pending, missing }) {
     h(
       'p',
       {},
-      `Se completarán la descripción, los géneros, la nota y las capturas de los juegos sin ficha. ${STEAM_NOTICE}`,
+      `Se completarán la descripción, los géneros, la nota y las capturas de los juegos sin ficha. ${STORE_NOTICE}`,
     ),
     form(
       'Buscar fichas',
@@ -311,7 +311,7 @@ function findAllInfo({ pending, missing }) {
 function findGameInfo(game) {
   openDialog(
     'Buscar ficha',
-    h('p', { class: 'hint' }, STEAM_NOTICE),
+    h('p', { class: 'hint' }, STORE_NOTICE),
     form(
       'Buscar ficha',
       async (data) => {
@@ -320,10 +320,10 @@ function findGameInfo(game) {
         toast('Buscando la ficha…');
       },
       field(
-        'Título o dirección en Steam',
+        'Título, ID o dirección en PlayStation Store',
         'query',
         { value: game.title, required: true, maxlength: 200 },
-        'Si el resultado es otro juego, pega la dirección de su página en Steam.',
+        'Si el resultado es otro juego, escribe su ID (CUSA o PPSA) o pega la dirección de su página en la tienda.',
       ),
     ),
   );
@@ -393,7 +393,8 @@ async function gameView(id) {
         h(
           'p',
           { class: game.description === '' ? 'hint' : '' },
-          game.description || 'Sin descripción. Búscala en Steam o escríbela más abajo.',
+          game.description ||
+            'Sin descripción. Búscala en PlayStation Store o escríbela más abajo.',
         ),
         h(
           'div',
@@ -486,7 +487,7 @@ function gameForm(game) {
       { class: 'fields' },
       field('Título', 'title', { value: game.title, required: true, maxlength: 200 }),
       field('Géneros', 'genres', { value: game.genres.join(', ') }, 'Separados por comas.'),
-      field('Desarrollador', 'developer', { value: game.developer, maxlength: 120 }),
+      field('Compañía', 'developer', { value: game.developer, maxlength: 120 }),
       field('Año', 'year', { value: game.year, type: 'number', min: 1950, max: 2100 }),
       field(
         'Nota',

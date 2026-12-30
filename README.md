@@ -16,7 +16,7 @@ los descarga e instala con el mando.
 - **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
 - **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
 - **Favoritos y descargas:** cola con progreso, reanudación, comprobación del hash y espacio libre.
-- **Panel web:** orígenes, consolas y edición de fichas, con búsqueda opcional en la tienda de Steam.
+- **Panel web:** orígenes, consolas y edición de fichas, con búsqueda opcional en PlayStation Store.
 
 ## Arquitectura
 
@@ -73,7 +73,7 @@ Necesitas Docker con Compose.
    **Biblioteca**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su
    ruta.
 6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, géneros y capturas. Envía los
-   títulos a Steam: [más detalles](docs/servidor.md#fichas-de-los-juegos).
+   ID y títulos a PlayStation Store: [más detalles](docs/servidor.md#fichas-de-los-juegos).
 
 En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, copias de seguridad,
 actualizaciones y seguridad.

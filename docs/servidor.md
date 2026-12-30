@@ -60,10 +60,10 @@ al ser de solo lectura, Docker no puede crearla.
 
 ## Fichas de los juegos
 
-La descripción, los géneros, el desarrollador, el año, la nota y las imágenes se pueden escribir a mano
-en la página de cada juego o buscar en la tienda de Steam, que no pide cuenta ni clave.
+La descripción, los géneros, la compañía, el año, la nota y las imágenes se pueden escribir a mano en la
+página de cada juego o buscar en PlayStation Store, que no pide cuenta ni clave.
 
-**Buscar en Steam envía allí el título de cada juego.** `VAULT5_GAME_INFO` decide cuándo ocurre:
+**Buscar envía a PlayStation Store el ID y el título de cada juego.** `VAULT5_GAME_INFO` decide cuándo ocurre:
 
 | Valor    | Comportamiento                                                   |
 | -------- | ---------------------------------------------------------------- |
@@ -71,9 +71,15 @@ en la página de cada juego o buscar en la tienda de Steam, que no pide cuenta n
 | `auto`   | También después de cada escaneo                                  |
 | `off`    | Nunca                                                            |
 
-- Solo se acepta un resultado cuyo título coincida. Si un juego no aparece o no está en Steam, abre su
-  página, pulsa **Buscar ficha** y escribe otro título o pega la dirección de su página en Steam.
-- Las imágenes se guardan en el servidor: la consola nunca se conecta a Steam.
+- Primero se busca por el ID del paquete (CUSA o PPSA) y, si no lo tiene, por un título idéntico. Se
+  consultan las tiendas de España, México y Estados Unidos, además de la región del paquete.
+- Si un juego no aparece, abre su página, pulsa **Buscar ficha** y escribe otro título, su ID o la
+  dirección de su página en la tienda. Los juegos retirados de la tienda pueden no estar.
+- La nota es la media de los jugadores, pasada de 5 estrellas a 100 puntos. La compañía es la que
+  publica el juego, y el año, el de su salida en PlayStation Store.
+- Se usa la web pública de la tienda, que no es una API documentada. Si Sony la cambia, la búsqueda
+  puede dejar de funcionar, pero las fichas guardadas se conservan.
+- Las imágenes se guardan en el servidor: la consola nunca se conecta a la tienda para verlas.
 - Las imágenes que subas tú no se sustituyen al buscar. Deben ser PNG o JPEG, de 4 MB y 5 megapíxeles
   como máximo, que es lo que admite la consola.
 
@@ -149,7 +155,7 @@ consola piden `Authorization: Bearer <token de la consola>` y las de administrac
 | `GET /api/v1/games/:id/cover`               | Firma   | Carátula, con la dirección firmada que da el catálogo                 |
 | `GET /api/v1/games/:id/media/:mediaId`      | Firma   | Fondo o captura                                                       |
 | `/api/v1/admin/sources`, `games`, `devices` | Admin   | Orígenes, juegos y consolas                                           |
-| `GET`, `POST /api/v1/admin/info`            | Admin   | Juegos sin ficha y búsqueda en Steam                                  |
+| `GET`, `POST /api/v1/admin/info`            | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                      |
 | `/api/v1/admin/jobs`, `events`              | Admin   | Trabajos y su progreso en directo (SSE)                               |
 
 Los tipos están en [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

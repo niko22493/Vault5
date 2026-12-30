@@ -21,7 +21,7 @@ import { SecretBox } from './crypto.ts';
 import { sendGame } from './download.ts';
 import { buildDiscover } from './discover.ts';
 import { ApiError, describeError, notFound } from './errors.ts';
-import { SteamInfoProvider, type GameInfoProvider } from './game-info.ts';
+import { PlayStationInfoProvider, type GameInfoProvider } from './game-info.ts';
 import { JobQueue, type Job } from './jobs.ts';
 import { Library, defaultProviderFactory, type ProviderFactory } from './library.ts';
 import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
@@ -125,7 +125,7 @@ export function createApp({ config, databaseFile, createProvider, infoProvider }
     jobs,
     createProvider ?? defaultProviderFactory(config.libraryDir),
     {
-      provider: config.gameInfo === 'off' ? null : (infoProvider ?? new SteamInfoProvider()),
+      provider: config.gameInfo === 'off' ? null : (infoProvider ?? new PlayStationInfoProvider()),
       automatic: config.gameInfo === 'auto',
       ...(infoProvider ? { pauseMs: 0 } : {}),
     },
