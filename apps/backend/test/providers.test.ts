@@ -7,7 +7,12 @@ import { FtpProvider, ftpConfigSchema } from '../src/providers/ftp.ts';
 import { HttpProvider, httpConfigSchema } from '../src/providers/http.ts';
 import { LocalProvider } from '../src/providers/local.ts';
 import { SftpProvider, sftpConfigSchema } from '../src/providers/sftp.ts';
-import type { SmbFile, SmbSession } from '../src/providers/smb-session.ts';
+import {
+  readDirectory,
+  type InternalOpen,
+  type SmbFile,
+  type SmbSession,
+} from '../src/providers/smb-session.ts';
 import { SmbProvider, readChunks, smbConfigSchema } from '../src/providers/smb.ts';
 import { normalizePath, type SourceProvider } from '../src/providers/types.ts';
 import {
@@ -246,10 +251,10 @@ describe('SMB (sesión simulada)', () => {
       list: async (path) =>
         path === 'juegos'
           ? [
-              { name: 'extra', isDirectory: true },
-              { name: 'uno.pkg', isDirectory: false },
+              { name: 'extra', isDirectory: true, size: 0 },
+              { name: 'uno.pkg', isDirectory: false, size: game.length },
             ]
-          : [{ name: 'dos.pkg', isDirectory: false }],
+          : [{ name: 'dos.pkg', isDirectory: false, size: 10 }],
       stat: async (path) => ({ size: find(path).length, modifiedAt: 1, isDirectory: false }),
       openFile: async (path) => {
         const data = find(path);
@@ -289,6 +294,46 @@ describe('SMB (sesión simulada)', () => {
     await expect(rejecting(fail('Error', 'ECONNREFUSED')).check()).rejects.toMatchObject({
       code: 'UNREACHABLE',
     });
+  });
+
+  it('repite el patrón de búsqueda en cada página, como exige Samba', async () => {
+    const entry = (name: string, size: number, attributes: number) => {
+      const text = Buffer.from(name, 'utf16le');
+      const head = Buffer.alloc(104);
+      head.writeBigUInt64LE(BigInt(size), 40);
+      head.writeUInt32LE(attributes, 56);
+      head.writeUInt32LE(text.length, 60);
+      return Buffer.concat([head, text]);
+    };
+    const pages = [entry('.', 0, 0x10), entry('extra', 0, 0x10), entry('uno.pkg', 5e9, 0x20)];
+    const reply = (status: number, page = Buffer.alloc(0)) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt16LE(9, 0);
+      head.writeUInt16LE(72, 2);
+      head.writeUInt32LE(page.length, 4);
+      return { header: { status }, body: Buffer.concat([head, page]) };
+    };
+    const send = async (_command: number, request: Buffer) => {
+      const patternLength = request.readUInt16LE(26);
+      if (patternLength === 0) return reply(0xc0000033);
+      const page = pages.shift();
+      return page ? reply(0, page) : reply(0x80000006);
+    };
+    const open: InternalOpen = {
+      meta: { endOfFile: 0n },
+      fileId: Buffer.alloc(16),
+      tree: {
+        treeId: 1,
+        encryptRequired: false,
+        session: { sessionId: 1n, makeSigning: () => undefined },
+        conn: { send },
+      },
+      close: async () => undefined,
+    };
+    expect(await readDirectory(open)).toEqual([
+      { name: 'extra', isDirectory: true, size: 0 },
+      { name: 'uno.pkg', isDirectory: false, size: 5e9 },
+    ]);
   });
 
   it('no lee por adelantado más que su ventana si el consumidor se detiene', async () => {

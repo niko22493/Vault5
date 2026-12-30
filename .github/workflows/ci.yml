@@ -66,6 +66,8 @@ jobs:
           sudo apt-get install --yes samba
           node apps/backend/test/smb-fixture.ts "$RUNNER_TEMP/uno.pkg"
           sudo install -D --mode=644 "$RUNNER_TEMP/uno.pkg" /srv/vault5/juegos/uno.pkg
+          sudo mkdir /srv/vault5/juegos/muchos
+          seq --format='/srv/vault5/juegos/muchos/paquete-%04g.pkg' 1500 | sudo xargs touch
           printf '[vault5]\npath = /srv/vault5\nread only = yes\nvalid users = vault5\n' \
             | sudo tee --append /etc/samba/smb.conf
           password="$(openssl rand -hex 16)"

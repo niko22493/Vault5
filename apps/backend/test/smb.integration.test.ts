@@ -1,7 +1,8 @@
 /**
  * Prueba contra un servidor Samba real. Solo se ejecuta si existe
  * VAULT5_TEST_SMB_HOST; en GitHub Actions lo define el trabajo `smb`.
- * El recurso debe contener `juegos/uno.pkg` con el contenido de `sampleData(700001)`.
+ * El recurso debe contener `juegos/uno.pkg` con el contenido de `sampleData(700001)`
+ * y `juegos/muchos` con 1500 ficheros.
  */
 import { describe, expect, it } from 'vitest';
 import { SmbProvider, smbConfigSchema } from '../src/providers/smb.ts';
@@ -32,6 +33,11 @@ describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
       size: game.length,
     });
     expect(await provider().stat('uno.pkg')).toMatchObject({ size: game.length });
+  });
+
+  it('lista una carpeta que ocupa varias páginas', async () => {
+    const names = (await provider().list('muchos')).map(({ name }) => name);
+    expect(new Set(names).size).toBe(1500);
   });
 
   it.each([

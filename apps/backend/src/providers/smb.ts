@@ -79,16 +79,12 @@ export class SmbProvider implements SourceProvider {
   list(path: string): Promise<SourceEntry[]> {
     return this.withSession(async (session) => {
       const folder = joinPath(this.config.path, path);
-      const result: SourceEntry[] = [];
-      for (const { name, isDirectory } of await session.list(folder)) {
-        result.push({
-          name,
-          path: joinPath(path, name),
-          type: isDirectory ? 'directory' : 'file',
-          size: isDirectory ? null : (await session.stat(joinPath(folder, name))).size,
-        });
-      }
-      return result;
+      return (await session.list(folder)).map(({ name, isDirectory, size }) => ({
+        name,
+        path: joinPath(path, name),
+        type: isDirectory ? 'directory' : 'file',
+        size: isDirectory ? null : size,
+      }));
     });
   }
 
