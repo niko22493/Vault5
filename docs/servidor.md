@@ -26,7 +26,7 @@
 
 - **Datos del juego.** Al escanear, el título, el ID, la versión y la carátula se leen del propio
   paquete cuando es de PS4. En los demás casos se deducen del nombre del fichero y puedes corregirlos
-  desde **Juegos**. Un nombre como `PPSA01234 Mi juego v01.05.pkg` da el mejor resultado.
+  desde **Biblioteca**. Un nombre como `PPSA01234 Mi juego v01.05.pkg` da el mejor resultado.
 - **Integridad.** **Verificar** lee el fichero entero y calcula su SHA-256. Si indicas el hash de
   referencia, un juego que no coincida queda bloqueado en la consola.
 - **HTTP.** Las cabeceras no se reenvían si el servidor redirige a otro dominio. Si el origen no admite
@@ -57,6 +57,25 @@ volumes:
 
 Define `NAS_USER` y `NAS_PASSWORD` en `.env`, y crea una carpeta `nas` vacía dentro de tu biblioteca:
 al ser de solo lectura, Docker no puede crearla.
+
+## Fichas de los juegos
+
+La descripción, los géneros, el desarrollador, el año, la nota y las imágenes se pueden escribir a mano
+en la página de cada juego o buscar en la tienda de Steam, que no pide cuenta ni clave.
+
+**Buscar en Steam envía allí el título de cada juego.** `VAULT5_GAME_INFO` decide cuándo ocurre:
+
+| Valor    | Comportamiento                                                   |
+| -------- | ---------------------------------------------------------------- |
+| `manual` | Solo al pulsar **Buscar fichas** en el panel. Es el valor normal |
+| `auto`   | También después de cada escaneo                                  |
+| `off`    | Nunca                                                            |
+
+- Solo se acepta un resultado cuyo título coincida. Si un juego no aparece o no está en Steam, abre su
+  página, pulsa **Buscar ficha** y escribe otro título o pega la dirección de su página en Steam.
+- Las imágenes se guardan en el servidor: la consola nunca se conecta a Steam.
+- Las imágenes que subas tú no se sustituyen al buscar. Deben ser PNG o JPEG, de 4 MB y 5 megapíxeles
+  como máximo, que es lo que admite la consola.
 
 ## Dominio y proxy inverso
 
@@ -118,15 +137,19 @@ Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…
 consola piden `Authorization: Bearer <token de la consola>` y las de administración, el de
 `VAULT5_ADMIN_TOKEN`.
 
-| Método y ruta                               | Acceso  | Uso                                                        |
-| ------------------------------------------- | ------- | ---------------------------------------------------------- |
-| `GET /api/v1/health`                        | Público | Estado, nombre y versión                                   |
-| `POST /api/v1/pair`                         | Código  | Cambia un código de emparejado por un token                |
-| `GET /api/v1/games`                         | Consola | Catálogo: `search`, `platform`, `sort`, `page`, `pageSize` |
-| `GET /api/v1/games/:id`                     | Consola | Ficha                                                      |
-| `GET`, `HEAD /api/v1/games/:id/download`    | Consola | Paquete, con `Range`, `If-Range` y `ETag`                  |
-| `GET /api/v1/games/:id/cover`               | Firma   | Carátula, con la dirección firmada que da el catálogo      |
-| `/api/v1/admin/sources`, `games`, `devices` | Admin   | Orígenes, juegos y consolas                                |
-| `/api/v1/admin/jobs`, `events`              | Admin   | Trabajos y su progreso en directo (SSE)                    |
+| Método y ruta                               | Acceso  | Uso                                                                   |
+| ------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| `GET /api/v1/health`                        | Público | Estado, nombre y versión                                              |
+| `POST /api/v1/pair`                         | Código  | Cambia un código de emparejado por un token                           |
+| `GET /api/v1/discover`                      | Consola | Destacados y filas de Descubrir                                       |
+| `GET /api/v1/genres`                        | Consola | Géneros y cuántos juegos tiene cada uno                               |
+| `GET /api/v1/games`                         | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `sort`, `page`, `pageSize` |
+| `GET /api/v1/games/:id`                     | Consola | Ficha                                                                 |
+| `GET`, `HEAD /api/v1/games/:id/download`    | Consola | Paquete, con `Range`, `If-Range` y `ETag`                             |
+| `GET /api/v1/games/:id/cover`               | Firma   | Carátula, con la dirección firmada que da el catálogo                 |
+| `GET /api/v1/games/:id/media/:mediaId`      | Firma   | Fondo o captura                                                       |
+| `/api/v1/admin/sources`, `games`, `devices` | Admin   | Orígenes, juegos y consolas                                           |
+| `GET`, `POST /api/v1/admin/info`            | Admin   | Juegos sin ficha y búsqueda en Steam                                  |
+| `/api/v1/admin/jobs`, `events`              | Admin   | Trabajos y su progreso en directo (SSE)                               |
 
 Los tipos están en [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

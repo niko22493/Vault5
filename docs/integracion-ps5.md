@@ -1,8 +1,14 @@
 # Integración con la PS5
 
 La tienda está escrita contra la API documentada de [ps5-react](https://github.com/JVK3R/ps5-react)
-0.2.0. **No se ha compilado con su cadena de herramientas ni se ha ejecutado en una consola.** Esta
-página explica cómo hacerlo y qué hay que comprobar.
+0.2.0. La versión 0.1.0 se ha probado en una consola con **firmware 14.23, kstuff y ShadowMount+**:
+arranca, se empareja con el servidor, descarga e instala un paquete pequeño de PS4. Esta página explica
+cómo compilarla y qué falta por comprobar.
+
+Si solo quieres usarla, no hace falta compilar: descarga el ZIP de la
+[última versión](https://github.com/niko22493/Vault5/releases/latest) y sigue desde
+[Probar en la consola](#probar-en-la-consola). GitHub Actions lo compila con el mismo script que se
+describe aquí.
 
 ## Preparar ps5-react
 
@@ -93,7 +99,7 @@ instalar. ps5-react solo documenta pruebas con firmware 13.60, kstuff y ShadowMo
    | Se abre y se ven bien las tildes        | Compilación, fuentes y registro      |
    | Responden cruceta, botones, L1, R1 y L2 | Mando y foco                         |
    | Encuentra el servidor y lo empareja     | Red, teclado y permisos de disco     |
-   | Aparece el catálogo con carátulas       | API e imágenes                       |
+   | Descubrir muestra carátulas             | API e imágenes                       |
    | Descarga un paquete pequeño             | Escritura en `/data/vault5/packages` |
    | Cierra y abre: el servidor sigue ahí    | Datos guardados                      |
    | Instala ese paquete                     | `Packages.install` y el cargador     |
@@ -120,9 +126,12 @@ Debe devolver `completed` solo cuando el fichero se pueda borrar; ante la duda, 
 
 Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. Al probarlos, anota modelo, firmware y cargador.
 
-- [ ] La aplicación arranca, se ven las tildes y responden todos los botones.
-- [ ] Existe `setTimeout` (`services.ts`).
-- [ ] Se puede escribir en `/data/vault5/packages`, donde se guardan las descargas.
+- [x] La aplicación arranca, se conecta, descarga e instala un paquete pequeño de PS4 (0.1.0, firmware
+      14.23, kstuff y ShadowMount+). Confirma también `setTimeout` y la escritura en
+      `/data/vault5/packages`.
+- [ ] El diseño nuevo (0.2.0): negrita, degradados, anillo de foco, carruseles y capturas a pantalla
+      completa.
+- [ ] Paquetes grandes, de varios GB.
 - [ ] HTTPS acepta el certificado de tu dominio.
 - [ ] Qué devuelve `Downloads` al fallar por red, por espacio o por hash (`downloader.ts`).
 - [ ] Una descarga cortada continúa donde estaba, también después de cerrar la aplicación.

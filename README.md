@@ -4,12 +4,19 @@ Catálogo self-hosted para tus paquetes de PS4 y PS5, con una aplicación homebr
 El servidor corre en Docker, reúne los ficheros que tienes en tu NAS, en un FTP o en la web, y la PS5
 los descarga e instala con el mando.
 
-> **Estado: 0.1.0, sin probar en una PS5.** El servidor y la interfaz funcionan de principio a fin en
-> la vista previa. La instalación nativa sigue la documentación de `ps5-react`, que tampoco la da por
-> validada en hardware. Lo que falta por comprobar está en
-> [docs/integracion-ps5.md](docs/integracion-ps5.md).
+> **Estado: en desarrollo.** La versión 0.1.0 se ha probado en una PS5 con firmware 14.23, kstuff y
+> ShadowMount+: conecta con el servidor, descarga e instala un paquete pequeño de PS4. Lo que falta por
+> comprobar está en [docs/integracion-ps5.md](docs/integracion-ps5.md).
 
 Úsalo con copias de juegos que tengas derecho a usar. Vault5 no incluye contenido ni enlaces a él.
+
+## Qué ofrece
+
+- **Descubrir:** destacados, añadidos recientemente, mejor valorados y filas por género.
+- **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
+- **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
+- **Favoritos y descargas:** cola con progreso, reanudación, comprobación del hash y espacio libre.
+- **Panel web:** orígenes, consolas y edición de fichas, con búsqueda opcional en la tienda de Steam.
 
 ## Arquitectura
 
@@ -63,10 +70,21 @@ Necesitas Docker con Compose.
 
 4. Abre `http://IP-DEL-SERVIDOR:8787` y entra con `VAULT5_ADMIN_TOKEN`.
 5. En **Orígenes**, añade uno, pulsa **Probar** y luego **Escanear**. Los juegos aparecerán en
-   **Juegos**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su ruta.
+   **Biblioteca**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su
+   ruta.
+6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, géneros y capturas. Envía los
+   títulos a Steam: [más detalles](docs/servidor.md#fichas-de-los-juegos).
 
 En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, copias de seguridad,
 actualizaciones y seguridad.
+
+## Instalar la aplicación en la PS5
+
+Descarga el ZIP de la aplicación desde la
+[última versión](https://github.com/niko22493/Vault5/releases/latest) y copia la carpeta `PPSA99105`
+que contiene a `/data/homebrew/` de la consola. Está compilada para firmwares hasta el 14.42 y necesita
+un entorno homebrew activo. Los requisitos y la compilación desde el código están en
+[docs/integracion-ps5.md](docs/integracion-ps5.md).
 
 ## Conectar la PS5
 
@@ -134,5 +152,5 @@ primera subida a GitHub, está en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [GPL-3.0-or-later](LICENSE), la misma que `ps5-react`, con el que se combina la aplicación. Si
 redistribuyes la aplicación compilada, conserva esta atribución: «PS5 React — created by half144 and
-PS5 React contributors». La tipografía Barlow usa la
+PS5 React contributors». La tipografía Inter usa la
 [SIL Open Font License](apps/ps5-store/src/assets/OFL.txt).

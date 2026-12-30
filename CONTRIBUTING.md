@@ -50,6 +50,7 @@ El formato es `tipo(ámbito): descripción`. Un hook de git lo comprueba al conf
 1. Al llegar cambios a `main`, abre o actualiza un pull request con la versión nueva y el
    `CHANGELOG.md`.
 2. Cuando quieras publicar, fusiónalo. Se crean el tag `vX.Y.Z` y la release de GitHub.
+3. A los pocos minutos, GitHub Actions adjunta a la release el ZIP de la aplicación de PS5.
 
 GitHub no lanza la CI en los pull requests creados con el token por defecto. Si `main` la exige, cierra
 y vuelve a abrir ese pull request a mano para que se ejecute.
