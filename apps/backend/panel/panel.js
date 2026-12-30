@@ -435,10 +435,11 @@ async function sourcesView() {
           sources.map((source) => [
             source.name,
             KINDS[source.kind].label,
-            source.config.baseUrl ??
+            source.config.baseUrl ||
               [source.config.host, source.config.share, source.config.path]
                 .filter(Boolean)
-                .join('/'),
+                .join('/') ||
+              'Toda la biblioteca',
             h(
               'div',
               {},
@@ -462,6 +463,8 @@ async function sourcesView() {
 
 function sourceField({ label, name, attributes = {}, hint = null }, source) {
   const { secret, multiline, options, checkbox, ...rest } = attributes;
+  // Un campo con valor de ejemplo ya indica qué se usa si se deja vacío.
+  const caption = rest.required || rest.placeholder ? label : `${label} (opcional)`;
   const value = secret ? undefined : source?.config[name];
   const stored = secret && source?.storedSecrets.includes(name);
   const help = stored ? 'Hay un valor guardado. Déjalo vacío para conservarlo.' : hint;
@@ -478,13 +481,13 @@ function sourceField({ label, name, attributes = {}, hint = null }, source) {
     return h(
       'label',
       {},
-      label,
+      caption,
       h('textarea', { name }),
       help && h('span', { class: 'hint' }, help),
     );
   }
   return field(
-    label,
+    caption,
     name,
     { ...rest, value, autocomplete: secret ? 'new-password' : 'off' },
     help,
