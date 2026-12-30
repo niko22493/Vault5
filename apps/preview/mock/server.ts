@@ -1,0 +1,244 @@
+/**
+ * Servidor simulado: responde como el backend real y permite provocar fallos.
+ * El panel cambia el escenario con PUT /__mock/scenario.
+ */
+import { createHash } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { API_VERSION, type GameDetail, type GameSummary, type Page } from '@vault5/contracts';
+import { GAMES, coverSvg, type MockGame } from './games.ts';
+import {
+  DEFAULT_SCENARIO,
+  MOCK_PAIRING_CODE,
+  MOCK_PORT,
+  MOCK_TOKEN,
+  type Scenario,
+} from './scenario.ts';
+
+const CHUNK = Buffer.alloc(64 * 1024, 'vault5');
+/** Punto en el que se corta la conexión con el escenario `cut`. */
+const CUT_AT = 0.4;
+const hashes = new Map<string, string>();
+
+/** El contenido es CHUNK repetido; así cualquier rango se genera sin guardar nada. */
+function* content(start: number, end: number): Generator<Buffer> {
+  for (let position = start; position < end;) {
+    const offset = position % CHUNK.length;
+    const length = Math.min(CHUNK.length - offset, end - position);
+    yield CHUNK.subarray(offset, offset + length);
+    position += length;
+  }
+}
+
+export function hashOf(size: number): string {
+  const key = String(size);
+  const known = hashes.get(key);
+  if (known) return known;
+  const hash = createHash('sha256');
+  for (const chunk of content(0, size)) hash.update(chunk);
+  const digest = hash.digest('hex');
+  hashes.set(key, digest);
+  return digest;
+}
+
+const toSummary = (game: MockGame): GameSummary => ({
+  id: game.id,
+  title: game.title,
+  titleId: game.titleId,
+  contentId: game.contentId,
+  version: game.version,
+  platform: game.platform,
+  sizeBytes: game.sizeBytes,
+  integrity: game.integrity,
+  addedAt: game.addedAt,
+  // Uno de cada nueve va sin carátula, para ver también ese caso.
+  coverPath: GAMES.indexOf(game) % 9 === 8 ? null : `/api/v1/games/${game.id}/cover?exp=0&sig=mock`,
+});
+
+function toDetail(game: MockGame, scenario: Scenario): GameDetail {
+  const hash = hashOf(game.sizeBytes ?? 0);
+  return {
+    ...toSummary(game),
+    notes: game.notes,
+    fileName: game.fileName,
+    sha256:
+      scenario.download === 'corrupt' ? hash.replace(/^./, (c) => (c === '0' ? '1' : '0')) : hash,
+    downloadPath: `/api/v1/games/${game.id}/download`,
+  };
+}
+
+function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
+  const search = (params.get('q') ?? '').toLowerCase();
+  const platform = params.get('platform');
+  const sort = params.get('sort') ?? 'title';
+  const page = Number(params.get('page') ?? 1);
+  const pageSize = Number(params.get('pageSize') ?? 30);
+  const matches =
+    scenario.catalog === 'empty'
+      ? []
+      : GAMES.filter(
+          (game) =>
+            (platform === null || game.platform === platform) &&
+            `${game.title} ${game.titleId}`.toLowerCase().includes(search),
+        );
+  matches.sort((a, b) =>
+    sort === 'size'
+      ? (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)
+      : sort === 'recent'
+        ? b.addedAt.localeCompare(a.addedAt)
+        : a.title.localeCompare(b.title, 'es'),
+  );
+  return {
+    items: matches.slice((page - 1) * pageSize, page * pageSize).map(toSummary),
+    page,
+    pageSize,
+    total: matches.length,
+    totalPages: Math.max(1, Math.ceil(matches.length / pageSize)),
+  };
+}
+
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+  let text = '';
+  for await (const chunk of request) text += chunk;
+  return JSON.parse(text || '{}') as Record<string, unknown>;
+}
+
+function json(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+}
+const fail = (response: ServerResponse, status: number, code: string, message: string) =>
+  json(response, status, { error: { code, message } });
+
+/** Espera a que el cliente lea, o a que se desconecte. */
+function drained(response: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      response.off('drain', finish);
+      response.off('close', finish);
+      resolve();
+    };
+    response.on('drain', finish);
+    response.on('close', finish);
+  });
+}
+
+async function sendContent(
+  request: IncomingMessage,
+  response: ServerResponse,
+  size: number,
+  scenario: () => Scenario,
+): Promise<void> {
+  const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+  response.writeHead(request.headers.range ? 206 : 200, {
+    'content-type': 'application/octet-stream',
+    'content-length': size - start,
+    'content-range': `bytes ${start}-${size - 1}/${size}`,
+    'accept-ranges': 'bytes',
+  });
+  const startedAt = performance.now();
+  let position = start;
+  for (const chunk of content(start, size)) {
+    if (response.destroyed) return;
+    // El corte se repite en cada intento, un poco más adelante, como una red inestable.
+    if (scenario().download === 'cut' && position - start > (size - start) * CUT_AT) {
+      response.destroy();
+      return;
+    }
+    if (!response.write(chunk)) await drained(response);
+    position += chunk.length;
+    // Se espera solo si va adelantado: en Windows un temporizador dura al menos unos 15 ms.
+    const due = ((position - start) / scenario().bytesPerSecond) * 1000;
+    const ahead = due - (performance.now() - startedAt);
+    if (ahead > 1) await sleep(ahead);
+  }
+  response.end();
+}
+
+export interface MockServer {
+  server: Server;
+  scenario: Scenario;
+}
+
+export function createMockServer(): MockServer {
+  const mock = { scenario: { ...DEFAULT_SCENARIO } } as MockServer;
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const { origin } = request.headers;
+    // Solo páginas locales: es una herramienta de desarrollo.
+    if (origin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      response.setHeader('access-control-allow-origin', origin);
+      response.setHeader('access-control-allow-headers', 'authorization, content-type, range');
+      response.setHeader('access-control-allow-methods', 'GET, POST, PUT');
+    }
+    if (request.method === 'OPTIONS') return void response.writeHead(204).end();
+
+    const url = new URL(request.url ?? '/', 'http://mock');
+    const { pathname } = url;
+    if (pathname === '/__mock/scenario') {
+      if (request.method === 'PUT') Object.assign(mock.scenario, await readJson(request));
+      return json(response, 200, mock.scenario);
+    }
+
+    const { latencyMs, network } = mock.scenario;
+    await sleep(latencyMs);
+    if (network === 'offline') return void response.destroy();
+    if (network === 'error500') {
+      return fail(response, 500, 'INTERNAL', 'Error interno del servidor.');
+    }
+    if (pathname === '/api/v1/health') {
+      return json(response, 200, {
+        status: 'ok',
+        name: 'Servidor simulado',
+        version: '0.0.0-mock',
+        apiVersion: API_VERSION,
+      });
+    }
+    if (pathname === '/api/v1/pair' && request.method === 'POST') {
+      const body = await readJson(request);
+      const code = String(body.code ?? '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      if (code !== MOCK_PAIRING_CODE) {
+        return fail(response, 401, 'INVALID_CODE', 'El código no es válido o ha caducado.');
+      }
+      return json(response, 200, { token: MOCK_TOKEN, deviceName: body.deviceName });
+    }
+
+    const [, id, resource] = /^\/api\/v1\/games\/([^/]+)(?:\/(\w+))?$/.exec(pathname) ?? [];
+    const index = GAMES.findIndex((game) => game.id === id);
+    const game = GAMES[index];
+    if (resource === 'cover' && game) {
+      return void response
+        .writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' })
+        .end(coverSvg(index));
+    }
+    if (network === 'unauthorized' || request.headers.authorization !== `Bearer ${MOCK_TOKEN}`) {
+      return fail(response, 401, 'UNAUTHORIZED', 'Falta un token válido.');
+    }
+    if (pathname === '/api/v1/games') {
+      return json(response, 200, list(url.searchParams, mock.scenario));
+    }
+    if (!game) return fail(response, 404, 'NOT_FOUND', 'El juego no existe.');
+    if (resource === undefined) return json(response, 200, toDetail(game, mock.scenario));
+    if (mock.scenario.download === 'missing') {
+      return fail(response, 404, 'SOURCE_NOT_FOUND', 'El fichero ya no está en el origen.');
+    }
+    return sendContent(request, response, game.sizeBytes ?? 0, () => mock.scenario);
+  };
+
+  mock.server = createServer((request, response) => {
+    handle(request, response).catch((error: unknown) => {
+      console.error('[mock]', error);
+      response.destroy();
+    });
+  });
+  return mock;
+}
+
+export function startMockServer(port = MOCK_PORT): Promise<MockServer> {
+  const mock = createMockServer();
+  return new Promise((resolve, reject) => {
+    mock.server.once('error', reject);
+    mock.server.listen(port, '127.0.0.1', () => resolve(mock));
+  });
+}
