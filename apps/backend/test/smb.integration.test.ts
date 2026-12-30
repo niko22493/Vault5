@@ -1,0 +1,53 @@
+/**
+ * Prueba contra un servidor Samba real. Solo se ejecuta si existe
+ * VAULT5_TEST_SMB_HOST; en GitHub Actions lo define el trabajo `smb`.
+ * El recurso debe contener `juegos/uno.pkg` con el contenido de `sampleData(700001)`.
+ */
+import { describe, expect, it } from 'vitest';
+import { SmbProvider, smbConfigSchema } from '../src/providers/smb.ts';
+import { sampleData } from './servers.ts';
+
+const { env } = process;
+
+describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
+  const provider = (password = env.VAULT5_TEST_SMB_PASSWORD) =>
+    new SmbProvider(
+      smbConfigSchema.parse({
+        host: env.VAULT5_TEST_SMB_HOST,
+        port: env.VAULT5_TEST_SMB_PORT ?? 445,
+        share: env.VAULT5_TEST_SMB_SHARE,
+        username: env.VAULT5_TEST_SMB_USER,
+        password,
+        path: 'juegos',
+      }),
+    );
+  const game = sampleData(700_001);
+
+  it('conecta, lista y consulta', async () => {
+    expect(await provider().check()).toContain('Conexión correcta');
+    expect(await provider().list('')).toContainEqual({
+      name: 'uno.pkg',
+      path: 'uno.pkg',
+      type: 'file',
+      size: game.length,
+    });
+    expect(await provider().stat('uno.pkg')).toMatchObject({ size: game.length });
+  });
+
+  it.each([
+    [0, game.length - 1],
+    [65_000, 400_000],
+    [700_000, 700_000],
+  ])('lee el rango %i-%i', async (start, end) => {
+    const parts: Buffer[] = [];
+    for await (const part of await provider().open('uno.pkg', { start, end })) {
+      parts.push(part as Buffer);
+    }
+    expect(Buffer.concat(parts).equals(game.subarray(start, end + 1))).toBe(true);
+  });
+
+  it('distingue credenciales y rutas incorrectas', async () => {
+    await expect(provider('mala').check()).rejects.toMatchObject({ code: 'AUTH' });
+    await expect(provider().stat('nada.pkg')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
