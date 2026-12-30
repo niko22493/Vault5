@@ -1,5 +1,19 @@
 # Servidor
 
+## Docker en Windows
+
+1. Comprueba que la virtualización está activa: **Administrador de tareas > Rendimiento > CPU**. Si no,
+   actívala en la BIOS (Intel VT-x o AMD SVM).
+2. Instala WSL y [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+3. Permite que los equipos de tu red lleguen al puerto, desde un PowerShell de administrador:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName 'Vault5' -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
+   ```
+
+4. Arranca como indica el README y abre `http://IP-DE-TU-PC:8787` desde el móvil. Si carga ahí, la
+   consola también llegará.
+
 ## Orígenes
 
 | Tipo                 | Escanea | Datos necesarios                                   |

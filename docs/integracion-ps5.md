@@ -6,16 +6,38 @@ página explica cómo hacerlo y qué hay que comprobar.
 
 ## Preparar ps5-react
 
-Hace falta macOS, Linux o WSL 2, con los requisitos que indica su README (clang, cmake, SDL2 y Python
-3.12, entre otros). En la raíz de Vault5:
+Hace falta Linux, macOS o WSL 2. Estos pasos son para Ubuntu 24.04, el sistema que usa la CI de
+ps5-react. En Windows, instala antes Ubuntu desde un PowerShell de administrador y reinicia:
 
-```sh
-npm ci
-git clone https://github.com/JVK3R/ps5-react vendor/ps5-react
+```powershell
+wsl --install -d Ubuntu-24.04
 ```
 
-Sigue después sus instrucciones de instalación dentro de `vendor/ps5-react`. Si lo tienes en otra
-carpeta, indícala con `VAULT5_PS5_REACT_DIR`.
+Dentro de Ubuntu, instala [Node.js](https://nodejs.org) 24 o posterior (el de Ubuntu es más antiguo) y
+las herramientas de compilación:
+
+```sh
+sudo apt update
+sudo apt install python3 python3-venv git cmake clang-18 lld-18 llvm-18 nasm zstd unzip zip \
+  libsdl2-dev libcurl4-openssl-dev libarchive-dev libarchive-tools liblzma-dev libssl-dev zlib1g-dev
+```
+
+Clona Vault5 en tu carpeta de Linux (`~`), no en `/mnt/c`, donde compilar es mucho más lento:
+
+```sh
+git clone https://github.com/niko22493/Vault5.git ~/vault5
+cd ~/vault5
+npm ci
+git clone https://github.com/JVK3R/ps5-react.git vendor/ps5-react
+python3 -m venv vendor/ps5-react/.venv
+source vendor/ps5-react/.venv/bin/activate
+python3 -m pip install -r vendor/ps5-react/requirements.txt
+npm ci --prefix vendor/ps5-react
+npm run doctor --prefix vendor/ps5-react
+```
+
+El último comando avisa si falta algo. En cada terminal nueva, repite el `source` antes de compilar. Si
+tienes ps5-react en otra carpeta, indícala con `VAULT5_PS5_REACT_DIR`.
 
 ## Vista previa nativa
 
@@ -28,15 +50,37 @@ instalación de paquetes siempre falla en ella; ese flujo se prueba con `npm run
 
 ## Compilar para la consola
 
-Necesita además el PS5 Payload SDK, cuya ruta se indica en `PS5_PAYLOAD_SDK`:
-
 ```sh
 npm run native:build -w @vault5/ps5-store
 ```
 
-Primero se genera `apps/ps5-store/dist-ps5` (código, fuentes y `app.json`) y luego ps5-react deja la
-aplicación en `dist/PPSA99105/`, dentro de su carpeta. Según su documentación, se copia a
-`/data/homebrew/PPSA99105/`.
+ps5-react descarga la versión fijada del PS5 Payload SDK y deja el resultado en
+`vendor/ps5-react/dist`: la carpeta `PPSA99105` y un `PPSA99105.zip` con lo mismo.
+
+## Probar en la consola
+
+**Qué necesita la consola.** Un entorno homebrew ya activo, con un cargador de ELF escuchando en el
+puerto 9021. La aplicación lo usa desde el arranque para acceder a la red y al disco, no solo al
+instalar. ps5-react solo documenta pruebas con firmware 13.60, kstuff y ShadowMount.
+
+1. Copia la carpeta `PPSA99105` completa a `/data/homebrew/PPSA99105/`. No la conviertas en PKG. La
+   documentación de ps5-react propone PS5Upload o el método que admita tu cargador.
+2. Regístrala y ábrela como indique tu cargador. ps5-react no detalla este paso.
+3. Avanza en este orden y para en el primer fallo, que así queda localizado:
+
+   | Prueba                                  | Qué confirma                         |
+   | --------------------------------------- | ------------------------------------ |
+   | Se abre y se ven bien las tildes        | Compilación, fuentes y registro      |
+   | Responden cruceta, botones, L1, R1 y L2 | Mando y foco                         |
+   | Encuentra el servidor y lo empareja     | Red, teclado y permisos de disco     |
+   | Aparece el catálogo con carátulas       | API e imágenes                       |
+   | Descarga un paquete pequeño             | Escritura en `/data/vault5/packages` |
+   | Cierra y abre: el servidor sigue ahí    | Datos guardados                      |
+   | Instala ese paquete                     | `Packages.install` y el cargador     |
+
+ps5-react no documenta dónde quedan los registros de la aplicación. Anota el mensaje en pantalla y
+mira a la vez los del servidor con `docker compose logs -f vault5`: muestran si la consola llegó a
+conectar.
 
 ## Cambiar el instalador
 
