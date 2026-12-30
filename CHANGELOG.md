@@ -2,6 +2,22 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.2.0](https://github.com/niko22493/Vault5/compare/v0.1.0...v0.2.0) (2026-12-30)
+
+
+### Novedades
+
+* **backend:** fichas con descripción, géneros y capturas, y sección Descubrir ([db1d404](https://github.com/niko22493/Vault5/commit/db1d40493bd1e238326328825e65a52ce6925290))
+* **backend:** panel web rediseñado, con carátulas y una página por juego ([af7b4b3](https://github.com/niko22493/Vault5/commit/af7b4b38f62dfbaf62ce2c3db53089760599a8eb))
+* **tienda:** rediseño completo con Descubrir, favoritos, filtros y carrusel de capturas ([45ced39](https://github.com/niko22493/Vault5/commit/45ced39e5af5dc594c8ee86386b17420b622d713))
+
+
+### Correcciones
+
+* **backend:** lista carpetas SMB en servidores Samba ([8904d00](https://github.com/niko22493/Vault5/commit/8904d0049cdf8631fb5e1ced5826a98441f38240))
+* **tienda:** cuadrícula y filas horizontales con las medidas que usa la consola ([b553f2e](https://github.com/niko22493/Vault5/commit/b553f2e829397ccb9d9f6d5e33f22ffcf81cb48a))
+* **tienda:** la ficha se abre con el foco en Descargar ([da7f73b](https://github.com/niko22493/Vault5/commit/da7f73b9adfbd40370e8be492eabf31786fb5742))
+
 ## 0.1.0 (2026-12-30)
 
 ### Novedades
