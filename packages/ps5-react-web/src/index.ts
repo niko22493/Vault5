@@ -7,6 +7,7 @@
  */
 import type { ComponentType } from 'react';
 
+export { Animated, Easing, useAnimatedValue } from './animated.tsx';
 export * from './components.tsx';
 export * from './native.ts';
 export type { ScopeAction } from './focus.ts';

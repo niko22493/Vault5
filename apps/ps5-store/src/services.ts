@@ -1,7 +1,8 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 import { Downloads, FileSystem, Http } from '@ps5-react/core';
 import type { HttpRequest } from './domain/api-client.ts';
 import { SystemDownloader } from './domain/downloader.ts';
+import { FavoriteStore } from './domain/favorites.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, type QueueJob } from './domain/queue.ts';
 import type { FpkgInstallerAdapter } from './installer/types.ts';
@@ -10,6 +11,9 @@ export interface Services {
   request: HttpRequest;
   profiles: ProfileStore;
   queue: InstallQueue;
+  favorites: FavoriteStore;
+  /** Almacenamiento interno, o null si la consola no lo informa. */
+  storage(): { total: number; free: number } | null;
   /** Nombre con el que la consola aparece en el panel del servidor. */
   deviceName: string;
 }
@@ -32,7 +36,21 @@ export function createServices(installer: FpkgInstallerAdapter, deviceName: stri
     // «temporizadores de JavaScript». Si faltara, se puede sustituir por `setInterval`.
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
-  return { request: (url, options) => Http.request(url, options), profiles, queue, deviceName };
+  return {
+    request: (url, options) => Http.request(url, options),
+    profiles,
+    queue,
+    favorites: new FavoriteStore(FileSystem),
+    storage: () => {
+      try {
+        const usage = FileSystem.diskUsage('/data');
+        return usage.total > 0 ? usage : null;
+      } catch {
+        return null;
+      }
+    },
+    deviceName,
+  };
 }
 
 const ServicesContext = createContext<Services | null>(null);
@@ -50,6 +68,22 @@ export function useProfiles(): ProfilesState {
     (listener) => profiles.subscribe(listener),
     () => profiles.state,
   );
+}
+
+const NONE: readonly string[] = [];
+
+/** Favoritos del servidor en uso y la función para marcarlos. */
+export function useFavorites(): { ids: readonly string[]; toggle: (gameId: string) => void } {
+  const { favorites } = useServices();
+  const { activeId } = useProfiles();
+  const all = useSyncExternalStore(favorites.subscribe, () => favorites.state);
+  const toggle = useCallback(
+    (gameId: string) => {
+      if (activeId !== null) favorites.toggle(activeId, gameId);
+    },
+    [favorites, activeId],
+  );
+  return { ids: (activeId === null ? null : all[activeId]) ?? NONE, toggle };
 }
 
 export function useJobs(): QueueJob[] {

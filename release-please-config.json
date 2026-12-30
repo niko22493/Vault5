@@ -11,7 +11,10 @@
         { "type": "perf", "section": "Rendimiento" },
         { "type": "docs", "section": "Documentación", "hidden": true }
       ],
-      "extra-files": [{ "type": "generic", "path": "apps/backend/src/version.ts" }]
+      "extra-files": [
+        { "type": "generic", "path": "apps/backend/src/version.ts" },
+        { "type": "generic", "path": "apps/ps5-store/src/version.ts" }
+      ]
     }
   }
 }

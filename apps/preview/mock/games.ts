@@ -42,7 +42,46 @@ const TITLES: [string, Platform, string?][] = [
   ['Yunque', 'ps4'],
 ];
 
-export type MockGame = Omit<GameDetail, 'coverPath' | 'downloadPath' | 'sha256'>;
+const DESCRIPTIONS: Record<string, string> = {
+  'Marea Baja':
+    'Cada seis horas el mar se retira y deja al descubierto un pueblo que nadie recuerda haber inundado. Explora sus calles antes de que vuelva el agua, repara el viejo faro y decide qué merece la pena salvar.',
+  'Cartógrafos del hielo':
+    'Dibuja el mapa de un continente que se mueve. Dirige una expedición a través de la ventisca, elige qué rutas arriesgar y vuelve a casa con algo más que historias.',
+  'Órbita 9':
+    'Una estación abandonada, nueve módulos y una voz que insiste en que todo va bien. Un juego de terror lento, sin armas y con muy poco oxígeno.',
+  'La biblioteca sumergida de la princesa Ágata y otros relatos':
+    'Seis cuentos enlazados sobre un palacio que se hunde un piso cada noche. Resuelve los enigmas de cada sala, escucha a quienes se quedaron y recompón el último libro. '.repeat(
+      3,
+    ),
+  'Sombras de papel':
+    'Recorta tu silueta y dóblala para pasar por donde nadie más cabe. Plataformas y sigilo en un teatro que se construye mientras avanzas.',
+};
+const GENERIC = [
+  'Un mundo pequeño con reglas propias. Aprende cómo funciona, mejora tu equipo y descubre qué ocurrió antes de que llegaras.',
+  'Partidas cortas y decisiones difíciles. Cada intento cambia el camino y ninguna victoria se parece a la anterior.',
+  'Conduce, construye y negocia a tu ritmo. Hay una historia que seguir, pero nadie te mete prisa.',
+];
+const GENRES = [
+  ['Aventura', 'Indie'],
+  ['Estrategia', 'Simulación'],
+  ['Aventura', 'Supervivencia'],
+  ['Carreras', 'Deportes'],
+  ['Terror', 'Aventura'],
+  ['Simulación'],
+  ['Rol', 'Fantasía'],
+  ['Puzles', 'Aventura'],
+  ['Carreras'],
+  ['Plataformas', 'Acción'],
+];
+const STUDIOS = ['Estudio Alféizar', 'Tres Mareas', 'Nube Baja', 'Taller Norte'];
+/** Los de índice múltiplo de 6 (menos el primero) quedan sin ficha, como un juego sin documentar. */
+export const hasInfo = (index: number) => index === 0 || index % 6 !== 0;
+export const SCREENSHOTS = 5;
+
+export type MockGame = Omit<
+  GameDetail,
+  'coverPath' | 'backdropPath' | 'screenshots' | 'downloadPath' | 'sha256'
+>;
 
 export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], index) => {
   const number = String(10_001 + index * 37);
@@ -60,34 +99,13 @@ export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], inde
     integrity: states[index % states.length] as IntegrityState,
     addedAt: `2026-${String(1 + (index % 12)).padStart(2, '0')}-${String(1 + ((index * 5) % 28)).padStart(2, '0')}T10:00:00.000Z`,
     notes,
+    description: hasInfo(index)
+      ? (DESCRIPTIONS[title] ?? (GENERIC[index % GENERIC.length] as string))
+      : '',
+    genres: hasInfo(index) ? (GENRES[index % GENRES.length] as string[]) : [],
+    developer: hasInfo(index) ? (STUDIOS[index % STUDIOS.length] as string) : null,
+    year: hasInfo(index) ? 2014 + ((index * 5) % 13) : null,
+    score: hasInfo(index) && index % 4 !== 3 ? 61 + ((index * 13) % 36) : null,
     fileName: `${titleId}.pkg`,
   };
 });
-
-const PALETTES = [
-  ['#1f4e5f', '#f2a65a', '#f4e8c1'],
-  ['#5b2a4a', '#e8505b', '#f9d56e'],
-  ['#223843', '#77b6a8', '#eff1f3'],
-  ['#3d405b', '#e07a5f', '#f4f1de'],
-  ['#2d4a22', '#a7c957', '#f2e8cf'],
-  ['#432371', '#faae7b', '#fff1e6'],
-  ['#0b3954', '#ff6663', '#bfd7ea'],
-] as const;
-
-/** Carátulas geométricas generadas, distintas para cada juego. */
-export function coverSvg(index: number): string {
-  const [back, shape, light] = PALETTES[index % PALETTES.length] as (typeof PALETTES)[number];
-  const n = index + 1;
-  const bars = Array.from({ length: 4 + (n % 4) }, (_, i) => {
-    const y = 300 + i * 34;
-    return `<path d="M0 ${y} Q128 ${y - 60 + ((n * 23 + i * 31) % 90)} 256 ${y} T512 ${y}" stroke="${light}" stroke-width="${3 + (i % 3) * 4}" fill="none" opacity="${0.9 - i * 0.1}"/>`;
-  }).join('');
-  const x = 120 + ((n * 67) % 270);
-  const figure =
-    n % 3 === 0
-      ? `<rect x="${x - 80}" y="80" width="160" height="160" fill="${shape}" transform="rotate(${(n * 17) % 60} ${x} 160)"/>`
-      : n % 3 === 1
-        ? `<circle cx="${x}" cy="170" r="${70 + (n % 5) * 12}" fill="${shape}"/>`
-        : `<path d="M${x} 50 L${x + 120} 270 L${x - 120} 270 Z" fill="${shape}"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${back}"/>${figure}${bars}</svg>`;
-}

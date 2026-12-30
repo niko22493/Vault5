@@ -1,59 +1,24 @@
 import type { GameSummary } from '@vault5/contracts';
-import { FocusScope, Text, View } from '@ps5-react/core';
-import { useEffect, useMemo, useState } from 'react';
+import { FocusScope, View } from '@ps5-react/core';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiClient } from './domain/api-client.ts';
 import { Catalog } from './domain/catalog.ts';
-import { isFinished } from './domain/queue.ts';
-import { CatalogScreen } from './screens/CatalogScreen.tsx';
+import { Loader } from './domain/loader.ts';
+import { DiscoverScreen } from './screens/DiscoverScreen.tsx';
 import { GameScreen } from './screens/GameScreen.tsx';
+import { FavoritesScreen, LibraryScreen } from './screens/LibraryScreen.tsx';
 import { QueueScreen } from './screens/QueueScreen.tsx';
 import { ServersScreen } from './screens/ServersScreen.tsx';
-import { ServicesProvider, useJobs, useProfiles, useServices, type Services } from './services.ts';
-import { color, screen, type } from './ui/theme.ts';
-
-const SECTIONS = ['catalog', 'queue', 'servers'] as const;
-type Section = (typeof SECTIONS)[number];
-
-function Header({ section, serverName }: { section: Section; serverName: string | null }) {
-  const pending = useJobs().filter((job) => !isFinished(job)).length;
-  const labels: Record<Section, string> = {
-    catalog: 'Catálogo',
-    queue: pending > 0 ? `Descargas (${pending})` : 'Descargas',
-    servers: 'Servidores',
-  };
-  return (
-    <View
-      style={{
-        position: 'absolute',
-        left: 0,
-        top: 0,
-        width: screen.width,
-        height: screen.header,
-        paddingHorizontal: screen.margin,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 48,
-      }}
-    >
-      {SECTIONS.map((item) => (
-        <Text key={item} style={item === section ? type.title : type.tab}>
-          {labels[item]}
-        </Text>
-      ))}
-      <View style={{ flex: 1 }} />
-      <Text numberOfLines={1} style={[type.small, { maxWidth: 700 }]}>
-        {serverName ?? 'Sin servidor'}
-      </Text>
-    </View>
-  );
-}
+import { ServicesProvider, useProfiles, useServices, type Services } from './services.ts';
+import { Header, SECTIONS, type Section } from './ui/Header.tsx';
+import { color, screen } from './ui/theme.ts';
 
 function Store() {
   const { request, profiles } = useServices();
   const { activeId } = useProfiles();
   const active = profiles.active;
   const token = activeId === null ? null : profiles.tokenOf(activeId);
-  const [section, setSection] = useState<Section>(active ? 'catalog' : 'servers');
+  const [chosen, setSection] = useState<Section>('discover');
   const [open, setOpen] = useState<GameSummary | null>(null);
 
   const baseUrl = active?.baseUrl ?? null;
@@ -61,14 +26,27 @@ function Store() {
     () => (baseUrl === null ? null : new ApiClient(request, baseUrl, token ?? '')),
     [request, baseUrl, token],
   );
-  // Vive aquí y no en la pantalla: así conserva filtros y páginas al cambiar de sección.
-  const catalog = useMemo(() => (client === null ? null : new Catalog(client)), [client]);
+  // Viven aquí y no en las pantallas: así conservan lo cargado al cambiar de sección.
+  const discover = useMemo(() => client && new Loader(() => client.discover()), [client]);
+  const catalog = useMemo(() => client && new Catalog(client), [client]);
   useEffect(() => void catalog?.reload(), [catalog]);
 
+  // Sin servidor solo tienen sentido la cola y los servidores.
+  const section: Section = client || chosen === 'queue' ? chosen : 'servers';
   const turn = (step: number) => {
     const next = SECTIONS[(SECTIONS.indexOf(section) + step + SECTIONS.length) % SECTIONS.length];
     if (next) setSection(next);
   };
+
+  let content: ReactNode;
+  if (section === 'queue') content = <QueueScreen client={client} />;
+  else if (section === 'discover' && client && discover) {
+    content = <DiscoverScreen loader={discover} client={client} onOpen={setOpen} />;
+  } else if (section === 'library' && client && catalog) {
+    content = <LibraryScreen catalog={catalog} client={client} onOpen={setOpen} />;
+  } else if (section === 'favorites' && client) {
+    content = <FavoritesScreen key={activeId} client={client} onOpen={setOpen} />;
+  } else content = <ServersScreen onConnected={() => setSection('discover')} />;
 
   return (
     <FocusScope
@@ -84,17 +62,11 @@ function Store() {
           width: screen.width,
           height: screen.height,
           overflow: 'hidden',
-          backgroundColor: color.vault,
+          backgroundColor: color.canvas,
         }}
       >
-        <Header section={section} serverName={active?.name ?? null} />
-        {section === 'queue' ? (
-          <QueueScreen />
-        ) : section === 'catalog' && client && catalog ? (
-          <CatalogScreen catalog={catalog} client={client} onOpen={setOpen} />
-        ) : (
-          <ServersScreen onConnected={() => setSection('catalog')} />
-        )}
+        <Header section={section} serverName={active?.name ?? null} onSelect={setSection} />
+        {content}
         {open && client && activeId ? (
           <GameScreen
             summary={open}

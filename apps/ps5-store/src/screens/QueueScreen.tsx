@@ -1,31 +1,77 @@
+import type { GameSummary } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
-import { useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { ApiClient } from '../domain/api-client.ts';
+import { NO_FILTERS } from '../domain/catalog.ts';
+import { formatBytes, formatRemaining, plural } from '../domain/format.ts';
 import { canCancel, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
-import { useJobs, useServices } from '../services.ts';
+import { useJobs, useProfiles, useServices } from '../services.ts';
 import { jobFraction, jobText } from '../ui/job-text.ts';
-import { color, contentHeight, contentWidth, screen, type } from '../ui/theme.ts';
+import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import {
+  Artwork,
   ConfirmDialog,
   Hints,
   Notice,
   ProgressBar,
+  Ring,
+  SECTION_HINT,
   useFocused,
   type Hint,
 } from '../ui/widgets.tsx';
 
+const LIST_WIDTH = 1230;
+const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
+const COVER = { width: 84, height: 112 };
+const HEADING_HEIGHT = 84;
+
+/** Carátulas de los juegos de la cola. Las direcciones caducan, así que no se guardan con ella. */
+function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string | null) {
+  const [games, setGames] = useState<GameSummary[]>([]);
+  const wanted = jobs
+    .filter((job) => job.profileId === profileId)
+    .map((job) => job.gameId)
+    .slice(0, 30)
+    .join(',');
+  useEffect(() => {
+    if (!client || wanted === '') return;
+    let mounted = true;
+    client.games({ ...NO_FILTERS, ids: wanted.split(','), page: 1 }).then(
+      ({ items }) => mounted && setGames(items),
+      // Sin carátulas la cola funciona igual.
+      () => undefined,
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [client, wanted]);
+  return useMemo(
+    () =>
+      new Map(
+        games.map(({ id, coverPath }) => [
+          id,
+          client && coverPath !== null ? client.url(coverPath) : null,
+        ]),
+      ),
+    [games, client],
+  );
+}
+
 function JobRow(props: {
   job: QueueJob;
+  coverUrl: string | null;
   first: boolean;
   onFocus: () => void;
   onPress: () => void;
 }) {
-  const { job } = props;
+  const { job, first } = props;
   const [focused, focusProps] = useFocused();
   const fraction = jobFraction(job);
-  const tone = job.state === 'failed' ? color.rust : job.state === 'completed' ? color.green : null;
+  const tone =
+    job.state === 'failed' ? color.danger : job.state === 'completed' ? color.ok : color.muted;
   return (
     <Pressable
-      autoFocus={props.first}
+      autoFocus={first}
       onFocus={() => {
         focusProps.onFocus();
         props.onFocus();
@@ -33,35 +79,118 @@ function JobRow(props: {
       onBlur={focusProps.onBlur}
       onPress={props.onPress}
       style={{
-        width: contentWidth,
-        minHeight: 128,
-        paddingHorizontal: 32,
-        paddingVertical: 20,
-        gap: 10,
-        justifyContent: 'center',
-        borderRadius: 6,
-        borderWidth: 6,
-        borderColor: focused ? color.brass : color.steel,
-        backgroundColor: color.steel,
+        width: LIST_WIDTH,
+        minHeight: 148,
+        padding: 18,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 26,
+        borderRadius: radius.card,
+        backgroundColor: color.surface,
       }}
     >
-      <Text numberOfLines={1} style={type.title}>
-        {job.title}
-      </Text>
-      <Text numberOfLines={2} style={[type.small, tone === null ? null : { color: tone }]}>
-        {jobText(job)}
-      </Text>
-      {fraction === null ? null : <ProgressBar width={contentWidth - 76} fraction={fraction} />}
+      <Artwork url={props.coverUrl} title={job.title} {...COVER} corner={8} />
+      <View style={{ flex: 1, gap: 10 }}>
+        <Text numberOfLines={1} style={type.strong}>
+          {job.title}
+        </Text>
+        {fraction === null ? null : <ProgressBar width={LIST_WIDTH - 158} fraction={fraction} />}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
+          <Text numberOfLines={2} style={[type.small, { flex: 1, color: tone }]}>
+            {jobText(job)}
+          </Text>
+          {isFinished(job) ? <Text style={type.small}>{formatBytes(job.sizeBytes)}</Text> : null}
+        </View>
+      </View>
+      {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
 }
 
-export function QueueScreen() {
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View
+      style={{
+        width: SIDE_WIDTH,
+        padding: 30,
+        gap: 14,
+        borderRadius: radius.card,
+        backgroundColor: color.surface,
+      }}
+    >
+      <Text style={[type.strong, { marginBottom: 6 }]}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 20 }}>
+      <Text style={type.small}>{label}</Text>
+      <Text style={[type.small, { color: color.text }]}>{value}</Text>
+    </View>
+  );
+}
+
+const STATE_LABEL: Partial<Record<QueueJob['state'], string>> = {
+  downloading: 'Descargando',
+  verifying: 'Comprobando',
+  waiting: 'Sin conexión',
+  installing: 'Instalando',
+};
+
+function Activity({ jobs }: { jobs: QueueJob[] }) {
+  const { storage } = useServices();
+  const finished = jobs.filter(isFinished).length;
+  // Se vuelve a medir cuando termina algo, no en cada avance.
+  const disk = useMemo(() => {
+    void finished;
+    return storage();
+  }, [storage, finished]);
+  const active = jobs.find((job) => STATE_LABEL[job.state] !== undefined);
+  const downloading = active?.state === 'downloading' ? active : null;
+  const remaining = downloading
+    ? formatRemaining(
+        (downloading.sizeBytes ?? 0) - downloading.receivedBytes,
+        downloading.bytesPerSecond,
+      )
+    : null;
+  return (
+    <View style={{ width: SIDE_WIDTH, gap: 26 }}>
+      <Card title="Actividad">
+        <Fact label="Estado" value={(active && STATE_LABEL[active.state]) ?? 'En reposo'} />
+        <Fact
+          label="Velocidad"
+          value={downloading ? `${formatBytes(downloading.bytesPerSecond)}/s` : 'Ninguna'}
+        />
+        <Fact label="Tiempo restante" value={remaining ?? 'Ninguno'} />
+        <Fact label="En cola" value={String(jobs.filter((job) => job.state === 'queued').length)} />
+      </Card>
+      {disk === null ? null : (
+        <Card title="Almacenamiento interno">
+          <ProgressBar width={SIDE_WIDTH - 60} fraction={1 - disk.free / disk.total} />
+          <Text style={type.small}>
+            {`${formatBytes(disk.free)} libres de ${formatBytes(disk.total)}`}
+          </Text>
+        </Card>
+      )}
+    </View>
+  );
+}
+
+export function QueueScreen({ client }: { client: ApiClient | null }) {
   const { queue } = useServices();
+  const { activeId } = useProfiles();
   const jobs = useJobs();
+  const covers = useCovers(jobs, client, activeId);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<QueueJob | null>(null);
   const focused = jobs.find((job) => job.id === focusedId) ?? null;
+  const groups = [
+    { title: 'En curso', items: jobs.filter((job) => !isFinished(job)) },
+    { title: 'Terminadas', items: jobs.filter(isFinished) },
+  ].filter(({ items }) => items.length > 0);
 
   const press = (job: QueueJob) => {
     if (canCancel(job)) setCancelling(job);
@@ -72,7 +201,7 @@ export function QueueScreen() {
   if (focused && canCancel(focused)) hints.push(['cross', 'Cancelar']);
   if (focused && canRetry(focused)) hints.push(['cross', 'Reintentar']);
   if (focused && isFinished(focused)) hints.push(['square', 'Quitar de la lista']);
-  hints.push(['L1', 'Sección anterior'], ['R1', 'Sección siguiente']);
+  hints.push(...SECTION_HINT);
 
   return (
     <FocusScope
@@ -87,31 +216,65 @@ export function QueueScreen() {
           position: 'absolute',
           left: screen.margin,
           top: screen.header,
-          width: contentWidth,
-          height: contentHeight,
+          height: HEADING_HEIGHT,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 20,
         }}
       >
-        {jobs.length === 0 ? (
-          <Notice
-            style={{ marginTop: 40 }}
-            title="No hay descargas"
-            message="Elige un juego en el catálogo y pulsa Descargar e instalar."
-          />
-        ) : (
-          <ScrollView style={{ width: contentWidth, height: contentHeight }}>
-            <View style={{ gap: 16 }}>
-              {jobs.map((job, index) => (
-                <JobRow
-                  key={job.id}
-                  job={job}
-                  first={index === 0}
-                  onFocus={() => setFocusedId(job.id)}
-                  onPress={() => press(job)}
-                />
-              ))}
-            </View>
-          </ScrollView>
-        )}
+        <Text style={type.title}>Descargas</Text>
+        <Text style={[type.label, { color: color.subtle }]}>
+          {jobs.length === 0 ? '' : plural(jobs.length, 'juego', 'juegos')}
+        </Text>
+      </View>
+      {jobs.length === 0 ? (
+        <Notice
+          style={{
+            position: 'absolute',
+            left: screen.margin,
+            top: screen.header + HEADING_HEIGHT + 40,
+            maxWidth: LIST_WIDTH,
+          }}
+          title="No hay descargas"
+          message="Abre la ficha de un juego y pulsa Descargar e instalar."
+        />
+      ) : (
+        <ScrollView
+          style={{
+            position: 'absolute',
+            left: screen.margin - BLEED,
+            top: screen.header + HEADING_HEIGHT,
+            width: LIST_WIDTH + BLEED * 2,
+            height: contentHeight - HEADING_HEIGHT,
+          }}
+        >
+          <View style={{ padding: BLEED, gap: 22 }}>
+            {groups.map(({ title, items }) => (
+              <View key={title} style={{ gap: 18, marginBottom: 14 }}>
+                <Text style={type.small}>{title}</Text>
+                {items.map((job) => (
+                  <JobRow
+                    key={job.id}
+                    job={job}
+                    coverUrl={covers.get(job.gameId) ?? null}
+                    first={job === groups[0]?.items[0]}
+                    onFocus={() => setFocusedId(job.id)}
+                    onPress={() => press(job)}
+                  />
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      )}
+      <View
+        style={{
+          position: 'absolute',
+          left: screen.width - screen.margin - SIDE_WIDTH,
+          top: screen.header + HEADING_HEIGHT + BLEED,
+        }}
+      >
+        <Activity jobs={jobs} />
       </View>
       <Hints hints={hints} />
       {cancelling === null ? null : (

@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { parseGameDetail, parseGamePage, parseHealth, parsePairResult } from '@vault5/contracts';
+import {
+  parseDiscover,
+  parseGameDetail,
+  parseGamePage,
+  parseGenres,
+  parseHealth,
+  parsePairResult,
+} from '@vault5/contracts';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { MOCK_PAIRING_CODE, type Scenario } from './scenario.ts';
 import { startMockServer, type MockServer } from './server.ts';
@@ -39,6 +46,21 @@ it('cumple el mismo contrato que el backend', async () => {
   expect(tail.status).toBe(206);
   expect(Buffer.from(await tail.arrayBuffer()).equals(whole.subarray(start))).toBe(true);
   expect(createHash('sha256').update(whole).digest('hex')).toBe(detail.sha256);
+});
+
+it('ofrece Descubrir, géneros, favoritos e imágenes', async () => {
+  const read = async (path: string): Promise<unknown> => (await get(path)).json();
+  const { featured, rows } = parseDiscover(await read('/api/v1/discover'));
+  expect(featured).toHaveLength(5);
+  expect(rows.map(({ id }) => id)).toContain('rated');
+  const [genre] = parseGenres(await read('/api/v1/genres'));
+  const query = `genre=${encodeURIComponent(genre?.name ?? '')}`;
+  expect(parseGamePage(await read(`/api/v1/games?${query}`)).total).toBe(genre?.count);
+  expect(parseGamePage(await read('/api/v1/games?ids=mock-1,mock-2')).total).toBe(2);
+
+  const { screenshots } = parseGameDetail(await read(`/api/v1/games/${featured[0]?.id}`));
+  const image = await fetch(base + screenshots[0]);
+  expect(image.headers.get('content-type')).toBe('image/svg+xml');
 });
 
 it('provoca los fallos del escenario', async () => {

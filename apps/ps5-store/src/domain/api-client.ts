@@ -1,12 +1,16 @@
 import {
   API_VERSION,
+  parseDiscover,
   parseGameDetail,
   parseGamePage,
+  parseGenres,
   parseHealth,
   parsePairResult,
+  type Discover,
   type GameDetail,
   type GameSort,
   type GameSummary,
+  type GenreCount,
   type HealthInfo,
   type Page,
   type Platform,
@@ -19,6 +23,9 @@ export type HttpRequest = (url: string, options?: HttpOptions) => Promise<HttpRe
 export interface CatalogQuery {
   search: string;
   platform: Platform | null;
+  genre: string | null;
+  /** Solo estos juegos; null para todos. */
+  ids: string[] | null;
   sort: GameSort;
   page: number;
 }
@@ -104,12 +111,22 @@ export class ApiClient {
       `sort=${query.sort}`,
       ...(query.search === '' ? [] : [`q=${encodeURIComponent(query.search)}`]),
       ...(query.platform === null ? [] : [`platform=${query.platform}`]),
+      ...(query.genre === null ? [] : [`genre=${encodeURIComponent(query.genre)}`]),
+      ...(query.ids === null ? [] : [`ids=${query.ids.map(encodeURIComponent).join(',')}`]),
     ];
     return this.get(`/api/v1/games?${params.join('&')}`, parseGamePage);
   }
 
   game(id: string): Promise<GameDetail> {
     return this.get(`/api/v1/games/${encodeURIComponent(id)}`, parseGameDetail);
+  }
+
+  discover(): Promise<Discover> {
+    return this.get('/api/v1/discover', parseDiscover);
+  }
+
+  genres(): Promise<GenreCount[]> {
+    return this.get('/api/v1/genres', parseGenres);
   }
 
   private async get<T>(path: string, parser: (value: unknown) => T): Promise<T> {

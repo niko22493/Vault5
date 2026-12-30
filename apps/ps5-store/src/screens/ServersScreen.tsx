@@ -2,14 +2,16 @@ import { parseServerAddress } from '@vault5/contracts';
 import { FocusScope, Keyboard, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useState } from 'react';
 import { ApiClient, checkServer, pairConsole } from '../domain/api-client.ts';
+import { NO_FILTERS } from '../domain/catalog.ts';
 import { AppError, toAppError } from '../domain/errors.ts';
+import { plural } from '../domain/format.ts';
 import type { ServerProfile } from '../domain/profiles.ts';
 import { useProfiles, useServices } from '../services.ts';
-import { color, contentHeight, contentWidth, screen, type } from '../ui/theme.ts';
-import { Button, ConfirmDialog, Hints, useFocused } from '../ui/widgets.tsx';
+import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
 
 type Status = { tone: 'busy' | 'ok' | 'error'; text: string } | null;
-const TONE = { busy: color.muted, ok: color.green, error: color.rust } as const;
+const TONE = { busy: color.muted, ok: color.ok, error: color.danger } as const;
 
 function ServerRow(props: {
   profile: ServerProfile;
@@ -33,30 +35,29 @@ function ServerRow(props: {
       style={{
         width: contentWidth,
         paddingHorizontal: 32,
-        paddingVertical: 20,
+        paddingVertical: 26,
         gap: 6,
-        borderRadius: 6,
-        borderWidth: 6,
-        borderColor: focused ? color.brass : color.steel,
-        backgroundColor: color.steel,
+        borderRadius: radius.card,
+        backgroundColor: color.surface,
       }}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
-        <Text numberOfLines={1} style={type.title}>
+        <Text numberOfLines={1} style={type.strong}>
           {profile.name}
         </Text>
-        {active ? <Text style={[type.strong, { color: color.green }]}>En uso</Text> : null}
+        {active ? <Text style={[type.small, { color: color.ok }]}>En uso</Text> : null}
       </View>
       <Text style={type.small}>{profile.baseUrl}</Text>
       {status === null ? null : (
         <Text style={[type.small, { color: TONE[status.tone] }]}>{status.text}</Text>
       )}
+      {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
 }
 
 export function ServersScreen({ onConnected }: { onConnected: () => void }) {
-  const { request, profiles, deviceName } = useServices();
+  const { request, profiles, favorites, deviceName } = useServices();
   const { profiles: saved, activeId } = useProfiles();
   const [adding, setAdding] = useState<Status>(null);
   const [test, setTest] = useState<{ id: string; status: Status } | null>(null);
@@ -107,8 +108,11 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
     try {
       const health = await checkServer(request, profile.baseUrl);
       const client = new ApiClient(request, profile.baseUrl, profiles.tokenOf(profile.id) ?? '');
-      const { total } = await client.games({ search: '', platform: null, sort: 'title', page: 1 });
-      show({ tone: 'ok', text: `Conectado. Vault5 ${health.version}, ${total} juegos.` });
+      const { total } = await client.games({ ...NO_FILTERS, page: 1 });
+      show({
+        tone: 'ok',
+        text: `Conectado. Vault5 ${health.version}, ${plural(total, 'juego', 'juegos')}.`,
+      });
     } catch (error) {
       show({ tone: 'error', text: toAppError(error).message });
     }
@@ -127,18 +131,20 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
       <View
         style={{
           position: 'absolute',
-          left: screen.margin,
+          left: screen.margin - BLEED,
           top: screen.header,
-          width: contentWidth,
+          width: contentWidth + BLEED * 2,
           height: contentHeight,
         }}
       >
-        <ScrollView style={{ width: contentWidth, height: contentHeight }}>
-          <View style={{ gap: 16 }}>
-            {saved.length > 0 ? null : (
-              <View style={{ marginTop: 40, gap: 20, maxWidth: 1100, marginBottom: 24 }}>
+        <ScrollView style={{ width: contentWidth + BLEED * 2, height: contentHeight }}>
+          <View style={{ gap: 20, padding: BLEED }}>
+            {saved.length > 0 ? (
+              <Text style={[type.title, { marginTop: 5, marginBottom: 12 }]}>Servidores</Text>
+            ) : (
+              <View style={{ marginTop: 60, gap: 20, maxWidth: 1100, marginBottom: 24 }}>
                 <Text style={type.hero}>Conecta esta consola a tu servidor</Text>
-                <Text style={type.body}>
+                <Text style={[type.body, { color: color.muted }]}>
                   Necesitas la dirección del servidor y un código. El código se genera en su panel
                   web, en la sección Consolas.
                 </Text>
@@ -161,6 +167,7 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
             <FocusScope>
               <View style={{ marginTop: 24, gap: 20 }}>
                 <Button
+                  primary={saved.length === 0}
                   autoFocus={saved.length === 0}
                   label="Añadir servidor"
                   onPress={() => void addServer()}
@@ -181,14 +188,9 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
                 ['cross', 'Usar este servidor'],
                 ['triangle', 'Probar conexión'],
                 ['square', 'Olvidar'],
-                ['L1', 'Sección anterior'],
-                ['R1', 'Sección siguiente'],
+                ...SECTION_HINT,
               ]
-            : [
-                ['cross', 'Elegir'],
-                ['L1', 'Sección anterior'],
-                ['R1', 'Sección siguiente'],
-              ]
+            : [['cross', 'Elegir'], ...SECTION_HINT]
         }
       />
       {removing === null ? null : (
@@ -197,7 +199,10 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
           message="Para volver a usarlo necesitarás otro código. Revoca también esta consola en el panel del servidor."
           confirmLabel="Olvidar servidor"
           keepLabel="Conservar"
-          onConfirm={() => profiles.remove(removing.id)}
+          onConfirm={() => {
+            favorites.forget(removing.id);
+            profiles.remove(removing.id);
+          }}
           onClose={() => setRemoving(null)}
         />
       )}

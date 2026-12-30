@@ -8,11 +8,14 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ANCHOR_ATTRIBUTE,
   SCROLL_ATTRIBUTE,
+  listenToActions,
   registerNode,
   registerScope,
   requestAutoFocus,
   setFocus,
+  type Action,
   type FocusNode,
   type FocusScopeNode,
   type ScopeAction,
@@ -33,6 +36,8 @@ export interface ViewProps {
   nextFocusDown?: string;
   nextFocusLeft?: string;
   nextFocusRight?: string;
+  /** El ScrollView vertical alinea arriba este bloque cuando algo de dentro recibe el foco. */
+  scrollAnchor?: boolean;
   onPress?: () => void;
   onFocus?: () => void;
   onBlur?: () => void;
@@ -93,6 +98,7 @@ export function View({ style, children, ...props }: ViewProps): ReactElement {
       ref={ref}
       style={{ ...BOX, ...css }}
       data-focused={state.focused || undefined}
+      {...(props.scrollAnchor ? { [ANCHOR_ATTRIBUTE]: '' } : {})}
       onClick={
         focusable
           ? (event) => {
@@ -163,17 +169,31 @@ export function Image({ source, style, resizeMode = 'cover', onLoad, onError }: 
   );
 }
 
+/** Botones tal como llegan del mando, para lo que no es navegación. */
+export function useController(handler: (action: Action) => void): void {
+  const latest = useRef(handler);
+  useLayoutEffect(() => {
+    latest.current = handler;
+  });
+  useEffect(() => listenToActions((action) => latest.current(action)), []);
+}
+
 export interface FocusScopeProps {
   trap?: boolean;
+  /** Fila horizontal: izquierda y derecha se detienen en sus extremos. */
+  row?: boolean;
   onBack?: () => boolean;
   onAction?: (action: ScopeAction) => boolean;
   children?: ReactNode;
 }
 
-export function FocusScope({ trap = false, onBack, onAction, children }: FocusScopeProps) {
+export function FocusScope(props: FocusScopeProps) {
+  const { trap = false, row = false, onBack, onAction, children } = props;
   const ref = useRef<HTMLDivElement>(null);
   const [node] = useState<FocusScopeNode>(() => ({
     trap,
+    row,
+    remembered: null,
     onBack: undefined,
     onAction: undefined,
   }));
@@ -191,15 +211,23 @@ export function FocusScope({ trap = false, onBack, onAction, children }: FocusSc
 }
 
 export interface ScrollViewProps {
+  horizontal?: boolean;
   style?: StyleProp;
   children?: ReactNode;
 }
 
-export function ScrollView({ style, children }: ScrollViewProps) {
+export function ScrollView({ horizontal = false, style, children }: ScrollViewProps) {
   return (
     <div
-      {...{ [SCROLL_ATTRIBUTE]: '' }}
-      style={{ ...BOX, minHeight: 0, ...toCss(style), overflowY: 'auto', scrollbarWidth: 'none' }}
+      {...{ [SCROLL_ATTRIBUTE]: horizontal ? 'x' : 'y' }}
+      style={{
+        ...BOX,
+        minHeight: 0,
+        ...toCss(style),
+        overflowX: horizontal ? 'auto' : 'hidden',
+        overflowY: horizontal ? 'hidden' : 'auto',
+        scrollbarWidth: 'none',
+      }}
     >
       {children}
     </div>
@@ -269,6 +297,8 @@ export const Svg = (props: SvgProps) => <svg {...props} style={{ flexShrink: 0 }
 interface ShapeProps {
   stroke?: string;
   strokeWidth?: number;
+  strokeLinecap?: 'butt' | 'round';
+  strokeLinejoin?: 'miter' | 'round';
   fill?: string;
 }
 export const Path = (props: ShapeProps & { d: string }) => <path {...props} />;

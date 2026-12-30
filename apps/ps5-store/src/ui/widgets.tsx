@@ -1,41 +1,112 @@
 import {
+  Animated,
   Circle,
+  Easing,
   FocusScope,
+  Image,
   Path,
   Pressable,
   Rect,
   Svg,
   Text,
   View,
+  useAnimatedValue,
   type StyleProp,
 } from '@ps5-react/core';
-import { useState, type ReactNode } from 'react';
-import { color, screen, type } from './theme.ts';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Icon, type IconName } from './icons.tsx';
+import { color, radius, screen, type } from './theme.ts';
+
+// --- Foco ---
+
+/**
+ * Foco como estado de React. Se basa en `onFocus` y `onBlur`, que ps5-react
+ * documenta para cualquier elemento enfocable.
+ */
+export function useFocused(): [boolean, { onFocus: () => void; onBlur: () => void }] {
+  const [focused, setFocused] = useState(false);
+  return [focused, { onFocus: () => setFocused(true), onBlur: () => setFocused(false) }];
+}
+
+const RING_GAP = 7;
+const RING_TURN_MS = 6000;
+
+/**
+ * Anillo de foco: un borde claro que recorre un brillo. Solo se monta en el elemento con foco,
+ * y el motor lo anima sin ejecutar JavaScript.
+ */
+export function Ring({ corner, inset = 0 }: { corner: number; inset?: number }) {
+  const angle = useAnimatedValue(0);
+  useEffect(() => {
+    const turn = Animated.loop(
+      Animated.timing(angle, { toValue: 360, duration: RING_TURN_MS, easing: Easing.linear }),
+    );
+    turn.start();
+    return () => turn.stop();
+  }, [angle]);
+  const edge = -RING_GAP - inset;
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: edge,
+        top: edge,
+        right: edge,
+        bottom: edge,
+        borderRadius: corner === radius.pill ? corner : corner + RING_GAP,
+        borderGradient: {
+          type: 'radial',
+          width: 3,
+          size: 3,
+          stops: [
+            { color: '#ffffff80', offset: 0.2 },
+            { color: '#ffffff', offset: 0.5 },
+            { color: '#ffffff80', offset: 0.8 },
+          ],
+        },
+        borderGradientAngle: angle,
+      }}
+    />
+  );
+}
 
 // --- Botones del mando ---
 
-export type PadButton = 'cross' | 'circle' | 'triangle' | 'square' | 'L1' | 'R1' | 'L2' | 'Options';
+export type PadButton = 'cross' | 'circle' | 'triangle' | 'square' | 'shoulders' | 'leftRight';
 
-const LINE = { stroke: color.paper, strokeWidth: 3, fill: 'none' } as const;
+const LINE = { stroke: color.muted, strokeWidth: 2.4, fill: 'none' } as const;
 
 /** Las formas se dibujan porque la fuente no incluye esos símbolos. */
-function PadGlyph({ button }: { button: PadButton }) {
-  if (button === 'cross' || button === 'circle' || button === 'triangle' || button === 'square') {
+export function PadGlyph({ button }: { button: PadButton }) {
+  if (button === 'shoulders') {
     return (
-      <Svg width={32} height={32} viewBox="0 0 32 32">
-        {button === 'cross' ? <Path d="M7 7 L25 25 M25 7 L7 25" {...LINE} /> : null}
-        {button === 'circle' ? <Circle cx={16} cy={16} r={11} {...LINE} /> : null}
-        {button === 'triangle' ? <Path d="M16 5 L28 26 L4 26 Z" {...LINE} /> : null}
-        {button === 'square' ? <Rect x={6} y={6} width={20} height={20} {...LINE} /> : null}
-      </Svg>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {['L1', 'R1'].map((label) => (
+          <View
+            key={label}
+            style={{
+              borderWidth: 2,
+              borderColor: color.subtle,
+              borderRadius: 7,
+              paddingHorizontal: 9,
+            }}
+          >
+            <Text style={type.small}>{label}</Text>
+          </View>
+        ))}
+      </View>
     );
   }
   return (
-    <View
-      style={{ borderWidth: 2, borderColor: color.muted, borderRadius: 6, paddingHorizontal: 10 }}
-    >
-      <Text style={[type.small, { color: color.paper }]}>{button}</Text>
-    </View>
+    <Svg width={26} height={26} viewBox="0 0 32 32">
+      {button === 'cross' ? <Path d="M6 6 L26 26 M26 6 L6 26" {...LINE} /> : null}
+      {button === 'circle' ? <Circle cx={16} cy={16} r={12} {...LINE} /> : null}
+      {button === 'triangle' ? <Path d="M16 4 L29 27 L3 27 Z" {...LINE} /> : null}
+      {button === 'square' ? <Rect x={5} y={5} width={22} height={22} {...LINE} /> : null}
+      {button === 'leftRight' ? (
+        <Path d="M11 8 L3 16 L11 24 M21 8 L29 16 L21 24" {...LINE} />
+      ) : null}
+    </Svg>
   );
 }
 
@@ -53,8 +124,9 @@ export function Hints({ hints }: { hints: Hint[] }) {
         height: screen.footer,
         paddingHorizontal: screen.margin,
         flexDirection: 'row',
+        justifyContent: 'flex-end',
         alignItems: 'center',
-        gap: 44,
+        gap: 36,
       }}
     >
       {hints.map(([button, label]) => (
@@ -67,6 +139,8 @@ export function Hints({ hints }: { hints: Hint[] }) {
   );
 }
 
+export const SECTION_HINT: Hint[] = [['shoulders', 'Secciones']];
+
 // --- Controles ---
 
 export interface ButtonProps {
@@ -74,21 +148,15 @@ export interface ButtonProps {
   onPress: () => void;
   onFocus?: () => void;
   autoFocus?: boolean;
-  width?: number;
-}
-
-/**
- * Foco como estado de React. Se basa en `onFocus` y `onBlur`, que ps5-react
- * documenta para cualquier elemento enfocable.
- */
-export function useFocused(): [boolean, { onFocus: () => void; onBlur: () => void }] {
-  const [focused, setFocused] = useState(false);
-  return [focused, { onFocus: () => setFocused(true), onBlur: () => setFocused(false) }];
+  /** Una por pantalla: la acción principal va en blanco. */
+  primary?: boolean;
+  icon?: IconName;
 }
 
 export function Button(props: ButtonProps) {
-  const { label, onPress, autoFocus = false, width = 420 } = props;
+  const { label, onPress, autoFocus = false, primary = false, icon } = props;
   const [focused, focusProps] = useFocused();
+  const ink = primary ? color.canvas : color.text;
   return (
     <Pressable
       onFocus={() => {
@@ -99,28 +167,169 @@ export function Button(props: ButtonProps) {
       autoFocus={autoFocus}
       onPress={onPress}
       style={{
-        width,
-        height: 80,
-        borderRadius: 6,
-        borderWidth: 4,
-        borderColor: focused ? color.paper : color.line,
-        backgroundColor: focused ? color.brass : color.steel,
-        justifyContent: 'center',
+        height: 68,
+        paddingHorizontal: 34,
+        flexDirection: 'row',
         alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: 14,
+        borderRadius: radius.pill,
+        backgroundColor: primary ? color.text : color.raised,
       }}
     >
-      <Text style={[type.strong, { color: focused ? color.vault : color.paper }]}>{label}</Text>
+      {icon === undefined ? null : <Icon name={icon} tone={ink} />}
+      <Text style={[type.strong, { color: ink }]}>{label}</Text>
+      {focused ? <Ring corner={radius.pill} /> : null}
     </Pressable>
   );
 }
+
+/** Opción o acceso corto. `selected` la pinta en blanco. */
+export function Pill(props: {
+  label: string;
+  onPress: () => void;
+  selected?: boolean;
+  autoFocus?: boolean;
+  icon?: IconName;
+  button?: PadButton;
+}) {
+  const { label, selected = false, icon, button } = props;
+  const [focused, focusProps] = useFocused();
+  return (
+    <Pressable
+      {...focusProps}
+      autoFocus={props.autoFocus ?? false}
+      onPress={props.onPress}
+      style={{
+        height: 56,
+        paddingHorizontal: 24,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        borderRadius: radius.pill,
+        backgroundColor: selected ? color.text : color.surface,
+      }}
+    >
+      {icon === undefined ? null : (
+        <Icon name={icon} size={26} tone={selected ? color.canvas : color.text} />
+      )}
+      <Text style={[type.label, { color: selected ? color.canvas : color.text }]}>{label}</Text>
+      {button === undefined ? null : <PadGlyph button={button} />}
+      {focused ? <Ring corner={radius.pill} /> : null}
+    </Pressable>
+  );
+}
+
 export function ProgressBar({ width, fraction }: { width: number; fraction: number }) {
   const filled = Math.round(width * Math.min(1, Math.max(0, fraction)));
   return (
-    <View style={{ width, height: 10, borderRadius: 5, backgroundColor: color.line }}>
-      <View style={{ width: filled, height: 10, borderRadius: 5, backgroundColor: color.paper }} />
+    <View style={{ width, height: 6, borderRadius: 3, backgroundColor: color.line }}>
+      <View style={{ width: filled, height: 6, borderRadius: 3, backgroundColor: color.text }} />
     </View>
   );
 }
+
+/** Nota de la crítica. */
+export function Score({ value }: { value: number }) {
+  return (
+    <View style={{ borderRadius: radius.badge, paddingHorizontal: 9, backgroundColor: color.text }}>
+      <Text style={[type.small, { color: color.canvas, fontWeight: 700 }]}>{value}</Text>
+    </View>
+  );
+}
+
+/** Imagen con esquinas redondeadas. Si falta o falla, muestra el título sobre gris. */
+export function Artwork(props: {
+  url: string | null;
+  title: string;
+  width: number;
+  height: number;
+  corner?: number;
+}) {
+  const { url, title, width, height, corner = radius.cover } = props;
+  const [broken, setBroken] = useState<string | null>(null);
+  const missing = url === null || broken === url;
+  return (
+    <View
+      style={{
+        width,
+        height,
+        borderRadius: corner,
+        overflow: 'hidden',
+        backgroundColor: color.raised,
+        justifyContent: 'center',
+      }}
+    >
+      {missing ? (
+        // En una miniatura el título no cabe y ya aparece al lado.
+        width < 140 ? null : (
+          <View style={{ padding: 20 }}>
+            <Text
+              numberOfLines={4}
+              style={[type.label, { color: color.muted, textAlign: 'center' }]}
+            >
+              {title}
+            </Text>
+          </View>
+        )
+      ) : (
+        <Image
+          source={{ uri: url }}
+          style={{ width, height, borderRadius: corner }}
+          onError={() => setBroken(url)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Imagen de fondo que se funde en negro por la izquierda y por abajo, donde va el texto. */
+export function Backdrop(props: { url: string | null; width: number; height: number }) {
+  const { url, width, height } = props;
+  if (url === null) return null;
+  // Los degradados sobresalen un poco para que no asome el borde de la imagen.
+  const fill = {
+    position: 'absolute',
+    left: -2,
+    top: -2,
+    width: width + 4,
+    height: height + 4,
+  } as const;
+  return (
+    <View style={{ position: 'absolute', left: 0, top: 0, width, height }}>
+      <Image source={{ uri: url }} style={{ width, height }} />
+      <View
+        style={{
+          ...fill,
+          backgroundGradient: {
+            type: 'linear',
+            angle: 90,
+            stops: [
+              { color: '#000000', offset: 0 },
+              { color: '#000000b8', offset: 0.42 },
+              { color: '#00000026', offset: 1 },
+            ],
+          },
+        }}
+      />
+      <View
+        style={{
+          ...fill,
+          backgroundGradient: {
+            type: 'linear',
+            angle: 180,
+            stops: [
+              { color: '#00000000', offset: 0.35 },
+              { color: '#000000', offset: 1 },
+            ],
+          },
+        }}
+      />
+    </View>
+  );
+}
+
+// --- Avisos y diálogos ---
 
 /**
  * Pantalla vacía, de carga o de error: qué pasa y qué se puede hacer. Sin botón, el propio
@@ -136,13 +345,15 @@ export function Notice(props: {
     <View
       focusable={!props.action}
       autoFocus={!props.action}
-      style={[{ gap: 20, maxWidth: 1000 }, props.style]}
+      style={[{ gap: 16, maxWidth: 1000 }, props.style]}
     >
       <Text style={type.title}>{props.title}</Text>
-      {props.message === undefined ? null : <Text style={type.body}>{props.message}</Text>}
+      {props.message === undefined ? null : (
+        <Text style={[type.body, { color: color.muted }]}>{props.message}</Text>
+      )}
       {props.action ? (
-        <View style={{ marginTop: 16 }}>
-          <Button autoFocus {...props.action} />
+        <View style={{ marginTop: 20 }}>
+          <Button primary autoFocus {...props.action} />
         </View>
       ) : null}
     </View>
@@ -150,7 +361,13 @@ export function Notice(props: {
 }
 
 /** Capa que cubre la pantalla y retiene el foco hasta cerrarse. */
-export function Overlay(props: { onClose: () => void; children: ReactNode; solid?: boolean }) {
+export function Overlay(props: {
+  onClose: () => void;
+  children: ReactNode;
+  solid?: boolean;
+  /** Tampoco los botones que no se usan aquí llegan a la pantalla de debajo. */
+  onAction?: (action: 'square' | 'triangle') => void;
+}) {
   return (
     <FocusScope
       trap
@@ -158,8 +375,10 @@ export function Overlay(props: { onClose: () => void; children: ReactNode; solid
         props.onClose();
         return true;
       }}
-      // Nada de lo que se pulse aquí debe llegar a la pantalla de debajo.
-      onAction={() => true}
+      onAction={(action) => {
+        if (action === 'square' || action === 'triangle') props.onAction?.(action);
+        return true;
+      }}
     >
       <View
         style={{
@@ -168,7 +387,7 @@ export function Overlay(props: { onClose: () => void; children: ReactNode; solid
           top: 0,
           width: screen.width,
           height: screen.height,
-          backgroundColor: props.solid ? color.vault : color.shade,
+          backgroundColor: props.solid ? color.canvas : color.shade,
         }}
       >
         {props.children}
@@ -190,20 +409,23 @@ export function ConfirmDialog(props: {
       <View style={{ width: screen.width, height: screen.height, justifyContent: 'center' }}>
         <View
           style={{
-            width: 960,
+            width: 920,
             alignSelf: 'center',
-            padding: 56,
-            gap: 24,
-            borderRadius: 8,
-            backgroundColor: color.steel,
+            padding: 52,
+            gap: 18,
+            borderRadius: radius.card,
+            borderWidth: 1,
+            borderColor: color.line,
+            backgroundColor: color.surface,
           }}
         >
-          <Text style={type.title}>{props.title}</Text>
-          <Text style={type.body}>{props.message}</Text>
-          <View style={{ flexDirection: 'row', gap: 24, marginTop: 16 }}>
-            <Button autoFocus width={412} label={props.keepLabel} onPress={props.onClose} />
+          <Text numberOfLines={3} style={type.title}>
+            {props.title}
+          </Text>
+          <Text style={[type.body, { color: color.muted }]}>{props.message}</Text>
+          <View style={{ flexDirection: 'row', gap: 26, marginTop: 22 }}>
+            <Button primary autoFocus label={props.keepLabel} onPress={props.onClose} />
             <Button
-              width={412}
               label={props.confirmLabel}
               onPress={() => {
                 props.onClose();

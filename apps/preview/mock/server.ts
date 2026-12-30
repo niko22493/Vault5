@@ -5,8 +5,16 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { API_VERSION, type GameDetail, type GameSummary, type Page } from '@vault5/contracts';
-import { GAMES, coverSvg, type MockGame } from './games.ts';
+import {
+  API_VERSION,
+  type Discover,
+  type GameDetail,
+  type GameSummary,
+  type GenreCount,
+  type Page,
+} from '@vault5/contracts';
+import { sceneSvg } from './art.ts';
+import { GAMES, SCREENSHOTS, hasInfo, type MockGame } from './games.ts';
 import {
   DEFAULT_SCENARIO,
   MOCK_PAIRING_CODE,
@@ -53,12 +61,25 @@ const toSummary = (game: MockGame): GameSummary => ({
   addedAt: game.addedAt,
   // Uno de cada nueve va sin carátula, para ver también ese caso.
   coverPath: GAMES.indexOf(game) % 9 === 8 ? null : `/api/v1/games/${game.id}/cover?exp=0&sig=mock`,
+  backdropPath: hasInfo(GAMES.indexOf(game)) ? mediaPath(game, 0) : null,
+  description: game.description,
+  genres: game.genres,
+  year: game.year,
+  score: game.score,
 });
+
+/** El plano 0 es el fondo y los demás, las capturas. */
+const mediaPath = (game: MockGame, shot: number) =>
+  `/api/v1/games/${game.id}/media/${shot}?exp=0&sig=mock`;
 
 function toDetail(game: MockGame, scenario: Scenario): GameDetail {
   const hash = hashOf(game.sizeBytes ?? 0);
   return {
     ...toSummary(game),
+    developer: game.developer,
+    screenshots: hasInfo(GAMES.indexOf(game))
+      ? Array.from({ length: SCREENSHOTS }, (_, shot) => mediaPath(game, shot + 1))
+      : [],
     notes: game.notes,
     fileName: game.fileName,
     sha256:
@@ -70,6 +91,8 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
 function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
   const search = (params.get('q') ?? '').toLowerCase();
   const platform = params.get('platform');
+  const genre = params.get('genre');
+  const ids = params.get('ids')?.split(',');
   const sort = params.get('sort') ?? 'title';
   const page = Number(params.get('page') ?? 1);
   const pageSize = Number(params.get('pageSize') ?? 30);
@@ -79,6 +102,8 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
       : GAMES.filter(
           (game) =>
             (platform === null || game.platform === platform) &&
+            (genre === null || game.genres.includes(genre)) &&
+            (ids === undefined || ids.includes(game.id)) &&
             `${game.title} ${game.titleId}`.toLowerCase().includes(search),
         );
   matches.sort((a, b) =>
@@ -86,7 +111,9 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
       ? (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)
       : sort === 'recent'
         ? b.addedAt.localeCompare(a.addedAt)
-        : a.title.localeCompare(b.title, 'es'),
+        : sort === 'score'
+          ? (b.score ?? 0) - (a.score ?? 0)
+          : a.title.localeCompare(b.title, 'es'),
   );
   return {
     items: matches.slice((page - 1) * pageSize, page * pageSize).map(toSummary),
@@ -94,6 +121,37 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
     pageSize,
     total: matches.length,
     totalPages: Math.max(1, Math.ceil(matches.length / pageSize)),
+  };
+}
+
+function genres(): GenreCount[] {
+  const counts = new Map<string, number>();
+  for (const name of GAMES.flatMap((game) => game.genres)) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
+}
+
+function discover(scenario: Scenario): Discover {
+  const top = (query: string) => list(new URLSearchParams(`${query}&pageSize=12`), scenario).items;
+  const recent = top('sort=recent');
+  const rows = [
+    { id: 'recent', title: 'Añadidos recientemente', items: recent },
+    { id: 'picks', title: 'Quizá te guste', items: top('sort=size') },
+    { id: 'rated', title: 'Mejor valorados', items: top('sort=score') },
+    ...genres()
+      .slice(0, 3)
+      .map(({ name }) => ({
+        id: `genre:${name}`,
+        title: name,
+        items: top(`genre=${encodeURIComponent(name)}`),
+      })),
+  ];
+  return {
+    featured: recent.filter((game) => game.backdropPath !== null).slice(0, 5),
+    rows: rows.filter(({ items }) => items.length > 0),
   };
 }
 
@@ -204,13 +262,18 @@ export function createMockServer(): MockServer {
       return json(response, 200, { token: MOCK_TOKEN, deviceName: body.deviceName });
     }
 
-    const [, id, resource] = /^\/api\/v1\/games\/([^/]+)(?:\/(\w+))?$/.exec(pathname) ?? [];
+    const [, id, resource, shot] =
+      /^\/api\/v1\/games\/([^/]+)(?:\/(\w+)(?:\/(\d+))?)?$/.exec(pathname) ?? [];
     const index = GAMES.findIndex((game) => game.id === id);
     const game = GAMES[index];
-    if (resource === 'cover' && game) {
+    if (game && (resource === 'cover' || resource === 'media')) {
       return void response
         .writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' })
-        .end(coverSvg(index));
+        .end(
+          resource === 'cover'
+            ? sceneSvg(index, 0, 600, 800, game.title)
+            : sceneSvg(index, Number(shot), 1920, 1080),
+        );
     }
     if (network === 'unauthorized' || request.headers.authorization !== `Bearer ${MOCK_TOKEN}`) {
       return fail(response, 401, 'UNAUTHORIZED', 'Falta un token válido.');
@@ -218,6 +281,8 @@ export function createMockServer(): MockServer {
     if (pathname === '/api/v1/games') {
       return json(response, 200, list(url.searchParams, mock.scenario));
     }
+    if (pathname === '/api/v1/genres') return json(response, 200, genres());
+    if (pathname === '/api/v1/discover') return json(response, 200, discover(mock.scenario));
     if (!game) return fail(response, 404, 'NOT_FOUND', 'El juego no existe.');
     if (resource === undefined) return json(response, 200, toDetail(game, mock.scenario));
     if (mock.scenario.download === 'missing') {

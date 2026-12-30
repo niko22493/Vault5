@@ -55,6 +55,21 @@ describe('toCss', () => {
       opacity: 0.5,
     });
   });
+  it('traduce los degradados y la negrita', () => {
+    const css = toCss({
+      fontWeight: 700,
+      backgroundGradient: {
+        type: 'linear',
+        angle: 90,
+        stops: [
+          { color: '#000000', offset: 0 },
+          { color: '#00000000', offset: 0.5 },
+        ],
+      },
+    });
+    expect(css.fontWeight).toBe(700);
+    expect(css.backgroundImage).toBe('linear-gradient(90deg, #000000 0%, #00000000 50%)');
+  });
   it('avisa una vez de los estilos que la consola no admite', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const style = { boxShadow: '0 0 4px red' } as object;

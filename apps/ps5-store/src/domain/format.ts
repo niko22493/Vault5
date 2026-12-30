@@ -14,6 +14,14 @@ export function formatBytes(bytes: number | null): string {
   return `${value.toFixed(digits).replace('.', ',').replace(/,0$/, '')} ${units[unit]}`;
 }
 
+/** 2105 pasa a «2.105». */
+export function formatCount(count: number): string {
+  return String(count).replace(/\B(?=(\d{3})+$)/g, '.');
+}
+
+export const plural = (count: number, one: string, many: string): string =>
+  `${formatCount(count)} ${count === 1 ? one : many}`;
+
 export function formatDate(iso: string): string {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) ?? [];
   const name = MONTHS[Number(month) - 1];

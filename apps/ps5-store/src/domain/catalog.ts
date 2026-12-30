@@ -5,8 +5,19 @@ import { toAppError, type AppError } from './errors.ts';
 export interface Filters {
   search: string;
   platform: Platform | null;
+  genre: string | null;
+  /** Limita el catálogo a estos juegos; null para todos. */
+  ids: string[] | null;
   sort: GameSort;
 }
+
+export const NO_FILTERS: Filters = {
+  search: '',
+  platform: null,
+  genre: null,
+  ids: null,
+  sort: 'title',
+};
 
 export interface CatalogState {
   filters: Filters;
@@ -16,11 +27,7 @@ export interface CatalogState {
   error: AppError | null;
 }
 
-const PLATFORM_CYCLE: (Platform | null)[] = [null, 'ps5', 'ps4'];
-const SORT_CYCLE: GameSort[] = ['title', 'recent', 'size'];
-
-const after = <T>(cycle: T[], current: T): T =>
-  cycle[(cycle.indexOf(current) + 1) % cycle.length] as T;
+export const SORT_CYCLE: GameSort[] = ['title', 'recent', 'score', 'size'];
 
 /** Catálogo de un servidor, con filtros y carga por páginas. */
 export class Catalog {
@@ -32,15 +39,16 @@ export class Catalog {
   /** Descarta respuestas de filtros que ya no están puestos. */
   private generation = 0;
   private current: CatalogState = {
-    filters: { search: '', platform: null, sort: 'title' },
+    filters: NO_FILTERS,
     status: 'loading',
     items: [],
     total: 0,
     error: null,
   };
 
-  constructor(client: ApiClient) {
+  constructor(client: ApiClient, filters: Partial<Filters> = {}) {
     this.client = client;
+    this.current = { ...this.current, filters: { ...NO_FILTERS, ...filters } };
   }
 
   get state(): CatalogState {
@@ -67,20 +75,20 @@ export class Catalog {
     return this.loadPage();
   }
 
-  search(search: string): Promise<void> {
-    return this.filter({ search: search.trim() });
-  }
-  nextPlatform(): Promise<void> {
-    return this.filter({ platform: after(PLATFORM_CYCLE, this.current.filters.platform) });
-  }
-  nextSort(): Promise<void> {
-    return this.filter({ sort: after(SORT_CYCLE, this.current.filters.sort) });
-  }
-  clearFilters(): Promise<void> {
-    return this.filter({ search: '', platform: null });
+  /** Hay algún filtro que el usuario puede quitar. */
+  get filtered(): boolean {
+    const { search, platform, genre } = this.current.filters;
+    return search !== '' || platform !== null || genre !== null;
   }
 
-  private filter(changes: Partial<Filters>): Promise<void> {
+  nextSort(): Promise<void> {
+    const index = SORT_CYCLE.indexOf(this.current.filters.sort) + 1;
+    return this.filter({ sort: SORT_CYCLE[index % SORT_CYCLE.length] as GameSort });
+  }
+  clearFilters(): Promise<void> {
+    return this.filter({ search: '', platform: null, genre: null });
+  }
+  filter(changes: Partial<Filters>): Promise<void> {
     this.update({ filters: { ...this.current.filters, ...changes } });
     return this.reload();
   }

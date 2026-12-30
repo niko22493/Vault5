@@ -1,4 +1,5 @@
 import type { GameDetail } from '@vault5/contracts';
+import { NO_FILTERS } from './catalog.ts';
 import type { HttpResponse } from '@ps5-react/core';
 import { describe, expect, it, vi } from 'vitest';
 import { MockInstaller } from '../installer/mock.ts';
@@ -66,13 +67,15 @@ describe('conexión con el servidor', () => {
     const page = { items: [], page: 1, pageSize: 30, total: 0, totalPages: 1 };
     const request = vi.fn(respond(200, page));
     await new ApiClient(request, base, 'secreto').games({
+      ...NO_FILTERS,
       search: 'ñu & más',
-      platform: 'ps5',
-      sort: 'recent',
+      genre: 'Acción y aventura',
+      ids: ['a', 'b'],
       page: 1,
     });
     const [url, options] = request.mock.calls[0] as unknown as [string, { headers: object }];
     expect(url).toContain('q=%C3%B1u%20%26%20m%C3%A1s');
+    expect(url).toContain('genre=Acci%C3%B3n%20y%20aventura&ids=a,b');
     expect(url).not.toContain('secreto');
     expect(options.headers).toEqual({ Authorization: 'Bearer secreto' });
   });
@@ -127,6 +130,13 @@ describe('InstallQueue', () => {
     platform: 'ps4',
     sizeBytes: 100,
     coverPath: null,
+    backdropPath: null,
+    description: '',
+    genres: [],
+    year: null,
+    score: null,
+    developer: null,
+    screenshots: [],
     integrity: 'unverified',
     addedAt: '2026-01-01',
     notes: '',
