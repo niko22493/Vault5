@@ -1,0 +1,15 @@
+{
+  "name": "@ps5-react/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Implementación web del subconjunto de @ps5-react/core que usa la tienda, para la preview",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./preview": "./src/preview.ts"
+  },
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

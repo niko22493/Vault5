@@ -1,0 +1,8 @@
+dist/
+dist-ps5/
+.tools/
+vendor/
+package-lock.json
+CHANGELOG.md
+.release-please-manifest.json
+LICENSE

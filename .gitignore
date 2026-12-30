@@ -1,0 +1,29 @@
+node_modules/
+dist/
+dist-ps5/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Herramientas portables y framework clonado por cada desarrollador
+.tools/
+vendor/
+
+# Configuración y datos locales: nunca se suben
+.env
+.env.*
+!.env.example
+data/
+library/
+*.sqlite
+*.sqlite-*
+
+# Paquetes de juegos
+*.pkg
+*.fpkg
+
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
