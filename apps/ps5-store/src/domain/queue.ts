@@ -1,6 +1,6 @@
 import type { GameDetail } from '@vault5/contracts';
 import type { FpkgInstallerAdapter } from '../installer/types.ts';
-import type { DownloadHandle, Downloader } from './downloader.ts';
+import { downloadFiles, type DownloadHandle, type Downloader } from './downloader.ts';
 import { AppError, toAppError, type AppErrorCode } from './errors.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 
@@ -278,8 +278,7 @@ export class InstallQueue {
   }
 
   private removeFiles(job: QueueJob): void {
-    // `.part` y `.resume` son los ficheros de trabajo de las descargas de ps5-react.
-    for (const path of [job.destination, `${job.destination}.part`, `${job.destination}.resume`]) {
+    for (const path of downloadFiles(job.destination)) {
       try {
         if (this.deps.files.exists(path)) this.deps.files.remove(path);
       } catch {

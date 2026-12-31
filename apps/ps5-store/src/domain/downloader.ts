@@ -1,6 +1,10 @@
 import type { DownloadOptions, DownloadSnapshot, DownloadTask } from '@ps5-react/core';
 import { AppError, errorForStatus } from './errors.ts';
 
+/** El fichero descargado y los que ps5-react deja a su lado: a medias, reanudación y recibo. */
+export const downloadFiles = (destination: string): string[] =>
+  ['', '.part', '.resume', '.complete'].map((suffix) => destination + suffix);
+
 export interface DownloadRequest {
   url: string;
   headers: Record<string, string>;

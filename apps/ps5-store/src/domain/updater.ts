@@ -1,6 +1,6 @@
 import type { StoreUpdate } from '@vault5/contracts';
 import type { ApiClient } from './api-client.ts';
-import type { DownloadHandle, Downloader } from './downloader.ts';
+import { downloadFiles, type DownloadHandle, type Downloader } from './downloader.ts';
 import { AppError, toAppError } from './errors.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 import { RETRY_DELAYS_MS } from './queue.ts';
@@ -234,7 +234,7 @@ export class StoreUpdater {
 
   /** Borra el paquete guardado, entero o a medias. */
   private clean(): void {
-    for (const suffix of ['', '.part', '.resume']) this.remove(UPDATE_PACKAGE + suffix);
+    for (const path of downloadFiles(UPDATE_PACKAGE)) this.remove(path);
     this.remove(UPDATE_RESULT);
     this.save(null, false);
   }

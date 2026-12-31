@@ -186,11 +186,15 @@ describe('StoreUpdater', () => {
   });
 
   it('ya actualizada, no avisa y borra el paquete en el siguiente arranque', () => {
-    const files = { [STATE]: saved('0.4.0', true), [UPDATE_PACKAGE]: 'paquete' };
+    const files = {
+      [STATE]: saved('0.4.0', true),
+      [UPDATE_PACKAGE]: 'paquete',
+      [`${UPDATE_PACKAGE}.complete`]: 'recibo',
+    };
     const first = setup({ files });
     expect(first.updater.state.error).toBeNull();
     expect(first.content.has(UPDATE_PACKAGE)).toBe(true);
     const second = setup({ files: Object.fromEntries(first.content) });
-    expect(second.content.has(UPDATE_PACKAGE)).toBe(false);
+    expect([...second.content.keys()]).toEqual([STATE]);
   });
 });
