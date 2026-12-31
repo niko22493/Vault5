@@ -2,6 +2,14 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.6.1](https://github.com/niko22493/Vault5/compare/v0.6.0...v0.6.1) (2026-12-31)
+
+
+### Correcciones
+
+* **backend:** la franja de PS4 y PS5 va encima de la carátula en el panel, que se ve entera ([b2bc0dd](https://github.com/niko22493/Vault5/commit/b2bc0dd704e4b708c49b2e0b4e4d9eb571545052))
+* **tienda:** la franja de PS4 y PS5 va encima de la carátula, que se ve entera ([b2bc0dd](https://github.com/niko22493/Vault5/commit/b2bc0dd704e4b708c49b2e0b4e4d9eb571545052))
+
 ## [0.6.0](https://github.com/niko22493/Vault5/compare/v0.5.0...v0.6.0) (2026-12-31)
 
 
