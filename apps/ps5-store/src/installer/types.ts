@@ -20,6 +20,14 @@ export interface FpkgInstallerAdapter {
   ): InstallHandle;
 }
 
+/** Pone en la consola los juegos que no son un paquete: hay que montarlos, no instalarlos. */
+export interface GameMounter {
+  /** Se consulta antes de descargar. */
+  checkAvailability(): Promise<InstallerAvailability>;
+  /** Espera a que aparezca el juego que se acaba de dejar en `path`. Rechaza con `AppError`. */
+  mount(request: { path: string; titleId: string | null }): Promise<void>;
+}
+
 export type InstallerAvailability = { available: true } | { available: false; reason: string };
 
 export interface InstallRequest {

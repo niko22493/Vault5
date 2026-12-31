@@ -44,6 +44,7 @@ export function jobText(job: QueueJob): string {
     case 'verifying':
       return 'Comprobando que la descarga está completa';
     case 'installing':
+      if (job.format !== 'pkg') return 'Esperando a que ShadowMount+ lo añada a la consola';
       if (job.playable) {
         return `Ya puedes jugar. La consola termina de copiar: ${formatPercent(fraction ?? 0)}`;
       }

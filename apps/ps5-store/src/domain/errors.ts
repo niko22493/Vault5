@@ -9,6 +9,13 @@ export type AppErrorCode =
   | 'NO_PROFILE'
   | 'DEPENDENCY'
   | 'NO_SPACE'
+  /** El disco elegido no está conectado. */
+  | 'NO_DISK'
+  /** Ya hay algo donde iría el juego. */
+  | 'ALREADY_THERE'
+  /** El juego está en el disco, pero no aparece en la consola. */
+  | 'NOT_MOUNTED'
+  | 'UNINSTALL_FAILED'
   | 'CHECKSUM'
   | 'INTERRUPTED'
   | 'INSTALLER_UNAVAILABLE'

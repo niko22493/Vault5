@@ -16,8 +16,16 @@ import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
 import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
 import { excerpt, paragraphs } from '../domain/text.ts';
-import { useFavorites, useInstalledStatus, useJobs, useServices } from '../services.ts';
+import {
+  useFavorites,
+  useInstalled,
+  useInstalledStatus,
+  useInstalledTitle,
+  useJobs,
+  useServices,
+} from '../services.ts';
 import { InstallDialog } from '../ui/InstallDialog.tsx';
+import { UninstallDialog } from '../ui/UninstallDialog.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
 import {
@@ -26,6 +34,7 @@ import {
   BoxArt,
   Button,
   ConfirmDialog,
+  FORMAT_LABEL,
   Hints,
   Notice,
   Overlay,
@@ -288,6 +297,7 @@ function About({ game }: { game: GameDetail }) {
         <Fact label="ID" value={game.titleId} />
         <Fact label="Versión" value={game.version} />
         <Fact label="Tamaño" value={formatBytes(game.sizeBytes)} />
+        {game.format === 'pkg' ? null : <Fact label="Formato" value={FORMAT_LABEL[game.format]} />}
         <Fact label="Añadido" value={formatDate(game.addedAt)} />
         <Fact label="Integridad" value={INTEGRITY[game.integrity]} />
         {game.addons.length === 0 ? null : (
@@ -322,13 +332,15 @@ export function GameScreen(props: {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<'choose' | 'cancel' | null>(null);
+  const [dialog, setDialog] = useState<'choose' | 'cancel' | 'uninstall' | null>(null);
   const [wanted, setWanted] = useState(false);
   const pressed = useRef(false);
   const { queue } = useServices();
   const favorites = useFavorites();
   const favorite = favorites.ids.includes(summary.id);
   const status = useInstalledStatus(summary.titleId);
+  const installedTitle = useInstalledTitle(summary.titleId);
+  const removing = useInstalled().removing.has(summary.titleId ?? '');
   const jobs = useJobs().filter((job) => job.gameId === summary.id && job.profileId === profileId);
 
   const start = useCallback(
@@ -467,6 +479,14 @@ export function GameScreen(props: {
                   label={favorite ? 'En favoritos' : 'Añadir a favoritos'}
                   onPress={() => favorites.toggle(summary.id)}
                 />
+                {installedTitle?.canUninstall === true && jobs.every(isFinished) ? (
+                  <Button
+                    label={removing ? 'Desinstalando' : 'Desinstalar'}
+                    onPress={() => {
+                      if (!removing) setDialog('uninstall');
+                    }}
+                  />
+                ) : null}
               </View>
             )}
           </View>
@@ -491,6 +511,9 @@ export function GameScreen(props: {
           onConfirm={() => jobs.filter(canCancel).forEach((job) => queue.cancel(job.id))}
           onClose={() => setDialog(null)}
         />
+      ) : null}
+      {dialog === 'uninstall' && installedTitle ? (
+        <UninstallDialog title={installedTitle} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'choose' && game ? (
         <InstallDialog

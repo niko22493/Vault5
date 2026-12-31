@@ -163,7 +163,7 @@ const MAX_TITLE_IDS = 450;
 
 function installedFilter(installed: InstalledStatus | null, state: InstalledState) {
   if (installed === null) return { installed, titleIds: null };
-  const titleIds = installed === 'update' ? state.updates.keys() : state.titleIds;
+  const titleIds = installed === 'update' ? state.updates.keys() : state.titles.keys();
   return { installed, titleIds: [...titleIds].slice(0, MAX_TITLE_IDS) };
 }
 
@@ -308,7 +308,7 @@ function GameGrid(props: {
   const favorites = useFavorites();
   const [focusedGame, setFocusedGame] = useState<GameSummary | null>(null);
   const genres = useGenres(client);
-  const hasInstalled = useInstalled().titleIds.size > 0;
+  const hasInstalled = useInstalled().titles.size > 0;
   const [menu, setMenu] = useState<Menu | null>(null);
   const { filters, status } = state;
   const { filtered } = catalog;

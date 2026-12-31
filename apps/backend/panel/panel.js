@@ -1592,7 +1592,7 @@ function editUser(user) {
         else await api('POST', '/users', { ...body, username: data.get('username') });
         closeDialog();
         // Cambiar la contraseña cierra las sesiones, también esta.
-        if (own && password) return showLogin('Contraseña cambiada. Entra con la nueva.');
+        if (own && password) return showLogin('Contraseña cambiada. Entra con la nueva.', false);
         toast(user ? 'Cambios guardados' : 'Cuenta añadida');
         await render();
       },
@@ -1702,7 +1702,7 @@ function restoreBackup(backup) {
     form('Restaurar', async () => {
       await api('POST', `/backups/${backup.name}/restore`);
       closeDialog();
-      showLogin('Copia restaurada. Vuelve a entrar.');
+      showLogin('Copia restaurada. Vuelve a entrar.', false);
     }),
   );
 }
@@ -1933,7 +1933,7 @@ async function render() {
   }
 }
 
-function showLogin(message = '') {
+function showLogin(message = '', isError = true) {
   token = null;
   account = null;
   sessionStorage.removeItem(TOKEN_KEY);
@@ -1941,7 +1941,8 @@ function showLogin(message = '') {
   $('#app').hidden = true;
   $('#login').hidden = false;
   $('#login-reason').hidden = route().name !== 'entrar';
-  $('#login .error').textContent = message;
+  $('#login .error').textContent = isError ? message : '';
+  $('#login-note').textContent = isError ? '' : message;
 }
 
 function showApp() {

@@ -1,8 +1,24 @@
+import { INTERNAL_DISK, isDisk } from './disks.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 
 export interface Settings {
   /** Que la consola instale mientras descarga, en lugar de guardar antes el paquete. */
   live: boolean;
+  /** Lo más que ocupan las descargas de la red, o 0 sin límite. */
+  maxBytesPerSecond: number;
+  /** Disco en el que se guardan las descargas. */
+  disk: string;
+}
+
+export const SPEED_LIMITS = [0, 2, 5, 10, 25, 50].map((megabytes) => megabytes * 1_000_000);
+
+function parse(value: unknown): Settings {
+  const { live, maxBytesPerSecond, disk } = asRecord(value);
+  return {
+    live: live === true,
+    maxBytesPerSecond: SPEED_LIMITS.find((limit) => limit === maxBytesPerSecond) ?? 0,
+    disk: isDisk(disk) ? disk : INTERNAL_DISK,
+  };
 }
 
 export class SettingsStore {
@@ -11,9 +27,7 @@ export class SettingsStore {
   private current: Settings;
 
   constructor(files: TextFiles) {
-    this.file = new JsonFile(files, 'settings.json', (value) => ({
-      live: asRecord(value).live === true,
-    }));
+    this.file = new JsonFile(files, 'settings.json', parse);
     this.current = this.file.load();
   }
 

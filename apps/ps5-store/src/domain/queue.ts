@@ -1,8 +1,15 @@
-import type { Addon, AddonKind, GameDetail } from '@vault5/contracts';
-import type { FpkgInstallerAdapter } from '../installer/types.ts';
-import { downloadFiles, type DownloadHandle, type Downloader } from './downloader.ts';
+import type { Addon, AddonKind, GameDetail, GameFiles, GameFormat } from '@vault5/contracts';
+import type { FpkgInstallerAdapter, GameMounter } from '../installer/types.ts';
+import { INTERNAL_DISK, diskLabel, diskOf, downloadsDir } from './disks.ts';
+import {
+  downloadFiles,
+  type DownloadHandle,
+  type DownloadProgress,
+  type Downloader,
+} from './downloader.ts';
 import { AppError, toAppError, type AppErrorCode } from './errors.ts';
-import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
+import { downloadGame, safeFileName, type GameDisk } from './game-files.ts';
+import { JsonFile, asRecord } from './json-file.ts';
 
 export type JobState =
   | 'queued'
@@ -15,12 +22,16 @@ export type JobState =
   | 'failed'
   | 'cancelled';
 
-/** Un paquete: el juego, una actualización o un DLC. */
+/** El juego, una actualización o un DLC. */
 export interface QueueJob {
   id: string;
   kind: 'game' | AddonKind;
   gameId: string;
   profileId: string;
+  /** Los que no son un paquete se descargan fichero a fichero y los monta ShadowMount+. */
+  format: GameFormat;
+  /** El del juego, para saber qué quitar de la lista cuando se desinstala. */
+  titleId: string | null;
   /** Título del juego. */
   title: string;
   /** Qué es, si no es el propio juego. */
@@ -38,7 +49,10 @@ export interface QueueJob {
   /** La consola ya ha aceptado la instalación en directo, y seguirá con ella pase lo que pase. */
   liveStarted: boolean;
   contentId: string | null;
+  /** Dónde se descarga: un fichero, o una carpeta si no es un paquete. */
   destination: string;
+  /** Dónde queda el juego que no es un paquete, cuando ya se ha descargado entero. */
+  installPath: string | null;
   state: JobState;
   receivedBytes: number;
   bytesPerSecond: number;
@@ -61,12 +75,18 @@ export const addonLabel = ({ kind, title, version }: Addon): string =>
   kind === 'dlc' ? title : version === null ? 'Actualización' : `Actualización ${version}`;
 
 export interface QueueDependencies {
-  files: TextFiles;
+  files: GameDisk;
   downloader: Downloader;
   installer: FpkgInstallerAdapter;
+  mounter: GameMounter;
   /** Dirección y cabeceras del servidor, o null si ya no está guardado. */
   connection(profileId: string): { baseUrl: string; headers: Record<string, string> } | null;
-  freeBytes(path: string): number;
+  /** Los ficheros de un juego que no es un paquete. */
+  gameFiles(profileId: string, gameId: string): Promise<GameFiles>;
+  /** Espacio libre en un disco, o null si no está conectado. */
+  freeBytes(disk: string): number | null;
+  /** Disco en el que se guarda lo nuevo. */
+  disk(): string;
   delay(ms: number): Promise<void>;
   /** Si lo nuevo se instala mientras se descarga. */
   live(): boolean;
@@ -85,8 +105,8 @@ interface Run {
   wake: (() => void) | null;
 }
 
-/** `Packages.install` solo admite paquetes en /data, /mnt/usb* y /mnt/ext*. */
-export const PACKAGES_DIR = '/data/vault5/packages';
+/** Una de las carpetas de cada disco en las que ShadowMount+ busca juegos. */
+const GAMES_DIR = 'homebrew';
 export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000];
 /** Margen para que la consola no se quede sin espacio al instalar. */
 const SPACE_MARGIN_BYTES = 1_000_000_000;
@@ -99,6 +119,26 @@ export const canCancel = (job: QueueJob) => !isFinished(job) && job.state !== 'i
 export const canPause = (job: QueueJob) => canCancel(job) && job.state !== 'paused';
 export const canRetry = (job: QueueJob) => job.state === 'failed' || job.state === 'cancelled';
 
+/** Lo pendiente, en grupos que se mueven juntos: un juego y lo que se instala después de él. */
+function pendingGroups(jobs: QueueJob[]): QueueJob[][] {
+  const groups: QueueJob[][] = [];
+  for (const job of jobs.filter((item) => !isFinished(item))) {
+    const group = groups.find(([head]) => head?.id === job.needs);
+    if (group) group.push(job);
+    else groups.push([job]);
+  }
+  return groups;
+}
+
+/** Posición de un trabajo que puede adelantar al anterior, o -1. Al que ya está en marcha, no. */
+function advanceable(groups: QueueJob[][], id: string): number {
+  const index = groups.findIndex(([head]) => head?.id === id);
+  const waits = ({ state }: QueueJob) => state === 'queued' || state === 'paused';
+  return groups[index]?.every(waits) && groups[index - 1]?.every(waits) ? index : -1;
+}
+export const canAdvance = (jobs: QueueJob[], id: string): boolean =>
+  advanceable(pendingGroups(jobs), id) !== -1;
+
 /**
  * Si la instalación en directo falló, al reintentar se descarga primero. Si la consola la aceptó y solo se
  * dejó de saber cómo iba, se vuelve a mirar: empezar otra la repetiría.
@@ -110,7 +150,8 @@ const liveFailed = ({ error, liveStarted }: QueueJob) =>
 function reopen(job: QueueJob): QueueJob {
   if (isFinished(job) || job.state === 'paused') return job;
   const next = { ...job, bytesPerSecond: 0, retries: 0, playable: false };
-  if (job.state !== 'installing') return { ...next, state: 'queued' };
+  // Un juego que no es un paquete ya está en su sitio: solo hay que volver a buscarlo.
+  if (job.state !== 'installing' || job.format !== 'pkg') return { ...next, state: 'queued' };
   // Si solo faltaba que la consola terminara de copiar, lo ha hecho sin la tienda.
   if (job.playable && !job.live) return { ...next, state: 'completed' };
   if (job.liveStarted) return { ...next, state: 'queued' };
@@ -136,13 +177,15 @@ function parseJobs(value: unknown): QueueJob[] {
           ) &&
           // El destino se borra al terminar: no puede apuntar a otro sitio.
           typeof job.destination === 'string' &&
-          job.destination.startsWith(`${PACKAGES_DIR}/`) &&
-          !job.destination.includes('..'),
+          diskOf(job.destination) !== null,
       )
       // Lo que no guardaban las versiones anteriores.
       .map((job) => ({
         ...job,
         kind: job.kind ?? 'game',
+        format: job.format ?? 'pkg',
+        titleId: job.titleId ?? null,
+        installPath: job.installPath ?? null,
         label: job.label ?? null,
         needs: job.needs ?? null,
         livePath: job.livePath ?? null,
@@ -162,6 +205,8 @@ export class InstallQueue {
   private jobs: QueueJob[];
   private running: Run | null = null;
   private awake = false;
+  /** Lo que se está borrando: no se puede empezar otra descarga en el mismo sitio. */
+  private cleaning: Promise<unknown> = Promise.resolve();
 
   constructor(deps: QueueDependencies) {
     this.deps = deps;
@@ -212,11 +257,15 @@ export class InstallQueue {
     const addon = 'kind' in file ? file : null;
     // Los identificadores vienen del servidor: solo caracteres seguros en la ruta.
     const safe = (text: string) => text.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+    const format = addon ? 'pkg' : game.format;
+    const name = `${safe(profileId)}-${safe(file.id)}${format === 'pkg' ? '.pkg' : ''}`;
     return {
       id: `${profileId}:${file.id}`,
       kind: addon?.kind ?? 'game',
       gameId: game.id,
       profileId,
+      format,
+      titleId: game.titleId,
       title: game.title,
       label: addon && addonLabel(addon),
       needs: needsGame ? `${profileId}:${game.id}` : null,
@@ -229,7 +278,8 @@ export class InstallQueue {
         file.livePath !== null && this.deps.live() && this.deps.installer.installLive !== undefined,
       liveStarted: false,
       contentId: addon ? null : game.contentId,
-      destination: `${PACKAGES_DIR}/${safe(profileId)}-${safe(file.id)}.pkg`,
+      destination: `${downloadsDir(this.deps.disk())}/${name}`,
+      installPath: null,
       state: 'queued',
       receivedBytes: 0,
       bytesPerSecond: 0,
@@ -256,9 +306,36 @@ export class InstallQueue {
         retries: 0,
         installFraction: null,
         ...(liveFailed(job) ? { live: false, liveStarted: false } : {}),
+        ...this.relocate(job),
       })),
     ]);
     void this.pump();
+  }
+
+  /** Si su disco ya no está, se descarga en el que haya elegido ahora. */
+  private relocate({ destination }: QueueJob): Partial<QueueJob> {
+    const root = diskOf(destination);
+    if (root === null || root === this.deps.disk() || this.deps.freeBytes(root) !== null) return {};
+    return {
+      destination: downloadsDir(this.deps.disk()) + destination.slice(destination.lastIndexOf('/')),
+      installPath: null,
+      receivedBytes: 0,
+    };
+  }
+
+  /** Lo adelanta un puesto en la cola, con sus actualizaciones y DLC. */
+  advance(id: string): void {
+    const groups = pendingGroups(this.jobs);
+    const index = advanceable(groups, id);
+    if (index === -1) return;
+    groups.splice(index - 1, 0, ...groups.splice(index, 1));
+    this.commit([...this.jobs.filter(isFinished), ...groups.flat()]);
+    void this.pump();
+  }
+
+  /** Quita de la lista lo instalado de un juego que ya no está en la consola. */
+  forget(titleId: string): void {
+    this.commit(this.jobs.filter((job) => job.titleId !== titleId || job.state !== 'completed'));
   }
 
   /** Lo descargado se conserva y la cola sigue con lo demás. */
@@ -348,24 +425,22 @@ export class InstallQueue {
   }
 
   private async process(job: QueueJob, run: Run): Promise<void> {
-    const { installer, freeBytes } = this.deps;
+    const { installer } = this.deps;
     const needed = job.needs === null ? undefined : this.get(job.needs);
     if (needed && canRetry(needed)) {
       throw new AppError('DEPENDENCY', 'Primero hay que instalar el juego. Reinténtalo desde él.');
     }
-    const availability = await installer.checkAvailability();
+    const availability = await (
+      job.format === 'pkg' ? installer : this.deps.mounter
+    ).checkAvailability();
     if (!availability.available) {
       throw new AppError('INSTALLER_UNAVAILABLE', availability.reason);
     }
-    this.createPackagesDir();
-    const missing = (job.sizeBytes ?? 0) - job.receivedBytes;
-    // Lo que la consola ya está instalando por su cuenta tiene su sitio reservado.
-    if (!job.liveStarted && freeBytes(PACKAGES_DIR) < missing + SPACE_MARGIN_BYTES) {
-      throw new AppError('NO_SPACE', 'No hay espacio suficiente en la consola.');
-    }
-
+    if (job.format !== 'pkg') return this.placeGame(job, run);
     if (run.stopped) throw new Error('detenido');
     if (job.live) {
+      // Lo que la consola ya está instalando por su cuenta tiene su sitio reservado.
+      if (!job.liveStarted) this.checkSpace(job, INTERNAL_DISK);
       try {
         return await this.installLive(job);
       } catch (error) {
@@ -376,7 +451,19 @@ export class InstallQueue {
       }
     }
 
-    await this.download(job, run);
+    this.prepareDisk(job);
+    await this.download(job, run, (connection, onProgress) =>
+      this.deps.downloader.start(
+        {
+          url: connection.baseUrl + job.downloadPath,
+          headers: connection.headers,
+          destination: job.destination,
+          expectedBytes: job.sizeBytes,
+          sha256: job.sha256,
+        },
+        onProgress,
+      ),
+    );
     if (run.stopped) throw new Error('detenido');
 
     this.patch(job.id, {
@@ -395,6 +482,83 @@ export class InstallQueue {
     this.patch(job.id, { state: 'completed', installFraction: 1, playable: false });
     // Con `playable` la consola sigue leyendo el paquete.
     if (status === 'completed') this.removeFiles(job);
+  }
+
+  /** Comprueba que el disco está y que cabe lo que falta, y crea la carpeta. */
+  private prepareDisk(job: QueueJob): void {
+    const root = diskOf(job.destination) ?? INTERNAL_DISK;
+    this.checkSpace(job, root);
+    this.createDir(downloadsDir(root));
+  }
+
+  private checkSpace(job: QueueJob, root: string): void {
+    const free = this.deps.freeBytes(root);
+    if (free === null) {
+      throw new AppError(
+        'NO_DISK',
+        `${diskLabel(root)}: no está conectado. Conéctalo, o elige otro en Descargas, y reintenta.`,
+      );
+    }
+    if (free < (job.sizeBytes ?? 0) - job.receivedBytes + SPACE_MARGIN_BYTES) {
+      throw new AppError('NO_SPACE', `${diskLabel(root)}: no hay espacio suficiente.`);
+    }
+  }
+
+  /** Un juego en imagen o carpeta: se descarga aparte y, ya entero, se deja donde lo busca ShadowMount+. */
+  private async placeGame(job: QueueJob, run: Run): Promise<void> {
+    const { files, mounter } = this.deps;
+    let path = job.installPath;
+    if (path === null || !files.exists(path)) {
+      this.prepareDisk(job);
+      await this.cleaning;
+      const list = await this.downloadLoose(job, run);
+      if (run.stopped) throw new Error('detenido');
+      const folder = this.gamesDir(job);
+      path = `${folder}/${safeFileName(list.name)}`;
+      this.createDir(folder);
+      // Se anota antes de moverlo: si la tienda se cierra justo ahora, sabrá que es suyo.
+      this.patch(job.id, { installPath: path });
+      const [image] = list.files;
+      const from = job.format === 'folder' ? '' : `/${image?.path ?? ''}`;
+      files.rename(job.destination + from, path);
+      if (from !== '') this.removeFiles(job);
+    }
+    this.patch(job.id, { state: 'installing', bytesPerSecond: 0, installFraction: null });
+    await mounter.mount({ path, titleId: job.titleId });
+    this.patch(job.id, { state: 'completed', installFraction: 1 });
+  }
+
+  private gamesDir({ destination }: QueueJob): string {
+    return `${diskOf(destination)}/${GAMES_DIR}`;
+  }
+
+  private async downloadLoose(job: QueueJob, run: Run): Promise<GameFiles> {
+    const { downloader, files, gameFiles } = this.deps;
+    let list: GameFiles | null = null;
+    await this.download(job, run, async ({ baseUrl, headers }, onProgress) => {
+      list ??= await gameFiles(job.profileId, job.gameId);
+      const target = `${this.gamesDir(job)}/${safeFileName(list.name)}`;
+      if (files.exists(target)) {
+        throw new AppError(
+          'ALREADY_THERE',
+          `Ya existe ${target}. Desinstala el juego antes de volver a descargarlo.`,
+        );
+      }
+      return downloadGame(
+        {
+          list,
+          folder: job.destination,
+          url: `${baseUrl}/api/v1/games/${encodeURIComponent(job.gameId)}/files`,
+          headers,
+          sha256: job.sha256,
+        },
+        downloader,
+        files,
+        onProgress,
+      );
+    });
+    if (list === null) throw new Error('sin ficheros');
+    return list;
   }
 
   private connect(job: QueueJob) {
@@ -427,30 +591,30 @@ export class InstallQueue {
     this.patch(job.id, { state: 'completed', installFraction: 1, playable: false });
   }
 
-  private async download(job: QueueJob, run: Run): Promise<void> {
+  private async download(
+    job: QueueJob,
+    run: Run,
+    start: (
+      connection: { baseUrl: string; headers: Record<string, string> },
+      onProgress: (progress: DownloadProgress) => void,
+    ) => DownloadHandle | Promise<DownloadHandle>,
+  ): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
       if (run.stopped) throw new Error('detenido');
       const connection = this.connect(job);
       this.patch(job.id, { state: 'downloading', retries: attempt });
       try {
-        run.download = this.deps.downloader.start(
-          {
-            url: connection.baseUrl + job.downloadPath,
-            headers: connection.headers,
-            destination: job.destination,
-            expectedBytes: job.sizeBytes,
-            sha256: job.sha256,
-          },
-          ({ phase, receivedBytes, bytesPerSecond }) => {
-            if (run.stopped) return;
-            const before = this.get(job.id);
-            const steps = [before?.receivedBytes ?? 0, receivedBytes].map((bytes) =>
-              Math.floor(bytes / SAVE_EVERY_BYTES),
-            );
-            const persist = before?.state !== phase || steps[0] !== steps[1];
-            this.patch(job.id, { state: phase, receivedBytes, bytesPerSecond }, persist);
-          },
-        );
+        run.download = await start(connection, ({ phase, receivedBytes, bytesPerSecond }) => {
+          if (run.stopped) return;
+          const before = this.get(job.id);
+          const steps = [before?.receivedBytes ?? 0, receivedBytes].map((bytes) =>
+            Math.floor(bytes / SAVE_EVERY_BYTES),
+          );
+          const persist = before?.state !== phase || steps[0] !== steps[1];
+          this.patch(job.id, { state: phase, receivedBytes, bytesPerSecond }, persist);
+        });
+        // Pudo pararse mientras el servidor enviaba la lista de ficheros.
+        if (run.stopped) run.download.cancel();
         await run.download.done;
         return;
       } catch (error) {
@@ -469,15 +633,21 @@ export class InstallQueue {
     }
   }
 
-  private createPackagesDir(): void {
+  private createDir(path: string): void {
     try {
-      this.deps.files.mkdir(PACKAGES_DIR, { recursive: true });
+      this.deps.files.mkdir(path, { recursive: true });
     } catch {
       // Ya existe, o no hay permisos: en ese caso la descarga lo dirá.
     }
   }
 
   private removeFiles(job: QueueJob): void {
+    if (job.format !== 'pkg') {
+      this.cleaning = this.cleaning
+        .then(() => this.deps.files.removeAsync(job.destination))
+        .catch(() => console.error(`No se pudo borrar ${job.destination}`));
+      return;
+    }
     for (const path of downloadFiles(job.destination)) {
       try {
         if (this.deps.files.exists(path)) this.deps.files.remove(path);

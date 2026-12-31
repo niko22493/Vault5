@@ -9,16 +9,34 @@ import { findServers } from './discovery.ts';
 import type { DownloadProgress, DownloadRequest } from './downloader.ts';
 import { AppError } from './errors.ts';
 import { formatBytes, formatDate, formatPercent, formatRemaining } from './format.ts';
-import type { TextFiles } from './json-file.ts';
+import { diskOf, listDisks } from './disks.ts';
+import { safeFileName, type GameDisk } from './game-files.ts';
 import { ProfileStore } from './profiles.ts';
 import { ServerLink } from './server-link.ts';
-import { InstallQueue, PACKAGES_DIR, RETRY_DELAYS_MS, type QueueDependencies } from './queue.ts';
+import { InstallQueue, RETRY_DELAYS_MS, canAdvance, type QueueDependencies } from './queue.ts';
+import { SettingsStore } from './settings.ts';
+
+const PACKAGES_DIR = '/data/vault5/packages';
 
 function memoryFiles(initial: Record<string, string> = {}) {
   const content = new Map(Object.entries(initial));
-  const files: TextFiles = {
+  const inside = (path: string) =>
+    [...content.keys()].filter((key) => key === path || key.startsWith(`${path}/`));
+  const files: GameDisk = {
     dataDir: '/d',
-    exists: (path) => content.has(path),
+    exists: (path) => inside(path).length > 0,
+    stat: (path) => {
+      const text = content.get(path);
+      return text === undefined ? null : { size: text.length };
+    },
+    rename: (from, to) => {
+      if (inside(from).length === 0) throw new Error(`no existe ${from}`);
+      for (const path of inside(from)) {
+        content.set(to + path.slice(from.length), content.get(path) ?? '');
+        content.delete(path);
+      }
+    },
+    removeAsync: async (path) => inside(path).forEach((item) => content.delete(item)),
     readFile: (path) => content.get(path) ?? '',
     writeFile: (path, text) => void content.set(path, text),
     mkdir: () => undefined,
@@ -83,6 +101,19 @@ describe('conexión con el servidor', () => {
     expect(await findServers(async () => [reply, reply, other, outside])).toEqual([
       { name: 'NAS', baseUrl: 'http://192.168.1.9:8787' },
     ]);
+  });
+
+  it('junta las partes de una lista de ficheros', async () => {
+    const files = [1, 2, 3].map((sizeBytes) => ({ path: `f${sizeBytes}`, sizeBytes }));
+    const request = vi.fn(async (url: string) => {
+      const from = Number(/from=(\d+)/.exec(url)?.[1]);
+      return respond(200, { name: 'x', total: 3, files: files.slice(from, from + 2) })();
+    });
+    const client = new ApiClient(request, base, 't');
+    expect((await client.gameFiles('g')).files).toEqual(files);
+    expect(request).toHaveBeenCalledTimes(2);
+    const short = new ApiClient(respond(200, { name: 'x', total: 3, files: [] }), base, 't');
+    await expect(short.gameFiles('g')).rejects.toMatchObject({ code: 'SERVER' });
   });
 
   it('codifica la búsqueda y envía el token en la cabecera', async () => {
@@ -181,6 +212,54 @@ const addon = (id: string, kind: Addon['kind'], version: string | null = null): 
   livePath: `/api/v1/live/1/f/${id}.pkg`,
 });
 
+describe('discos', () => {
+  const system = (paths: string[]) => ({
+    mounts: () => paths.map((path) => ({ path })),
+    diskUsage: (path: string) => {
+      if (path === '/mnt/ext1') throw new Error('sin acceso');
+      return { total: path === '/mnt/usb2' ? 0 : 100, free: 40 };
+    },
+  });
+
+  it('ofrece el interno y los externos que responden', () => {
+    const found = ['/mnt/usb1', '/', '/mnt/usb0', '/mnt/usb0/x', '/mnt/ext1', '/mnt/usb2'];
+    expect(listDisks(system(found)).map(({ root, label }) => [root, label])).toEqual([
+      ['/data', 'Almacenamiento interno'],
+      ['/mnt/usb0', 'Disco USB'],
+      ['/mnt/usb1', 'Disco USB 2'],
+    ]);
+    const blind = {
+      ...system([]),
+      mounts: () => {
+        throw new Error('no');
+      },
+    };
+    expect(listDisks(blind)).toHaveLength(1);
+  });
+
+  it('solo reconoce las descargas de la tienda', () => {
+    expect(diskOf('/mnt/ext0/vault5/packages/p-a.pkg')).toBe('/mnt/ext0');
+    expect(diskOf('/data/vault5/packages/p-a')).toBe('/data');
+    for (const path of ['/data/homebrew/x', '/data/vault5/packages/../../x', '/user/app/x']) {
+      expect(diskOf(path), path).toBeNull();
+    }
+  });
+
+  it('los nombres valen en cualquier disco', () => {
+    expect(safeFileName('Juego: el "bueno"?.exfat')).toBe('Juego_ el _bueno__.exfat');
+    expect(safeFileName('..')).toBe('_');
+  });
+
+  it('ignora ajustes que no conoce', () => {
+    const saved = { live: 1, maxBytesPerSecond: 3, disk: '/system' };
+    const memory = memoryFiles({ '/d/vault5/settings.json': JSON.stringify(saved) });
+    const store = new SettingsStore(memory.files);
+    expect(store.state).toEqual({ live: false, maxBytesPerSecond: 0, disk: '/data' });
+    store.change({ maxBytesPerSecond: 5e6, disk: '/mnt/usb0' });
+    expect(new SettingsStore(memory.files).state).toMatchObject({ maxBytesPerSecond: 5e6 });
+  });
+});
+
 describe('InstallQueue', () => {
   function setup(outcomes: (AppError | 'ok' | 'hang')[] = [], overrides = {}) {
     const memory = memoryFiles();
@@ -192,6 +271,9 @@ describe('InstallQueue', () => {
     const deps: QueueDependencies = {
       files: memory.files,
       installer,
+      mounter: { checkAvailability: async () => ({ available: true }), mount: async () => {} },
+      gameFiles: async () => ({ name: 'juego', total: 0, files: [] }),
+      disk: () => '/data',
       downloader: {
         start(request, onProgress: (progress: DownloadProgress) => void) {
           started.push(request);
@@ -204,7 +286,8 @@ describe('InstallQueue', () => {
             });
             return { done, cancel: () => cancel() };
           }
-          memory.content.set(request.destination, 'paquete');
+          const bytes = request.loose ? (request.expectedBytes ?? 0) : 7;
+          if (outcome === 'ok') memory.content.set(request.destination, 'x'.repeat(bytes));
           const done = outcome === 'ok' ? Promise.resolve() : Promise.reject(outcome);
           return { done, cancel: () => undefined };
         },
@@ -379,6 +462,165 @@ describe('InstallQueue', () => {
     await vi.waitFor(() => expect(states()).toEqual(['completed', 'failed']));
     await vi.waitFor(() => expect(awake).toEqual([true, false]));
     expect(notices).toEqual(['Juego a: Instalado', 'Juego b: No coincide']);
+  });
+
+  it('deja adelantar a lo que espera, con sus extras y sin tocar lo que está en marcha', async () => {
+    const { queue, states } = setup(['hang']);
+    queue.add('p', game('a'));
+    queue.add('p', game('b'));
+    queue.add('p', game('c', { addons: [addon('d', 'dlc')] }), { game: true, addonIds: ['d'] });
+    await vi.waitFor(() => expect(states()[0]).toBe('downloading'));
+    const ids = () => queue.snapshot.map(({ id }) => id);
+    expect(['p:a', 'p:b', 'p:c', 'p:d'].map((id) => canAdvance(queue.snapshot, id))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    queue.advance('p:c');
+    expect(ids()).toEqual(['p:a', 'p:c', 'p:d', 'p:b']);
+    queue.advance('p:c');
+    expect(ids()[0]).toBe('p:a');
+    queue.pause('p:a');
+    await vi.waitFor(() => expect(states()).toContain('completed'));
+    expect(queue.snapshot.find(({ state }) => state === 'completed')?.id).toBe('p:c');
+  });
+
+  it('quita de la lista lo instalado de un juego que se desinstala', async () => {
+    const { queue, states } = setup();
+    queue.add('p', game('a', { titleId: 'CUSA00001' }));
+    queue.add('p', game('b', { titleId: 'CUSA00002' }));
+    await vi.waitFor(() => expect(states()).toEqual(['completed', 'completed']));
+    queue.forget('CUSA00001');
+    expect(queue.snapshot.map(({ id }) => id)).toEqual(['p:b']);
+  });
+
+  it('guarda en el disco elegido, y si se desconecta se puede cambiar', async () => {
+    let connected = false;
+    let chosen = '/mnt/usb0';
+    const free = (root: string) => (root === '/data' || connected ? 1e12 : null);
+    const { queue, started, states } = setup([], { disk: () => chosen, freeBytes: free });
+    queue.add('p', game('a'));
+    await vi.waitFor(() => expect(queue.snapshot[0]?.error?.code).toBe('NO_DISK'));
+    queue.retry('p:a');
+    await vi.waitFor(() => expect(states()).toEqual(['failed']));
+    chosen = '/data';
+    queue.retry('p:a');
+    await vi.waitFor(() => expect(states()).toEqual(['completed']));
+    connected = true;
+    chosen = '/mnt/usb0';
+    queue.add('p', game('b'));
+    await vi.waitFor(() => expect(states()).toEqual(['completed', 'completed']));
+    expect(started.map(({ destination }) => destination)).toEqual([
+      '/data/vault5/packages/p-a.pkg',
+      '/mnt/usb0/vault5/packages/p-b.pkg',
+    ]);
+  });
+
+  describe('juegos que no son un paquete', () => {
+    const files = [
+      { path: 'eboot.bin', sizeBytes: 6 },
+      { path: 'sce_sys/param.json', sizeBytes: 3 },
+      { path: 'data/mundo 1#.dat', sizeBytes: 5 },
+      { path: 'data/vacio', sizeBytes: 0 },
+    ];
+    const folder = game('a', { format: 'folder', titleId: 'PPSA00001', livePath: null });
+    const staging = '/data/vault5/packages/p-a';
+    const target = '/data/homebrew/PPSA00001-app';
+    const loose = (outcomes: (AppError | 'ok' | 'hang')[] = [], overrides = {}) => {
+      const mounted: string[] = [];
+      const result = setup(outcomes, {
+        gameFiles: async () => ({ name: 'PPSA00001-app', total: files.length, files }),
+        mounter: {
+          checkAvailability: async () => ({ available: true }),
+          mount: async ({ path }: { path: string }) => void mounted.push(path),
+        },
+        ...overrides,
+      });
+      const paths = () => [...result.content.keys()].filter((path) => !path.startsWith('/d/'));
+      return { ...result, mounted, paths };
+    };
+
+    it('descarga cada fichero, lo deja donde se monta y espera a que aparezca', async () => {
+      const { queue, started, mounted, states, paths } = loose();
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(paths().sort()).toEqual(files.map(({ path }) => `${target}/${path}`).sort());
+      expect(mounted).toEqual([target]);
+      const urls = started.map(({ url }) => url);
+      expect(urls).toHaveLength(3);
+      expect(urls).toContain('http://nas:8787/api/v1/games/a/files/data/mundo%201%23.dat');
+      expect(started.every((request) => request.loose)).toBe(true);
+      expect(queue.snapshot[0]?.receivedBytes).toBe(14);
+    });
+
+    it('una imagen queda como un solo fichero', async () => {
+      const image = { path: 'Juego [CUSA1].ffpkg', sizeBytes: 9 };
+      const { queue, started, states, paths } = loose([], {
+        gameFiles: async () => ({ name: image.path, total: 1, files: [image] }),
+      });
+      queue.add('p', game('a', { format: 'image', sha256: 'abc', livePath: null }));
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      await vi.waitFor(() => expect(paths()).toEqual(['/data/homebrew/Juego [CUSA1].ffpkg']));
+      expect(started[0]?.sha256).toBe('abc');
+    });
+
+    it('tras un corte solo descarga lo que falta', async () => {
+      const { queue, started, states } = loose(['ok', network(), 'ok']);
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      const eboot = started.filter(({ url }) => url.endsWith('eboot.bin'));
+      expect(eboot).toHaveLength(1);
+      expect(started.filter(({ url }) => url.endsWith('param.json'))).toHaveLength(2);
+    });
+
+    it('se puede pausar, y cancelar borra lo descargado', async () => {
+      const { queue, states, paths, started } = loose(['ok', 'hang', 'hang']);
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(started).toHaveLength(3));
+      queue.pause('p:a');
+      await vi.waitFor(() => expect(paths()).toContain(`${staging}/eboot.bin`));
+      expect(states()).toEqual(['paused']);
+      queue.cancel('p:a');
+      await vi.waitFor(() => expect(paths()).toEqual([]));
+    });
+
+    it('sin ShadowMount+ no descarga nada', async () => {
+      const reason = 'Hace falta ShadowMount+';
+      const { queue, started } = loose([], {
+        mounter: { checkAvailability: async () => ({ available: false, reason }) },
+      });
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(queue.snapshot[0]?.error?.message).toBe(reason));
+      expect(started).toEqual([]);
+    });
+
+    it('no pisa lo que ya hubiera', async () => {
+      const { queue, content, started, paths } = loose();
+      content.set(`${target}/mio`, 'x');
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(queue.snapshot[0]?.error?.code).toBe('ALREADY_THERE'));
+      expect(started).toEqual([]);
+      expect(paths()).toEqual([`${target}/mio`]);
+    });
+
+    it('si no aparece, el juego se queda y reintentar solo vuelve a buscarlo', async () => {
+      const mount = vi
+        .fn(async () => {})
+        .mockRejectedValueOnce(new AppError('NOT_MOUNTED', 'no aparece'));
+      const { queue, deps, started, states, paths } = loose([], {
+        mounter: { checkAvailability: async () => ({ available: true }), mount },
+      });
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(states()).toEqual(['failed']));
+      expect(paths()).toHaveLength(4);
+      // También si la tienda se cierra mientras espera.
+      const reopened = new InstallQueue(deps);
+      reopened.retry('p:a');
+      await vi.waitFor(() => expect(reopened.snapshot[0]?.state).toBe('completed'));
+      expect(started).toHaveLength(3);
+      expect(mount).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('instalar mientras se descarga', () => {

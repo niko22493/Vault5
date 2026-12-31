@@ -2,11 +2,20 @@ import type { GameSummary, Platform } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
+import { diskLabel, type Disk } from '../domain/disks.ts';
 import { NO_FILTERS } from '../domain/catalog.ts';
 import { formatBytes, formatRemaining, plural } from '../domain/format.ts';
 import { isBusy, jobFraction, jobName, jobText } from '../domain/job-text.ts';
-import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
+import {
+  canAdvance,
+  canCancel,
+  canPause,
+  canRetry,
+  isFinished,
+  type QueueJob,
+} from '../domain/queue.ts';
 import { useJobs, useProfiles, useServices, useSettings } from '../services.ts';
+import { DownloadSettings, speedLabel } from '../ui/DownloadSettings.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
 import {
   BLEED,
@@ -22,7 +31,6 @@ import {
   Artwork,
   Backdrop,
   BoxArt,
-  CheckBox,
   coverHeight,
   ConfirmDialog,
   Hints,
@@ -33,10 +41,14 @@ import {
   type Hint,
 } from '../ui/widgets.tsx';
 
+import { DiskUsage, StorageScreen } from './StorageScreen.tsx';
+
 const LIST_WIDTH = 1230;
 const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
 const COVER = { width: 84, height: coverHeight(84) };
 const HEADING_HEIGHT = 84;
+/** Los que caben en la tarjeta. */
+const SHOWN_DISKS = 2;
 
 /** Debajo de la cabecera, hasta el final de la pantalla. */
 const BACKDROP = { width: screen.width, height: screen.height - screen.header };
@@ -191,45 +203,62 @@ const STATE_LABEL: Partial<Record<QueueJob['state'], string>> = {
   installing: 'Instalando',
 };
 
-/** Con el foco en el ajuste no hay ninguna descarga elegida. */
-const SETTING = 'ajuste';
+/** Con el foco en las tarjetas no hay ninguna descarga elegida. */
+const CARD = 'tarjeta';
 
-/** Afecta a lo que se añada a partir de ahora. */
-function LiveSetting({ onFocus }: { onFocus: () => void }) {
-  const { settings } = useServices();
-  const { live } = useSettings();
+/** Tarjeta que abre algo. */
+function CardButton(props: { onFocus: () => void; onPress: () => void; children: ReactNode }) {
   const [focused, focusProps] = useFocused();
   return (
     <Pressable
       onFocus={() => {
         focusProps.onFocus();
-        onFocus();
+        props.onFocus();
       }}
       onBlur={focusProps.onBlur}
-      onPress={() => settings.change({ live: !live })}
+      onPress={props.onPress}
     >
-      <Card title="Modo directo (en pruebas)">
-        <View style={{ flexDirection: 'row', gap: 20 }}>
-          <CheckBox checked={live} />
-          <Text style={[type.small, { flex: 1 }]}>
-            Instalar mientras se descarga, sin guardar antes el paquete. No se puede pausar ni
-            cancelar desde aquí.
-          </Text>
-        </View>
-      </Card>
+      {props.children}
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
 }
 
-function Activity({ jobs, onFocus }: { jobs: QueueJob[]; onFocus: () => void }) {
-  const { storage, canInstallLive } = useServices();
-  const finished = jobs.filter(isFinished).length;
-  // Se vuelve a medir cuando termina algo, no en cada avance.
-  const disk = useMemo(() => {
-    void finished;
-    return storage();
-  }, [storage, finished]);
+function StorageCard({ disks }: { disks: Disk[] }) {
+  return (
+    <Card title="Almacenamiento">
+      {disks.length === 0 ? (
+        <Text style={type.small}>Ver los juegos instalados</Text>
+      ) : (
+        <View style={{ gap: 20 }}>
+          {disks.slice(0, SHOWN_DISKS).map((disk) => (
+            <DiskUsage key={disk.root} disk={disk} width={SIDE_WIDTH - 62} />
+          ))}
+        </View>
+      )}
+    </Card>
+  );
+}
+
+function SettingsCard() {
+  const { canInstallLive } = useServices();
+  const { live, maxBytesPerSecond, disk } = useSettings();
+  return (
+    <Card title="Ajustes">
+      <Fact label="Límite" value={speedLabel(maxBytesPerSecond)} />
+      <Fact label="Se guarda en" value={diskLabel(disk)} />
+      {canInstallLive ? <Fact label="Modo directo" value={live ? 'Activado' : 'No'} /> : null}
+    </Card>
+  );
+}
+
+function Activity(props: {
+  jobs: QueueJob[];
+  disks: Disk[];
+  onFocus: () => void;
+  onOpen: (panel: 'storage' | 'settings') => void;
+}) {
+  const { jobs, disks, onFocus, onOpen } = props;
   const active = jobs.find((job) => STATE_LABEL[job.state] !== undefined);
   const downloading = active?.state === 'downloading' ? active : null;
   const remaining = downloading
@@ -249,26 +278,30 @@ function Activity({ jobs, onFocus }: { jobs: QueueJob[]; onFocus: () => void }) 
         <Fact label="Tiempo restante" value={remaining ?? 'Ninguno'} />
         <Fact label="En cola" value={String(jobs.filter((job) => job.state === 'queued').length)} />
       </Card>
-      {disk === null ? null : (
-        <Card title="Almacenamiento interno">
-          <ProgressBar width={SIDE_WIDTH - 62} fraction={1 - disk.free / disk.total} />
-          <Text style={type.small}>
-            {`${formatBytes(disk.free)} libres de ${formatBytes(disk.total)}`}
-          </Text>
-        </Card>
-      )}
-      {canInstallLive ? <LiveSetting onFocus={onFocus} /> : null}
+      <CardButton onFocus={onFocus} onPress={() => onOpen('storage')}>
+        <StorageCard disks={disks} />
+      </CardButton>
+      <CardButton onFocus={onFocus} onPress={() => onOpen('settings')}>
+        <SettingsCard />
+      </CardButton>
     </View>
   );
 }
 
 export function QueueScreen({ client }: { client: ApiClient | null }) {
-  const { queue } = useServices();
+  const { queue, disks: readDisks } = useServices();
   const { activeId } = useProfiles();
   const jobs = useJobs();
   const covers = useCovers(jobs, client, activeId);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<QueueJob | null>(null);
+  const [open, setOpen] = useState<'storage' | 'settings' | null>(null);
+  const finished = jobs.filter(isFinished).length;
+  // Se vuelve a medir cuando termina algo o se abre un panel, no en cada avance.
+  const disks = useMemo(() => {
+    void [finished, open];
+    return readDisks();
+  }, [readDisks, finished, open]);
   const focused = jobs.find((job) => job.id === focusedId) ?? null;
   const shown = focused ?? jobs[0];
   const backdrop = (shown && covers.get(shown.gameId)?.backdrop) ?? null;
@@ -283,9 +316,10 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
     else if (canRetry(job)) queue.retry(job.id);
   };
 
-  const hints: Hint[] = focusedId === SETTING ? [['cross', 'Cambiar']] : [];
+  const hints: Hint[] = focusedId === CARD ? [['cross', 'Abrir']] : [];
   if (focused && canPause(focused)) hints.push(['cross', 'Pausar']);
   if (focused?.state === 'paused') hints.push(['cross', 'Continuar']);
+  if (focused && canAdvance(jobs, focused.id)) hints.push(['triangle', 'Adelantar']);
   if (focused && canCancel(focused)) hints.push(['square', 'Cancelar']);
   if (focused && canRetry(focused)) hints.push(['cross', 'Reintentar']);
   if (focused && isFinished(focused)) hints.push(['square', 'Quitar de la lista']);
@@ -294,7 +328,12 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
   return (
     <FocusScope
       onAction={(action) => {
-        if (action !== 'square' || !focused) return false;
+        if (!focused) return false;
+        if (action === 'triangle') {
+          queue.advance(focused.id);
+          return true;
+        }
+        if (action !== 'square') return false;
         if (isFinished(focused)) queue.remove(focused.id);
         else if (canCancel(focused)) setCancelling(focused);
         return true;
@@ -367,9 +406,13 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
         }}
       >
         {/* Los botones dejan de referirse a la última descarga por la que se pasó. */}
-        <Activity jobs={jobs} onFocus={() => setFocusedId(SETTING)} />
+        <Activity jobs={jobs} disks={disks} onFocus={() => setFocusedId(CARD)} onOpen={setOpen} />
       </View>
       <Hints hints={hints} />
+      {open === 'storage' ? <StorageScreen onClose={() => setOpen(null)} /> : null}
+      {open === 'settings' ? (
+        <DownloadSettings disks={disks} onClose={() => setOpen(null)} />
+      ) : null}
       {cancelling === null ? null : (
         <ConfirmDialog
           title={`¿Cancelar ${jobName(cancelling)}?`}

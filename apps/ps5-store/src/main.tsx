@@ -11,11 +11,19 @@ import { createServices } from './services.ts';
 import { VERSION } from './version.ts';
 
 console.log(`Vault5 ${VERSION}, fuente ${inter}`);
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const consoleGames = new ConsoleGames({
+  request: (url, options) => Http.request(url, options),
+  files: FileSystem,
+  delay,
+  ownId: app.titleId,
+});
 // Para usar otro mecanismo de instalación, cambia aquí el adaptador.
 const services = createServices({
   installer: new NativePackageInstaller(),
   storeInstaller: new PayloadStoreInstaller(app.titleId),
-  installedSource: new ConsoleGames((url, options) => Http.request(url, options), FileSystem),
+  mounter: consoleGames,
+  installedSource: consoleGames,
   deviceName: 'PS5',
   version: VERSION,
   titleId: app.titleId,

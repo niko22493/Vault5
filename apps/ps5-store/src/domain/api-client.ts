@@ -2,6 +2,7 @@ import {
   API_VERSION,
   parseDiscover,
   parseGameDetail,
+  parseGameFiles,
   parseGamePage,
   parseGenres,
   parseHealth,
@@ -14,6 +15,7 @@ import {
   type ConsoleJob,
   type Discover,
   type GameDetail,
+  type GameFiles,
   type GameSort,
   type GameSummary,
   type GenreCount,
@@ -43,6 +45,8 @@ export interface CatalogQuery {
 }
 
 export const PAGE_SIZE = 30;
+/** Lo más que admite `Http.request`. Las listas de ficheros son largas. */
+const MAX_LIST_BYTES = 4 * 1024 * 1024;
 
 async function send(request: HttpRequest, url: string, options: HttpOptions = {}) {
   try {
@@ -162,6 +166,20 @@ export class ApiClient {
     return this.get(`/api/v1/games/${encodeURIComponent(id)}`, parseGameDetail);
   }
 
+  /** Los ficheros de un juego en imagen o carpeta. El servidor los envía por partes. */
+  async gameFiles(id: string): Promise<GameFiles> {
+    const files: GameFiles['files'] = [];
+    for (;;) {
+      const path = `/api/v1/games/${encodeURIComponent(id)}/files?from=${files.length}`;
+      const part = await this.get(path, parseGameFiles, MAX_LIST_BYTES);
+      files.push(...part.files);
+      if (files.length >= part.total) return { ...part, files };
+      if (part.files.length === 0) {
+        throw new AppError('SERVER', 'El servidor no ha enviado todos los ficheros del juego.');
+      }
+    }
+  }
+
   discover(): Promise<Discover> {
     return this.get('/api/v1/discover', parseDiscover);
   }
@@ -198,8 +216,11 @@ export class ApiClient {
     return parse(response, parseInstallRequests);
   }
 
-  private async get<T>(path: string, parser: (value: unknown) => T): Promise<T> {
-    const response = await send(this.request, this.url(path), { headers: this.authHeaders });
+  private async get<T>(path: string, parser: (value: unknown) => T, maxBytes?: number): Promise<T> {
+    const response = await send(this.request, this.url(path), {
+      headers: this.authHeaders,
+      ...(maxBytes === undefined ? {} : { maxBytes }),
+    });
     if (!response.ok) throw errorForStatus(response.status);
     return parse(response, parser);
   }

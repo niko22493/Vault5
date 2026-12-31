@@ -32,6 +32,7 @@ const services = createServices({
       }, 2500);
     },
   },
+  mounter: mockConsole,
   installedSource: mockConsole,
   deviceName: 'Vista previa',
   version: localStorage.getItem(INSTALLED) ?? VERSION,

@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 import { Downloads, FileSystem, Http, LocalNetwork, Notifications, Power } from '@ps5-react/core';
-import type { HttpRequest } from './domain/api-client.ts';
+import { ApiClient, type HttpRequest } from './domain/api-client.ts';
 import { findServers, type FoundServer } from './domain/discovery.ts';
+import { listDisks, type Disk } from './domain/disks.ts';
 import { SystemDownloader } from './domain/downloader.ts';
+import { AppError, toAppError } from './domain/errors.ts';
 import { FavoriteStore } from './domain/favorites.ts';
 import {
   InstalledGames,
@@ -10,13 +12,14 @@ import {
   type InstalledSource,
   type InstalledState,
   type InstalledStatus,
+  type InstalledTitle,
 } from './domain/installed.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, type QueueJob } from './domain/queue.ts';
 import { ServerLink, type ServerNotice } from './domain/server-link.ts';
 import { SettingsStore, type Settings } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
-import type { FpkgInstallerAdapter } from './installer/types.ts';
+import type { FpkgInstallerAdapter, GameMounter } from './installer/types.ts';
 
 export interface Services {
   request: HttpRequest;
@@ -33,8 +36,10 @@ export interface Services {
   /** Servidores que responden en la red local. */
   discover(): Promise<FoundServer[]>;
   delay(ms: number): Promise<void>;
-  /** Almacenamiento interno, o null si la consola no lo informa. */
-  storage(): { total: number; free: number } | null;
+  /** Los discos conectados. Vacío si la consola no los informa. */
+  disks(): Disk[];
+  /** Desinstala un juego y avisa de cómo ha ido. */
+  uninstall(title: InstalledTitle): void;
   /** Nombre con el que la consola aparece en el panel del servidor. */
   deviceName: string;
   /** La de la tienda. */
@@ -43,6 +48,7 @@ export interface Services {
 
 export interface Environment {
   installer: FpkgInstallerAdapter;
+  mounter: GameMounter;
   storeInstaller: StoreInstaller;
   installedSource: InstalledSource;
   deviceName: string;
@@ -65,29 +71,45 @@ function attempt(work: () => unknown): void {
 /** Une la lógica con las API de ps5-react. Lo que varía entre entornos llega de fuera. */
 export function createServices(environment: Environment): Services {
   const { installer, storeInstaller, installedSource, deviceName, version, titleId } = environment;
+  const request: HttpRequest = (url, options) => Http.request(url, options);
   const settings = new SettingsStore(FileSystem);
   const installed = new InstalledGames(installedSource);
   const profiles = new ProfileStore(FileSystem);
   const downloader = new SystemDownloader((options) => Downloads.enqueue(options));
-  const freeBytes = (path: string) => FileSystem.diskUsage(path).free;
+  const disks = () => listDisks(FileSystem);
+  const applyLimit = () => attempt(() => Downloads.setRateLimit(settings.state.maxBytesPerSecond));
+  applyLimit();
+  settings.subscribe(applyLimit);
   // TODO(ps5): `setTimeout` no aparece en la documentación del runtime, aunque sí habla de
   // «temporizadores de JavaScript». Si faltara, se puede sustituir por `setInterval`.
   const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const clientOf = (profileId: string) => {
+    const profile = profiles.find(profileId);
+    const token = profiles.tokenOf(profileId);
+    return profile && token !== null ? new ApiClient(request, profile.baseUrl, token) : null;
+  };
+  const notify = (title: string, message: string) =>
+    attempt(() => Notifications.show(title, message));
   const queue = new InstallQueue({
     files: FileSystem,
     installer,
+    mounter: environment.mounter,
     downloader,
     connection: (profileId) => {
-      const profile = profiles.find(profileId);
-      const token = profiles.tokenOf(profileId);
-      if (!profile || token === null) return null;
-      return { baseUrl: profile.baseUrl, headers: { Authorization: `Bearer ${token}` } };
+      const client = clientOf(profileId);
+      return client && { baseUrl: client.baseUrl, headers: client.authHeaders };
     },
-    freeBytes,
+    gameFiles: async (profileId, gameId) => {
+      const client = clientOf(profileId);
+      if (client) return client.gameFiles(gameId);
+      throw new AppError('NO_PROFILE', 'El servidor de este juego ya no está guardado.');
+    },
+    freeBytes: (root) => disks().find((disk) => disk.root === root)?.free ?? null,
+    disk: () => settings.state.disk,
     delay,
     live: () => settings.state.live,
     keepAwake: (enabled) => attempt(() => Power.keepAwake(enabled)),
-    notify: (title, message) => attempt(() => Notifications.show(title, message)),
+    notify,
   });
   const countInstalled = () => queue.snapshot.filter(({ state }) => state === 'completed').length;
   let known = countInstalled();
@@ -100,7 +122,7 @@ export function createServices(environment: Environment): Services {
     known = now;
   });
   return {
-    request: (url, options) => Http.request(url, options),
+    request,
     profiles,
     queue,
     favorites: new FavoriteStore(FileSystem),
@@ -116,16 +138,19 @@ export function createServices(environment: Environment): Services {
       files: FileSystem,
       downloader,
       installer: storeInstaller,
-      freeBytes,
+      freeBytes: (path) => FileSystem.diskUsage(path).free,
       delay,
     }),
-    storage: () => {
-      try {
-        const usage = FileSystem.diskUsage('/data');
-        return usage.total > 0 ? usage : null;
-      } catch {
-        return null;
-      }
+    disks,
+    uninstall: (title) => {
+      const name = title.title ?? title.titleId;
+      installed.uninstall(title).then(
+        () => {
+          queue.forget(title.titleId);
+          notify(name, 'Desinstalado');
+        },
+        (error: unknown) => notify(name, toAppError(error).message),
+      );
     },
     deviceName,
     version,
@@ -174,6 +199,15 @@ export function useInstalled(): InstalledState {
 export function useInstalledStatus(titleId: string | null): InstalledStatus | null {
   const { installed } = useServices();
   return useSyncExternalStore(installed.subscribe, () => statusOf(installed.state, titleId));
+}
+
+/** Los datos de un juego si está instalado. */
+export function useInstalledTitle(titleId: string | null): InstalledTitle | null {
+  const { installed } = useServices();
+  return useSyncExternalStore(
+    installed.subscribe,
+    () => installed.state.titles.get(titleId ?? '') ?? null,
+  );
 }
 
 export function useSettings(): Settings {

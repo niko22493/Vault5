@@ -74,6 +74,16 @@ const virtualFiles = new Map<string, number>();
 const partials = new Map<string, { identity: string; chunks: Uint8Array[]; received: number }>();
 const partialOf = (path: string) => (path.endsWith('.part') ? path.slice(0, -5) : '');
 
+/** Todos los ficheros que hay, sean de verdad o solo su tamaño. */
+const allPaths = () => [
+  ...virtualFiles.keys(),
+  ...[...partials.keys()].map((path) => `${path}.part`),
+  ...Object.keys(localStorage)
+    .filter((key) => key.startsWith(STORAGE_PREFIX))
+    .map((key) => key.slice(STORAGE_PREFIX.length)),
+];
+const inside = (path: string) => allPaths().filter((other) => other.startsWith(`${path}/`));
+
 function failure(call: string, path: string, reason: string): Error {
   return new Error(`fs.${call} ${path}: ${reason}`);
 }
@@ -86,8 +96,34 @@ export const FileSystem = {
     return (
       virtualFiles.has(path) ||
       partials.has(partialOf(path)) ||
-      localStorage.getItem(STORAGE_PREFIX + path) !== null
+      localStorage.getItem(STORAGE_PREFIX + path) !== null ||
+      inside(path).length > 0
     );
+  },
+  stat(path: string): { name: string; size: number; isDirectory: boolean } | null {
+    if (!FileSystem.exists(path)) return null;
+    const size =
+      virtualFiles.get(path) ??
+      partials.get(partialOf(path))?.received ??
+      localStorage.getItem(STORAGE_PREFIX + path)?.length;
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return { name, size: size ?? 0, isDirectory: size === undefined };
+  },
+  rename(from: string, to: string): void {
+    if (!FileSystem.exists(from)) throw failure('rename', from, 'No such file or directory');
+    for (const path of [from, ...inside(from)]) {
+      const target = to + path.slice(from.length);
+      const size = virtualFiles.get(path);
+      const text = localStorage.getItem(STORAGE_PREFIX + path);
+      if (size !== undefined) virtualFiles.set(target, size);
+      if (text !== null) localStorage.setItem(STORAGE_PREFIX + target, text);
+      virtualFiles.delete(path);
+      localStorage.removeItem(STORAGE_PREFIX + path);
+    }
+  },
+  async removeAsync(path: string, _options?: { background?: boolean }): Promise<void> {
+    for (const item of inside(path)) FileSystem.remove(item);
+    if (FileSystem.exists(path)) FileSystem.remove(path);
   },
   readFile(path: string): string {
     const text = localStorage.getItem(STORAGE_PREFIX + path);
@@ -112,8 +148,16 @@ export const FileSystem = {
   chmod(_path: string, _mode: number): void {
     // Sin permisos en el navegador.
   },
-  diskUsage(_path: string): { total: number; free: number } {
-    return { total: 825e9, free: simulation.freeBytes };
+  mounts(): { device: string; path: string; type: string }[] {
+    const disk = (path: string) => ({ device: `/dev${path}`, path, type: 'exfatfs' });
+    return [disk('/system'), ...(simulation.usbFreeBytes === null ? [] : [disk('/mnt/usb0')])];
+  },
+  diskUsage(path: string): { total: number; free: number } {
+    if (!path.startsWith('/mnt/usb0')) return { total: 825e9, free: simulation.freeBytes };
+    if (simulation.usbFreeBytes === null) {
+      throw failure('diskUsage', path, 'No such file or directory');
+    }
+    return { total: 2e12, free: simulation.usbFreeBytes };
   },
 };
 
@@ -157,6 +201,9 @@ const SAMPLE_MS = 250;
 /** Por encima de esto el navegador no guarda el contenido, así que tampoco comprueba el hash. */
 const MAX_KEPT_BYTES = 512 * 1024 * 1024;
 
+/** Bytes por segundo entre todas las descargas, o 0 sin límite. */
+let rateLimit = 0;
+
 let downloadTail: Promise<unknown> = Promise.resolve();
 let nextId = 1;
 
@@ -167,6 +214,9 @@ async function sha256(chunks: Uint8Array[]): Promise<string> {
 }
 
 export const Downloads = {
+  setRateLimit(bytesPerSecond: number): void {
+    rateLimit = bytesPerSecond;
+  },
   enqueue(options: DownloadOptions): DownloadTask {
     const { url, destination, headers = {}, expectedBytes } = options;
     const controller = new AbortController();
@@ -219,6 +269,10 @@ export const Downloads = {
       let sampledAt = performance.now();
       let sampledBytes = partial.received;
       for await (const chunk of response.body) {
+        if (rateLimit > 0) {
+          await new Promise((resolve) => setTimeout(resolve, (chunk.length / rateLimit) * 1000));
+          controller.signal.throwIfAborted();
+        }
         partial.received += chunk.length;
         if (partial.received <= MAX_KEPT_BYTES) partial.chunks.push(chunk);
         else partial.chunks = [];

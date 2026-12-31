@@ -11,6 +11,8 @@ export interface DownloadRequest {
   destination: string;
   expectedBytes: number | null;
   sha256: string | null;
+  /** Fichero suelto de un juego: puede ser de cualquier tipo, y no debe dejar nada a su lado. */
+  loose?: boolean;
 }
 
 export interface DownloadProgress {
@@ -48,6 +50,12 @@ function classify(snapshot: DownloadSnapshot, error: unknown): AppError {
   if (/space|ENOSPC/i.test(detail)) {
     return new AppError('NO_SPACE', 'La consola se ha quedado sin espacio durante la descarga.');
   }
+  if (/EFBIG|too large/i.test(detail)) {
+    return new AppError(
+      'NO_SPACE',
+      'El disco no admite ficheros tan grandes. Si está en FAT32, formatéalo en exFAT.',
+    );
+  }
   return new AppError('NETWORK', 'Se perdió la conexión con el servidor durante la descarga.');
 }
 
@@ -68,9 +76,9 @@ export class SystemDownloader implements Downloader {
       headers: request.headers,
       destination: request.destination,
       resume: true,
-      recoverCompleted: true,
+      recoverCompleted: !request.loose,
       // Un portal cautivo o un proxy mal configurado devuelven HTML con código 200.
-      rejectHtml: true,
+      rejectHtml: !request.loose,
       ...(request.expectedBytes ? { expectedBytes: request.expectedBytes } : {}),
       ...(request.sha256 ? { sha256: request.sha256 } : {}),
     });

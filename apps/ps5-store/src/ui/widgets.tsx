@@ -17,10 +17,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { PLATFORM_LOGOS } from '../assets.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
-import type { Platform } from '@vault5/contracts';
+import type { GameFormat, Platform } from '@vault5/contracts';
 import { color, glass, radius, screen, solid, type } from './theme.ts';
 
 export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
+export const FORMAT_LABEL: Record<GameFormat, string> = {
+  pkg: 'Paquete',
+  image: 'Imagen de disco',
+  folder: 'Carpeta',
+};
 
 // --- Foco ---
 

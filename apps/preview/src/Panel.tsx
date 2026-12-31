@@ -1,7 +1,7 @@
 import { dispatchAction, simulation, type Action } from '@ps5-react/core/preview';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Services } from '../../ps5-store/src/services.ts';
-import type { MockConsole } from '../mock/console.ts';
+import type { MockConsole, MockConsoleMode } from '../mock/console.ts';
 import type { MockInstaller, MockInstallerMode } from '../../ps5-store/src/installer/mock.ts';
 import {
   DEFAULT_SCENARIO,
@@ -83,7 +83,8 @@ export function Panel({
   const [installerMode, setInstallerMode] = useState<MockInstallerMode>(installer.mode);
   const [freeBytes, setFreeBytes] = useState(simulation.freeBytes);
   const [found, setFound] = useState(simulation.lanReplies.length);
-  const [hasGames, setHasGames] = useState(mockConsole.installed);
+  const [usb, setUsb] = useState(simulation.usbFreeBytes !== null);
+  const [consoleMode, setConsoleMode] = useState<MockConsoleMode>(mockConsole.mode);
   const [awake, setAwake] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
   useEffect(() => {
@@ -222,15 +223,29 @@ export function Panel({
         />
         <Choice
           label="Juegos instalados"
-          value={hasGames ? 1 : 0}
-          onChange={(value) => {
-            mockConsole.setInstalled(value === 1);
-            setHasGames(value === 1);
+          value={consoleMode}
+          onChange={(mode) => {
+            mockConsole.setMode(mode);
+            setConsoleMode(mode);
             void services.installed.refresh();
           }}
           options={[
-            [1, 'Tres, uno sin actualizar'],
-            [0, 'Ninguno'],
+            ['games', 'Tres, uno sin actualizar'],
+            ['empty', 'Ninguno'],
+            ['none', 'Sin ShadowMount+'],
+            ['busy', 'No se dejan desinstalar'],
+          ]}
+        />
+        <Choice
+          label="Disco USB"
+          value={usb ? 1 : 0}
+          onChange={(value) => {
+            simulation.usbFreeBytes = value === 1 ? 1.4e12 : null;
+            setUsb(value === 1);
+          }}
+          options={[
+            [1, 'Conectado'],
+            [0, 'Sin conectar'],
           ]}
         />
         <Choice
