@@ -47,6 +47,9 @@ it('cumple el mismo contrato que el backend', async () => {
   expect(tail.status).toBe(206);
   expect(Buffer.from(await tail.arrayBuffer()).equals(whole.subarray(start))).toBe(true);
   expect(createHash('sha256').update(whole).digest('hex')).toBe(detail.sha256);
+  const part = await get(detail.downloadPath, { range: 'bytes=100-299' });
+  expect(part.headers.get('content-range')).toBe(`bytes 100-299/${detail.sizeBytes}`);
+  expect(Buffer.from(await part.arrayBuffer()).equals(whole.subarray(100, 300))).toBe(true);
 });
 
 it('ofrece Descubrir, géneros, favoritos e imágenes', async () => {

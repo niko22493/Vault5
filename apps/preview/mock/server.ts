@@ -202,19 +202,22 @@ async function sendContent(
   size: number,
   scenario: () => Scenario,
 ): Promise<void> {
-  const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+  // La consola pide trozos con principio y fin; la preview web, solo el principio.
+  const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? [];
+  const start = Number(from ?? 0);
+  const end = to ? Math.min(Number(to) + 1, size) : size;
   response.writeHead(request.headers.range ? 206 : 200, {
     'content-type': 'application/octet-stream',
-    'content-length': size - start,
-    'content-range': `bytes ${start}-${size - 1}/${size}`,
+    'content-length': end - start,
+    'content-range': `bytes ${start}-${end - 1}/${size}`,
     'accept-ranges': 'bytes',
   });
   const startedAt = performance.now();
   let position = start;
-  for (const chunk of content(start, size)) {
+  for (const chunk of content(start, end)) {
     if (response.destroyed) return;
     // El corte se repite en cada intento, un poco más adelante, como una red inestable.
-    if (scenario().download === 'cut' && position - start > (size - start) * CUT_AT) {
+    if (scenario().download === 'cut' && position - start > (end - start) * CUT_AT) {
       response.destroy();
       return;
     }
