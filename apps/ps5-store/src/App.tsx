@@ -9,17 +9,27 @@ import { GameScreen } from './screens/GameScreen.tsx';
 import { FavoritesScreen, LibraryScreen } from './screens/LibraryScreen.tsx';
 import { QueueScreen } from './screens/QueueScreen.tsx';
 import { ServersScreen } from './screens/ServersScreen.tsx';
-import { ServicesProvider, useProfiles, useServices, type Services } from './services.ts';
+import {
+  ServicesProvider,
+  useProfiles,
+  useServices,
+  useUpdater,
+  type Services,
+} from './services.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
 import { color, screen } from './ui/theme.ts';
+import { UpdateDialog } from './ui/UpdateDialog.tsx';
 
 function Store() {
-  const { request, profiles } = useServices();
+  const { request, profiles, updater } = useServices();
   const { activeId } = useProfiles();
   const active = profiles.active;
   const token = activeId === null ? null : profiles.tokenOf(activeId);
   const [chosen, setSection] = useState<Section>('discover');
   const [open, setOpen] = useState<GameSummary | null>(null);
+  const { update, error } = useUpdater();
+  // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
+  const [updating, setUpdating] = useState(error !== null);
 
   const baseUrl = active?.baseUrl ?? null;
   const client = useMemo(
@@ -30,6 +40,9 @@ function Store() {
   const discover = useMemo(() => client && new Loader(() => client.discover()), [client]);
   const catalog = useMemo(() => client && new Catalog(client), [client]);
   useEffect(() => void catalog?.reload(), [catalog]);
+  useEffect(() => {
+    if (client) void updater.check(client);
+  }, [client, updater]);
 
   // Sin servidor solo tienen sentido la cola y los servidores.
   const section: Section = client || chosen === 'queue' ? chosen : 'servers';
@@ -46,7 +59,15 @@ function Store() {
     content = <LibraryScreen catalog={catalog} client={client} onOpen={setOpen} />;
   } else if (section === 'favorites' && client) {
     content = <FavoritesScreen key={activeId} client={client} onOpen={setOpen} />;
-  } else content = <ServersScreen onConnected={() => setSection('discover')} />;
+  } else {
+    content = (
+      <ServersScreen
+        client={client}
+        onConnected={() => setSection('discover')}
+        onUpdate={() => setUpdating(true)}
+      />
+    );
+  }
 
   return (
     <FocusScope
@@ -65,7 +86,13 @@ function Store() {
           backgroundColor: color.canvas,
         }}
       >
-        <Header section={section} serverName={active?.name ?? null} onSelect={setSection} />
+        <Header
+          section={section}
+          serverName={active?.name ?? null}
+          newVersion={update?.version ?? null}
+          onSelect={setSection}
+          onUpdate={() => setUpdating(true)}
+        />
         {content}
         {open && client && activeId ? (
           <GameScreen
@@ -75,6 +102,7 @@ function Store() {
             onClose={() => setOpen(null)}
           />
         ) : null}
+        {updating ? <UpdateDialog client={client} onClose={() => setUpdating(false)} /> : null}
       </View>
     </FocusScope>
   );

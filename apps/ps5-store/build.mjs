@@ -7,13 +7,15 @@ import { build } from 'esbuild';
 
 const OUT = 'dist-ps5';
 
-/** 1.2.3 pasa a 01.002.003, el formato que exige la consola. */
+/**
+ * 1.2.3 pasa a 02.002.003, el formato que exige la consola. Suma uno a la mayor porque las
+ * aplicaciones instaladas empiezan en 01.000.000 y Vault5 sigue en la 0.
+ */
 function consoleVersion(version) {
   const match = /^(\d{1,2})\.(\d{1,3})\.(\d{1,3})(?:-.*)?$/.exec(version);
   if (!match) throw new Error(`La versión ${version} no cabe en el formato 00.000.000`);
-  return [match[1].padStart(2, '0'), match[2].padStart(3, '0'), match[3].padStart(3, '0')].join(
-    '.',
-  );
+  const major = String(Number(match[1]) + 1);
+  return [major.padStart(2, '0'), match[2].padStart(3, '0'), match[3].padStart(3, '0')].join('.');
 }
 
 process.chdir(import.meta.dirname);
@@ -35,6 +37,7 @@ await build({
   external: ['react', '@ps5-react/core', '*.ttf'],
 });
 await cp('src/assets', `${OUT}/assets`, { recursive: true });
+await cp('payloads', `${OUT}/payloads`, { recursive: true });
 await cp('assets.config.js', `${OUT}/assets.config.js`);
 await cp('../../LICENSE', `${OUT}/LICENSE`);
 await writeFile(

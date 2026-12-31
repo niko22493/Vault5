@@ -5,6 +5,7 @@ import { SystemDownloader } from './domain/downloader.ts';
 import { FavoriteStore } from './domain/favorites.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, type QueueJob } from './domain/queue.ts';
+import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
 import type { FpkgInstallerAdapter } from './installer/types.ts';
 
 export interface Services {
@@ -12,35 +13,59 @@ export interface Services {
   profiles: ProfileStore;
   queue: InstallQueue;
   favorites: FavoriteStore;
+  updater: StoreUpdater;
   /** Almacenamiento interno, o null si la consola no lo informa. */
   storage(): { total: number; free: number } | null;
   /** Nombre con el que la consola aparece en el panel del servidor. */
   deviceName: string;
+  /** La de la tienda. */
+  version: string;
 }
 
-/** Une la lógica con las API de ps5-react. Lo único que varía entre entornos es el instalador. */
-export function createServices(installer: FpkgInstallerAdapter, deviceName: string): Services {
+export interface Environment {
+  installer: FpkgInstallerAdapter;
+  storeInstaller: StoreInstaller;
+  deviceName: string;
+  version: string;
+  titleId: string;
+}
+
+/** Une la lógica con las API de ps5-react. Lo que varía entre entornos llega de fuera. */
+export function createServices(environment: Environment): Services {
+  const { installer, storeInstaller, deviceName, version, titleId } = environment;
   const profiles = new ProfileStore(FileSystem);
+  const downloader = new SystemDownloader((options) => Downloads.enqueue(options));
+  const freeBytes = (path: string) => FileSystem.diskUsage(path).free;
+  // TODO(ps5): `setTimeout` no aparece en la documentación del runtime, aunque sí habla de
+  // «temporizadores de JavaScript». Si faltara, se puede sustituir por `setInterval`.
+  const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const queue = new InstallQueue({
     files: FileSystem,
     installer,
-    downloader: new SystemDownloader((options) => Downloads.enqueue(options)),
+    downloader,
     connection: (profileId) => {
       const profile = profiles.find(profileId);
       const token = profiles.tokenOf(profileId);
       if (!profile || token === null) return null;
       return { baseUrl: profile.baseUrl, headers: { Authorization: `Bearer ${token}` } };
     },
-    freeBytes: (path) => FileSystem.diskUsage(path).free,
-    // TODO(ps5): `setTimeout` no aparece en la documentación del runtime, aunque sí habla de
-    // «temporizadores de JavaScript». Si faltara, se puede sustituir por `setInterval`.
-    delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    freeBytes,
+    delay,
   });
   return {
     request: (url, options) => Http.request(url, options),
     profiles,
     queue,
     favorites: new FavoriteStore(FileSystem),
+    updater: new StoreUpdater({
+      version,
+      titleId,
+      files: FileSystem,
+      downloader,
+      installer: storeInstaller,
+      freeBytes,
+      delay,
+    }),
     storage: () => {
       try {
         const usage = FileSystem.diskUsage('/data');
@@ -50,6 +75,7 @@ export function createServices(installer: FpkgInstallerAdapter, deviceName: stri
       }
     },
     deviceName,
+    version,
   };
 }
 
@@ -84,6 +110,11 @@ export function useFavorites(): { ids: readonly string[]; toggle: (gameId: strin
     [favorites, activeId],
   );
   return { ids: (activeId === null ? null : all[activeId]) ?? NONE, toggle };
+}
+
+export function useUpdater(): UpdaterState {
+  const { updater } = useServices();
+  return useSyncExternalStore(updater.subscribe, () => updater.state);
 }
 
 export function useJobs(): QueueJob[] {

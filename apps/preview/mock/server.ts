@@ -12,6 +12,7 @@ import {
   type GameSummary,
   type GenreCount,
   type Page,
+  type StoreUpdate,
 } from '@vault5/contracts';
 import { sceneSvg } from './art.ts';
 import { GAMES, SCREENSHOTS, hasInfo, type MockGame } from './games.ts';
@@ -20,6 +21,7 @@ import {
   MOCK_PAIRING_CODE,
   MOCK_PORT,
   MOCK_TOKEN,
+  MOCK_UPDATE_VERSION,
   type Scenario,
 } from './scenario.ts';
 
@@ -27,6 +29,7 @@ const CHUNK = Buffer.alloc(64 * 1024, 'vault5');
 /** Punto en el que se corta la conexión con el escenario `cut`. */
 const CUT_AT = 0.4;
 const hashes = new Map<string, string>();
+const UPDATE_BYTES = 42_000_000;
 
 /** El contenido es CHUNK repetido; así cualquier rango se genera sin guardar nada. */
 function* content(start: number, end: number): Generator<Buffer> {
@@ -72,8 +75,22 @@ const toSummary = (game: MockGame): GameSummary => ({
 const mediaPath = (game: MockGame, shot: number) =>
   `/api/v1/games/${game.id}/media/${shot}?exp=0&sig=mock`;
 
+/** El de verdad, o uno que no coincide con el escenario `corrupt`. */
+function announcedHash(size: number, scenario: Scenario): string {
+  const hash = hashOf(size);
+  if (scenario.download !== 'corrupt') return hash;
+  return hash.replace(/^./, (first) => (first === '0' ? '1' : '0'));
+}
+
+const storeUpdate = (scenario: Scenario): StoreUpdate => ({
+  version: MOCK_UPDATE_VERSION,
+  notes: ['La tienda se actualiza desde la propia consola', 'Los paquetes se publican en GitHub'],
+  sizeBytes: UPDATE_BYTES,
+  sha256: announcedHash(UPDATE_BYTES, scenario),
+  downloadPath: `/api/v1/store/package/${MOCK_UPDATE_VERSION}`,
+});
+
 function toDetail(game: MockGame, scenario: Scenario): GameDetail {
-  const hash = hashOf(game.sizeBytes ?? 0);
   return {
     ...toSummary(game),
     developer: game.developer,
@@ -82,8 +99,7 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
       : [],
     notes: game.notes,
     fileName: game.fileName,
-    sha256:
-      scenario.download === 'corrupt' ? hash.replace(/^./, (c) => (c === '0' ? '1' : '0')) : hash,
+    sha256: announcedHash(game.sizeBytes ?? 0, scenario),
     downloadPath: `/api/v1/games/${game.id}/download`,
   };
 }
@@ -283,6 +299,18 @@ export function createMockServer(): MockServer {
     }
     if (pathname === '/api/v1/genres') return json(response, 200, genres());
     if (pathname === '/api/v1/discover') return json(response, 200, discover(mock.scenario));
+    if (pathname === '/api/v1/store/update') {
+      const { update } = mock.scenario;
+      if (update === 'error') {
+        return fail(response, 502, 'UPDATE_UNAVAILABLE', 'No se pudo consultar GitHub.');
+      }
+      return json(response, 200, {
+        update: update === 'available' ? storeUpdate(mock.scenario) : null,
+      });
+    }
+    if (pathname === storeUpdate(mock.scenario).downloadPath) {
+      return sendContent(request, response, UPDATE_BYTES, () => mock.scenario);
+    }
     if (!game) return fail(response, 404, 'NOT_FOUND', 'El juego no existe.');
     if (resource === undefined) return json(response, 200, toDetail(game, mock.scenario));
     if (mock.scenario.download === 'missing') {

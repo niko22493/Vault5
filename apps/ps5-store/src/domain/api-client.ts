@@ -6,6 +6,7 @@ import {
   parseGenres,
   parseHealth,
   parsePairResult,
+  parseStoreUpdate,
   type Discover,
   type GameDetail,
   type GameSort,
@@ -14,6 +15,7 @@ import {
   type HealthInfo,
   type Page,
   type Platform,
+  type StoreUpdate,
 } from '@vault5/contracts';
 import type { HttpOptions, HttpResponse } from '@ps5-react/core';
 import { AppError, errorForStatus } from './errors.ts';
@@ -127,6 +129,23 @@ export class ApiClient {
 
   genres(): Promise<GenreCount[]> {
     return this.get('/api/v1/genres', parseGenres);
+  }
+
+  /** Última versión de la tienda. Con `refresh`, el servidor la vuelve a buscar. */
+  async storeUpdate(current: string, refresh: boolean): Promise<StoreUpdate | null> {
+    const url = this.url(`/api/v1/store/update?current=${current}&refresh=${refresh}`);
+    const response = await send(this.request, url, { headers: this.authHeaders });
+    if (response.status === 404) {
+      throw new AppError(
+        'INCOMPATIBLE',
+        'Este servidor es anterior a la 0.4.0 y no ofrece actualizaciones. Actualízalo primero.',
+      );
+    }
+    if (response.status === 502) {
+      throw new AppError('SERVER', 'El servidor no ha podido consultar las versiones en GitHub.');
+    }
+    if (!response.ok) throw errorForStatus(response.status);
+    return parse(response, parseStoreUpdate);
   }
 
   private async get<T>(path: string, parser: (value: unknown) => T): Promise<T> {

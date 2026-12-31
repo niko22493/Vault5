@@ -1,14 +1,38 @@
 import { createRoot } from 'react-dom/client';
-import { MOCK_PORT, MOCK_TOKEN } from '../mock/scenario.ts';
+import { MOCK_PORT, MOCK_TOKEN, MOCK_UPDATE_VERSION } from '../mock/scenario.ts';
 import { Preview } from './Preview.tsx';
 import './preview.css';
+import { FileSystem } from '@ps5-react/core';
+import app from '../../ps5-store/app.json';
+import { AppError } from '../../ps5-store/src/domain/errors.ts';
+import { UPDATE_RESULT } from '../../ps5-store/src/domain/updater.ts';
+import { VERSION } from '../../ps5-store/src/version.ts';
 import { createServices } from '../../ps5-store/src/services.ts';
 import { MockInstaller } from '../../ps5-store/src/installer/mock.ts';
 
 const SEEDED = 'vault5-preview:iniciada';
 
 const installer = new MockInstaller();
-const services = createServices(installer, 'Vista previa');
+const INSTALLED = 'vault5-preview:version';
+const services = createServices({
+  installer,
+  /** Recargar la página equivale a que la consola cierre la tienda y la abra ya actualizada. */
+  storeInstaller: {
+    async install() {
+      if (installer.mode === 'unavailable') {
+        throw new AppError('INSTALLER_UNAVAILABLE', 'No hay ningún cargador de payloads activo.');
+      }
+      setTimeout(() => {
+        if (installer.mode === 'fail') FileSystem.writeFile(UPDATE_RESULT, 'refused 80b2116f');
+        else localStorage.setItem(INSTALLED, MOCK_UPDATE_VERSION);
+        window.location.reload();
+      }, 2500);
+    },
+  },
+  deviceName: 'Vista previa',
+  version: localStorage.getItem(INSTALLED) ?? VERSION,
+  titleId: app.titleId,
+});
 
 // La primera vez se conecta sola, para llegar al catálogo sin emparejar.
 if (localStorage.getItem(SEEDED) === null) {

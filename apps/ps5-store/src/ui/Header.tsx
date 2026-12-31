@@ -1,10 +1,9 @@
 import { FocusScope, Pressable, Text, View } from '@ps5-react/core';
 import { isFinished } from '../domain/queue.ts';
-import { useJobs } from '../services.ts';
-import { VERSION } from '../version.ts';
+import { useJobs, useServices } from '../services.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { color, radius, screen, type } from './theme.ts';
-import { Ring, useFocused } from './widgets.tsx';
+import { Pill, Ring, useFocused } from './widgets.tsx';
 
 /** En el orden de L1 y R1, que coincide con el de la cabecera. */
 export const SECTIONS = ['discover', 'library', 'favorites', 'queue', 'servers'] as const;
@@ -71,9 +70,13 @@ function Tab(props: {
 export function Header(props: {
   section: Section;
   serverName: string | null;
+  /** Versión de la tienda lista para instalar. */
+  newVersion: string | null;
   onSelect: (section: Section) => void;
+  onUpdate: () => void;
 }) {
-  const { section, serverName, onSelect } = props;
+  const { section, serverName, newVersion, onSelect } = props;
+  const { version } = useServices();
   const pending = useJobs().filter((job) => !isFinished(job)).length;
   return (
     <FocusScope row>
@@ -92,7 +95,7 @@ export function Header(props: {
       >
         <Mark size={42} />
         <Text style={type.section}>Vault5</Text>
-        <Text style={[type.small, { color: color.subtle, marginRight: 30 }]}>{`v${VERSION}`}</Text>
+        <Text style={[type.small, { color: color.subtle, marginRight: 30 }]}>{`v${version}`}</Text>
         {TABS.map(([item, label, icon]) => (
           <Tab
             key={item}
@@ -103,7 +106,13 @@ export function Header(props: {
           />
         ))}
         <View style={{ flex: 1 }} />
-        <Text numberOfLines={1} style={[type.small, { maxWidth: 520, marginRight: 12 }]}>
+        {newVersion === null ? null : (
+          <Pill label={`Actualizar a la ${newVersion}`} selected onPress={props.onUpdate} />
+        )}
+        <Text
+          numberOfLines={1}
+          style={[type.small, { maxWidth: 420, marginLeft: 12, marginRight: 12 }]}
+        >
           {serverName ?? 'Sin servidor'}
         </Text>
         {SHORTCUTS.map(([item, icon]) => (

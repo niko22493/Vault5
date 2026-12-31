@@ -7,6 +7,7 @@ import {
   parseGenres,
   parseHealth,
   parsePairResult,
+  parseStoreUpdate,
 } from '@vault5/contracts';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { MOCK_PAIRING_CODE, type Scenario } from './scenario.ts';
@@ -61,6 +62,16 @@ it('ofrece Descubrir, géneros, favoritos e imágenes', async () => {
   const { screenshots } = parseGameDetail(await read(`/api/v1/games/${featured[0]?.id}`));
   const image = await fetch(base + screenshots[0]);
   expect(image.headers.get('content-type')).toBe('image/svg+xml');
+});
+
+it('ofrece una versión nueva de la tienda', async () => {
+  const read = async () => parseStoreUpdate(await (await get('/api/v1/store/update')).json());
+  const update = await read();
+  const file = Buffer.from(await (await get(update?.downloadPath ?? '')).arrayBuffer());
+  expect(file.length).toBe(update?.sizeBytes);
+  expect(createHash('sha256').update(file).digest('hex')).toBe(update?.sha256);
+  await set({ update: 'none' });
+  expect(await read()).toBeNull();
 });
 
 it('provoca los fallos del escenario', async () => {

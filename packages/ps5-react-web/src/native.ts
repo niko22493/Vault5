@@ -274,6 +274,30 @@ export const Packages = {
   },
 };
 
+// --- Payloads y BackHandler ---
+
+export interface PayloadResult {
+  ok: boolean;
+  answer?: string;
+  error?: string;
+}
+
+export const Payloads = {
+  /** En el navegador no hay ningún cargador de payloads. */
+  send(
+    _path: string,
+    _options?: { port?: 9020 | 9021; request?: string; answer?: boolean },
+  ): PayloadResult {
+    return { ok: false, error: 'La preview no tiene cargador de payloads (127.0.0.1:9021)' };
+  },
+};
+
+export const BackHandler = {
+  exitApp(_options?: { relaunch?: boolean }): boolean {
+    return false;
+  },
+};
+
 // --- Keyboard ---
 
 export interface KeyboardOptions {

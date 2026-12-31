@@ -152,6 +152,16 @@ export function Panel({
               [100_000_000, '100 MB/s'],
             ]}
           />
+          <Choice
+            label="Versión nueva de la tienda"
+            value={scenario.update}
+            onChange={(update) => change({ update })}
+            options={[
+              ['available', 'Disponible'],
+              ['none', 'Ninguna'],
+              ['error', 'GitHub no responde'],
+            ]}
+          />
           <button onClick={() => change(DEFAULT_SCENARIO)}>Restablecer escenario</button>
         </Group>
       )}

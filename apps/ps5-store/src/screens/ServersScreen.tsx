@@ -6,7 +6,7 @@ import { NO_FILTERS } from '../domain/catalog.ts';
 import { AppError, toAppError } from '../domain/errors.ts';
 import { plural } from '../domain/format.ts';
 import type { ServerProfile } from '../domain/profiles.ts';
-import { useProfiles, useServices } from '../services.ts';
+import { useProfiles, useServices, useUpdater } from '../services.ts';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
 
@@ -56,7 +56,45 @@ function ServerRow(props: {
   );
 }
 
-export function ServersScreen({ onConnected }: { onConnected: () => void }) {
+/** Versión de la tienda y búsqueda de otra más nueva. */
+function VersionInfo(props: { client: ApiClient; onUpdate: () => void; onFocus: () => void }) {
+  const { client, onUpdate, onFocus } = props;
+  const { updater, version } = useServices();
+  const { phase, update, current, error } = useUpdater();
+  const [asked, setAsked] = useState(false);
+  let status: Status = null;
+  if (phase === 'checking') status = { tone: 'busy', text: 'Buscando una versión nueva' };
+  else if (error !== null) status = { tone: 'error', text: error };
+  else if (asked && current) status = { tone: 'ok', text: 'Tienes la última versión.' };
+  return (
+    <View style={{ marginTop: 36, gap: 20 }}>
+      <Text style={type.section}>{`Vault5 ${version}`}</Text>
+      <Button
+        label={update ? `Actualizar a la ${update.version}` : 'Buscar actualizaciones'}
+        onFocus={onFocus}
+        onPress={() => {
+          if (update) return onUpdate();
+          setAsked(true);
+          void updater.check(client, true);
+        }}
+      />
+      {status === null ? null : (
+        <Text style={[type.body, { color: TONE[status.tone] }]}>{status.text}</Text>
+      )}
+    </View>
+  );
+}
+
+export function ServersScreen({
+  client,
+  onConnected,
+  onUpdate,
+}: {
+  /** Del servidor en uso. */
+  client: ApiClient | null;
+  onConnected: () => void;
+  onUpdate: () => void;
+}) {
   const { request, profiles, favorites, deviceName } = useServices();
   const { profiles: saved, activeId } = useProfiles();
   const [adding, setAdding] = useState<Status>(null);
@@ -107,8 +145,8 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
     show({ tone: 'busy', text: 'Probando la conexión' });
     try {
       const health = await checkServer(request, profile.baseUrl);
-      const client = new ApiClient(request, profile.baseUrl, profiles.tokenOf(profile.id) ?? '');
-      const { total } = await client.games({ ...NO_FILTERS, page: 1 });
+      const tested = new ApiClient(request, profile.baseUrl, profiles.tokenOf(profile.id) ?? '');
+      const { total } = await tested.games({ ...NO_FILTERS, page: 1 });
       show({
         tone: 'ok',
         text: `Conectado. Vault5 ${health.version}, ${plural(total, 'juego', 'juegos')}.`,
@@ -175,6 +213,13 @@ export function ServersScreen({ onConnected }: { onConnected: () => void }) {
                 />
                 {adding === null ? null : (
                   <Text style={[type.body, { color: TONE[adding.tone] }]}>{adding.text}</Text>
+                )}
+                {client === null ? null : (
+                  <VersionInfo
+                    client={client}
+                    onUpdate={onUpdate}
+                    onFocus={() => setFocusedId(null)}
+                  />
                 )}
               </View>
             </FocusScope>
