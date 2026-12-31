@@ -73,7 +73,10 @@ export class MockInstaller implements FpkgInstallerAdapter {
       if (this.mode === 'fail' && step === STEPS / 2) {
         throw new AppError('INSTALL_FAILED', 'La consola rechazó el paquete: error simulado.');
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, this.durationMs / STEPS));
+      // Cada temporizador tarda unos 15 ms en Windows aunque se pida cero.
+      if (this.durationMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, this.durationMs / STEPS));
+      }
     }
     return { status: this.mode === 'playable' ? 'playable' : 'completed' };
   }
