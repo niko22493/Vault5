@@ -1,3 +1,4 @@
+import { LANGUAGES, type Language } from '../i18n/index.ts';
 import { INTERNAL_DISK, isDisk } from './disks.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 
@@ -8,16 +9,24 @@ export interface Settings {
   maxBytesPerSecond: number;
   /** Disco en el que se guardan las descargas. */
   disk: string;
+  /** null para el de la consola. */
+  language: Language | null;
+  /** Al moverse por la tienda. */
+  sounds: boolean;
+  vibration: boolean;
 }
 
 export const SPEED_LIMITS = [0, 2, 5, 10, 25, 50].map((megabytes) => megabytes * 1_000_000);
 
 function parse(value: unknown): Settings {
-  const { live, maxBytesPerSecond, disk } = asRecord(value);
+  const { live, maxBytesPerSecond, disk, language, sounds, vibration } = asRecord(value);
   return {
     live: live === true,
     maxBytesPerSecond: SPEED_LIMITS.find((limit) => limit === maxBytesPerSecond) ?? 0,
     disk: isDisk(disk) ? disk : INTERNAL_DISK,
+    language: LANGUAGES.find((item) => item === language) ?? null,
+    sounds: sounds !== false,
+    vibration: vibration !== false,
   };
 }
 

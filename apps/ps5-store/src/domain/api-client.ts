@@ -29,6 +29,7 @@ import {
 } from '@vault5/contracts';
 import type { HttpOptions, HttpResponse } from '@ps5-react/core';
 import { AppError, errorForStatus } from './errors.ts';
+import { language, t } from '../i18n/index.ts';
 
 export type HttpRequest = (url: string, options?: HttpOptions) => Promise<HttpResponse>;
 
@@ -54,7 +55,7 @@ async function send(request: HttpRequest, url: string, options: HttpOptions = {}
   } catch {
     throw new AppError(
       'NETWORK',
-      'No se puede conectar con el servidor. Comprueba que está encendido y en la misma red.',
+      t`No se puede conectar con el servidor. Comprueba que está encendido y en la misma red.`,
     );
   }
 }
@@ -63,7 +64,10 @@ async function parse<T>(response: HttpResponse, parser: (value: unknown) => T): 
   try {
     return parser(await response.json());
   } catch {
-    throw new AppError('BAD_RESPONSE', 'Hay algo en esa dirección, pero no es un servidor Vault5.');
+    throw new AppError(
+      'BAD_RESPONSE',
+      t`Hay algo en esa dirección, pero no es un servidor Vault5.`,
+    );
   }
 }
 
@@ -73,8 +77,12 @@ export async function checkServer(request: HttpRequest, baseUrl: string): Promis
   if (response.status >= 500) throw errorForStatus(response.status);
   const health = await parse(response, parseHealth);
   if (health.apiVersion !== API_VERSION) {
-    const older = health.apiVersion < API_VERSION ? 'el servidor' : 'la aplicación de la consola';
-    throw new AppError('INCOMPATIBLE', `Las versiones no son compatibles. Actualiza ${older}.`);
+    throw new AppError(
+      'INCOMPATIBLE',
+      health.apiVersion < API_VERSION
+        ? t`Las versiones no son compatibles. Actualiza el servidor.`
+        : t`Las versiones no son compatibles. Actualiza la aplicación de la consola.`,
+    );
   }
   return health;
 }
@@ -93,15 +101,18 @@ async function access<T>(
     body: JSON.stringify(body),
   });
   if (response.status === 401 || response.status === 400) {
-    throw new AppError('INVALID_LOGIN', 'El usuario o la contraseña no son correctos.');
+    throw new AppError('INVALID_LOGIN', t`El usuario o la contraseña no son correctos.`);
   }
   if (response.status === 429) {
-    throw new AppError('INVALID_LOGIN', 'Demasiados intentos. Espera un minuto y prueba otra vez.');
+    throw new AppError(
+      'INVALID_LOGIN',
+      t`Demasiados intentos. Espera un minuto y prueba otra vez.`,
+    );
   }
   if (response.status === 404) {
     throw new AppError(
       'INCOMPATIBLE',
-      'Este servidor es anterior a la 0.5.0 y no tiene cuentas. Actualízalo primero.',
+      t`Este servidor es anterior a la 0.5.0 y no tiene cuentas. Actualízalo primero.`,
     );
   }
   if (!response.ok) throw errorForStatus(response.status);
@@ -153,7 +164,7 @@ export class ApiClient {
       `page=${query.page}`,
       `pageSize=${PAGE_SIZE}`,
       `sort=${query.sort}`,
-      ...(query.search === '' ? [] : [`q=${encodeURIComponent(query.search)}`]),
+      ...(query.search.trim() === '' ? [] : [`q=${encodeURIComponent(query.search.trim())}`]),
       ...(query.platform === null ? [] : [`platform=${query.platform}`]),
       ...(query.genre === null ? [] : [`genre=${encodeURIComponent(query.genre)}`]),
       ...(query.ids === null ? [] : [`ids=${query.ids.map(encodeURIComponent).join(',')}`]),
@@ -175,7 +186,7 @@ export class ApiClient {
       files.push(...part.files);
       if (files.length >= part.total) return { ...part, files };
       if (part.files.length === 0) {
-        throw new AppError('SERVER', 'El servidor no ha enviado todos los ficheros del juego.');
+        throw new AppError('SERVER', t`El servidor no ha enviado todos los ficheros del juego.`);
       }
     }
   }
@@ -191,15 +202,17 @@ export class ApiClient {
   /** Última versión de la tienda. Con `refresh`, el servidor la vuelve a buscar. */
   async storeUpdate(current: string, refresh: boolean): Promise<StoreUpdate | null> {
     const url = this.url(`/api/v1/store/update?current=${current}&refresh=${refresh}`);
-    const response = await send(this.request, url, { headers: this.authHeaders });
+    // Las notas de la versión están en varios idiomas.
+    const headers = { ...this.authHeaders, 'Accept-Language': language() };
+    const response = await send(this.request, url, { headers });
     if (response.status === 404) {
       throw new AppError(
         'INCOMPATIBLE',
-        'Este servidor es anterior a la 0.4.0 y no ofrece actualizaciones. Actualízalo primero.',
+        t`Este servidor es anterior a la 0.4.0 y no ofrece actualizaciones. Actualízalo primero.`,
       );
     }
     if (response.status === 502) {
-      throw new AppError('SERVER', 'El servidor no ha podido consultar las versiones en GitHub.');
+      throw new AppError('SERVER', t`El servidor no ha podido consultar las versiones en GitHub.`);
     }
     if (!response.ok) throw errorForStatus(response.status);
     return parse(response, parseStoreUpdate);

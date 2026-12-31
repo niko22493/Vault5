@@ -8,6 +8,7 @@ import { useServices } from '../services.ts';
 import { QrCode } from './QrCode.tsx';
 import { color, type } from './theme.ts';
 import { Button, Dialog } from './widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 const WIDTH = 1240;
 const QR_SIZE = 400;
@@ -49,7 +50,7 @@ export function LoginDialog(props: {
         if (state.status === 'approved') return onDone.current(state);
         if (state.status === 'denied') {
           setAsked(null);
-          setError('El código ha caducado o se ha rechazado.');
+          setError(t`El código ha caducado o se ha rechazado.`);
           return;
         }
       }
@@ -64,10 +65,10 @@ export function LoginDialog(props: {
 
   const typeCredentials = async () => {
     if (busy || !Keyboard.available || Keyboard.isOpen) return;
-    const username = await Keyboard.open({ title: 'Usuario', maxLength: 40, enter: 'go' });
+    const username = await Keyboard.open({ title: t`Usuario`, maxLength: 40, enter: 'go' });
     if (username.status !== 'done' || username.text.trim() === '') return;
     const password = await Keyboard.open({
-      title: `Contraseña de ${username.text.trim()}`,
+      title: t`Contraseña de ${username.text.trim()}`,
       maxLength: 200,
       enter: 'go',
     });
@@ -99,19 +100,21 @@ export function LoginDialog(props: {
           {asked ? (
             <QrCode text={baseUrl + asked.path} maxSize={QR_SIZE} />
           ) : (
-            <Text style={type.small}>{error === null ? 'Preparando el código' : 'Sin código'}</Text>
+            <Text style={type.small}>
+              {error === null ? t`Preparando el código` : t`Sin código`}
+            </Text>
           )}
         </View>
         <View style={{ width: COLUMN, gap: 18 }}>
           <Text numberOfLines={2} style={type.title}>
-            {`Entrar en ${server.name}`}
+            {t`Entrar en ${server.name}`}
           </Text>
           <Text style={[type.body, { color: color.muted }]}>
-            Escanea el código con el móvil y entra con tu cuenta. La consola se conectará sola.
+            {t`Escanea el código con el móvil y entra con tu cuenta. La consola se conectará sola.`}
           </Text>
           {asked ? (
             <View style={{ gap: 4 }}>
-              <Text style={type.small}>{`O abre ${baseUrl}/admin y escribe`}</Text>
+              <Text style={type.small}>{t`O abre ${baseUrl}/admin y escribe`}</Text>
               <Text style={[type.title, { letterSpacing: 4 }]}>
                 {`${asked.code.slice(0, 4)} ${asked.code.slice(4)}`}
               </Text>
@@ -124,19 +127,19 @@ export function LoginDialog(props: {
             <Button
               primary
               autoFocus
-              label={busy ? 'Entrando' : 'Usuario y contraseña'}
+              label={busy ? t`Entrando` : t`Usuario y contraseña`}
               onPress={() => void typeCredentials()}
             />
             {asked || error === null ? null : (
               <Button
-                label="Otro código"
+                label={t`Otro código`}
                 onPress={() => {
                   setError(null);
                   setAttempt((value) => value + 1);
                 }}
               />
             )}
-            <Button label="Cancelar" onPress={onClose} />
+            <Button label={t`Cancelar`} onPress={onClose} />
           </View>
         </View>
       </View>

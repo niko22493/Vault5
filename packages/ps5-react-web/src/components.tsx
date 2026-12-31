@@ -15,9 +15,11 @@ import {
   registerScope,
   requestAutoFocus,
   setFocus,
+  watchNavigation,
   type Action,
   type FocusNode,
   type FocusScopeNode,
+  type NavigationEvent,
   type ScopeAction,
 } from './focus.ts';
 import { toCss, type StyleProp } from './style.ts';
@@ -188,6 +190,15 @@ export function useController(handler: (action: Action) => void): void {
     latest.current = handler;
   });
   useEffect(() => listenToActions((action) => latest.current(action)), []);
+}
+
+/** Avisa de lo que ha pasado con cada botón, sin volver a dibujar nada. */
+export function useNavigationEvents(listener: (event: NavigationEvent) => void): void {
+  const latest = useRef(listener);
+  useLayoutEffect(() => {
+    latest.current = listener;
+  });
+  useEffect(() => watchNavigation((event) => latest.current(event)), []);
 }
 
 export interface FocusScopeProps {

@@ -1,6 +1,7 @@
 import { AppError } from '../domain/errors.ts';
 import type { TextFiles } from '../domain/json-file.ts';
 import type { InstallProgress, InstallResult, LiveRequest } from './types.ts';
+import { t } from '../i18n/index.ts';
 
 /** La misma ruta está fija en `payloads/install_monitor.c`. */
 export const MONITOR_DIR = '/data/vault5/install';
@@ -82,7 +83,7 @@ async function watch(
 }
 
 const copyFailed = () =>
-  new AppError('INSTALL_FAILED', 'La consola no pudo terminar de copiar el paquete.');
+  new AppError('INSTALL_FAILED', t`La consola no pudo terminar de copiar el paquete.`);
 
 /**
  * Sigue una instalación después de que el juego se pueda abrir, que es donde ps5-react deja de
@@ -135,7 +136,7 @@ export async function installLive(
     case 'failed':
       throw new AppError(
         'INSTALL_FAILED',
-        'La consola no pudo terminar la instalación. Al reintentar se descargará primero el paquete.',
+        t`La consola no pudo terminar la instalación. Al reintentar se descargará primero el paquete.`,
       );
     case 'refused':
       throw refused(` (0x${end.detail.toUpperCase()})`);
@@ -147,10 +148,10 @@ export async function installLive(
 const refused = (code: string) =>
   new AppError(
     'LIVE_REFUSED',
-    `La consola no admite instalar este paquete mientras se descarga${code}.`,
+    t`La consola no admite instalar este paquete mientras se descarga${code}.`,
   );
 const lost = () =>
   new AppError(
     'LIVE_LOST',
-    'La consola ya no informa de esta instalación, pero puede seguir con ella. Míralo en sus descargas.',
+    t`La consola ya no informa de esta instalación, pero puede seguir con ella. Míralo en sus descargas.`,
   );

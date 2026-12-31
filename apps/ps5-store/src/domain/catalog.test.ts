@@ -1,5 +1,5 @@
 import type { GameSummary, Page } from '@vault5/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient, CatalogQuery } from './api-client.ts';
 import { Catalog } from './catalog.ts';
 import { AppError } from './errors.ts';
@@ -66,6 +66,18 @@ describe('Catalog', () => {
     broken = false;
     await catalog.loadMore();
     expect(catalog.state.items).toHaveLength(2);
+  });
+
+  it('busca al escribir, sin preguntar por cada letra ni vaciar lo que se ve', async () => {
+    vi.useFakeTimers();
+    const { catalog, queries } = setup(async ({ search }) => [search || 'todo']);
+    await catalog.reload();
+    for (const text of ['m', 'ma', 'mar']) catalog.search(text);
+    expect(catalog.state.items).toMatchObject([{ id: 'todo' }]);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(queries.map(({ search }) => search)).toEqual(['', 'mar']);
+    expect(catalog.state).toMatchObject({ status: 'ready', items: [{ id: 'mar' }] });
   });
 
   it('quitar filtros conserva el orden y la selección de juegos', async () => {

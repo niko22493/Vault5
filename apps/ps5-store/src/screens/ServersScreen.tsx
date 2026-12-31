@@ -9,6 +9,7 @@ import { plural } from '../domain/format.ts';
 import type { ServerProfile } from '../domain/profiles.ts';
 import { useProfiles, useServices, useUpdater } from '../services.ts';
 import { LoginDialog } from '../ui/LoginDialog.tsx';
+import { StoreSettings } from '../ui/StoreSettings.tsx';
 import {
   BLEED,
   color,
@@ -20,6 +21,7 @@ import {
   type,
 } from '../ui/theme.ts';
 import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
+import { t, tr } from '../i18n/index.ts';
 
 type Status = { tone: 'busy' | 'ok' | 'error'; text: string } | null;
 const TONE = { busy: color.muted, ok: color.ok, error: color.danger } as const;
@@ -103,14 +105,14 @@ function VersionInfo(props: { client: ApiClient; onUpdate: () => void; onFocus: 
   const { phase, update, current, error } = useUpdater();
   const [asked, setAsked] = useState(false);
   let status: Status = null;
-  if (phase === 'checking') status = { tone: 'busy', text: 'Buscando una versión nueva' };
+  if (phase === 'checking') status = { tone: 'busy', text: t`Buscando una versión nueva` };
   else if (error !== null) status = { tone: 'error', text: error };
-  else if (asked && current) status = { tone: 'ok', text: 'Tienes la última versión.' };
+  else if (asked && current) status = { tone: 'ok', text: t`Tienes la última versión.` };
   return (
     <View style={{ marginTop: 36, gap: 20 }}>
       <Text style={type.section}>{`Vault5 ${version}`}</Text>
       <Button
-        label={update ? `Actualizar a la ${update.version}` : 'Buscar actualizaciones'}
+        label={update ? t`Actualizar a la ${update.version}` : t`Buscar actualizaciones`}
         onFocus={onFocus}
         onPress={() => {
           if (update) return onUpdate();
@@ -142,6 +144,7 @@ export function ServersScreen({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ServerProfile | null>(null);
   const [entering, setEntering] = useState<FoundServer | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { found, searching, search } = useDiscovery();
   const others = found.filter(
     ({ baseUrl }) => !saved.some((profile) => profile.baseUrl === baseUrl),
@@ -153,18 +156,18 @@ export function ServersScreen({
     if (adding?.tone === 'busy' || Keyboard.isOpen) return;
     try {
       if (!Keyboard.available) {
-        throw new AppError('UNKNOWN', 'El teclado de la consola no está disponible.');
+        throw new AppError('UNKNOWN', t`El teclado de la consola no está disponible.`);
       }
       const typed = await Keyboard.open({
-        title: 'Dirección del servidor',
-        placeholder: '192.168.1.20:8787 o vault.midominio.com',
+        title: t`Dirección del servidor`,
+        placeholder: '192.168.1.20:8787, vault.example.com',
         type: 'url',
         maxLength: 253,
       });
       if (typed.status !== 'done') return;
       const address = parseServerAddress(typed.text);
-      if (!address.ok) return setAdding({ tone: 'error', text: address.message });
-      setAdding({ tone: 'busy', text: `Buscando un servidor en ${address.baseUrl}` });
+      if (!address.ok) return setAdding({ tone: 'error', text: tr(address.message) });
+      setAdding({ tone: 'busy', text: t`Buscando un servidor en ${address.baseUrl}` });
       const { name } = await checkServer(request, address.baseUrl);
       setAdding(null);
       setEntering({ name, baseUrl: address.baseUrl });
@@ -175,14 +178,15 @@ export function ServersScreen({
 
   const testServer = async (profile: ServerProfile) => {
     const show = (status: Status) => setTest({ id: profile.id, status });
-    show({ tone: 'busy', text: 'Probando la conexión' });
+    show({ tone: 'busy', text: t`Probando la conexión` });
     try {
       const health = await checkServer(request, profile.baseUrl);
       const tested = new ApiClient(request, profile.baseUrl, profiles.tokenOf(profile.id) ?? '');
       const { total } = await tested.games({ ...NO_FILTERS, page: 1 });
+      const games = plural(total, t`juego`, t`juegos`);
       show({
         tone: 'ok',
-        text: `Conectado. Vault5 ${health.version}, ${plural(total, 'juego', 'juegos')}.`,
+        text: t`Conectado. Vault5 ${health.version}, ${games}.`,
       });
     } catch (error) {
       const { code, message } = toAppError(error);
@@ -214,13 +218,12 @@ export function ServersScreen({
         <ScrollView style={{ width: contentWidth + BLEED * 2, height: contentHeight }}>
           <View style={{ gap: 20, padding: BLEED }}>
             {saved.length > 0 ? (
-              <Text style={[type.title, { marginTop: 5, marginBottom: 12 }]}>Servidores</Text>
+              <Text style={[type.title, { marginTop: 5, marginBottom: 12 }]}>{t`Servidores`}</Text>
             ) : (
               <View style={{ marginTop: 60, gap: 20, width: 1100, marginBottom: 24 }}>
-                <Text style={type.hero}>Conecta esta consola a tu servidor</Text>
+                <Text style={type.hero}>{t`Conecta esta consola a tu servidor`}</Text>
                 <Text style={[type.body, { color: color.muted }]}>
-                  Elige el servidor y entra con tu cuenta, desde aquí o con el móvil. La consola se
-                  queda conectada.
+                  {t`Elige el servidor y entra con tu cuenta, desde aquí o con el móvil. La consola se queda conectada.`}
                 </Text>
               </View>
             )}
@@ -229,7 +232,7 @@ export function ServersScreen({
                 key={profile.id}
                 title={profile.name}
                 detail={profile.baseUrl}
-                {...(profile.id === activeId ? { badge: 'En uso' } : {})}
+                {...(profile.id === activeId ? { badge: t`En uso` } : {})}
                 autoFocus={index === 0}
                 status={test?.id === profile.id ? test.status : null}
                 onFocus={() => setFocusedId(profile.id)}
@@ -241,12 +244,12 @@ export function ServersScreen({
             ))}
             <Text style={[type.section, { marginTop: 20 }]}>
               {searching
-                ? 'Buscando en tu red'
+                ? t`Buscando en tu red`
                 : others.length > 0
-                  ? 'Encontrados en tu red'
+                  ? t`Encontrados en tu red`
                   : saved.length > 0
-                    ? 'No hay más servidores en tu red'
-                    : 'No se ha encontrado ningún servidor en tu red'}
+                    ? t`No hay más servidores en tu red`
+                    : t`No se ha encontrado ningún servidor en tu red`}
             </Text>
             {others.map((server, index) => (
               <Row
@@ -265,13 +268,19 @@ export function ServersScreen({
                     // Al terminar la búsqueda se vuelve a crear, para dejar el foco al que aparezca.
                     key={searching ? 'buscando' : 'buscar'}
                     autoFocus={saved.length === 0 && (searching || others.length === 0)}
-                    label={searching ? 'Buscando' : 'Buscar otra vez'}
+                    label={searching ? t`Buscando` : t`Buscar otra vez`}
                     onPress={search}
                     onFocus={() => setFocusedId(null)}
                   />
                   <Button
-                    label="Escribir la dirección"
+                    label={t`Escribir la dirección`}
                     onPress={() => void typeAddress()}
+                    onFocus={() => setFocusedId(null)}
+                  />
+                  <Button
+                    icon="sliders"
+                    label={t`Ajustes de la tienda`}
+                    onPress={() => setSettingsOpen(true)}
                     onFocus={() => setFocusedId(null)}
                   />
                 </View>
@@ -294,12 +303,12 @@ export function ServersScreen({
         hints={
           focused
             ? [
-                ['cross', 'Usar este servidor'],
-                ['triangle', 'Probar conexión'],
-                ['square', 'Olvidar'],
+                ['cross', t`Usar este servidor`],
+                ['triangle', t`Probar conexión`],
+                ['square', t`Olvidar`],
                 ...SECTION_HINT,
               ]
-            : [['cross', 'Elegir'], ...SECTION_HINT]
+            : [['cross', t`Elegir`], ...SECTION_HINT]
         }
       />
       {entering === null ? null : (
@@ -313,12 +322,13 @@ export function ServersScreen({
           }}
         />
       )}
+      {settingsOpen ? <StoreSettings onClose={() => setSettingsOpen(false)} /> : null}
       {removing === null ? null : (
         <ConfirmDialog
-          title={`¿Olvidar ${removing.name}?`}
-          message="Para volver a usarlo tendrás que entrar con tu cuenta. En el panel del servidor también puedes desconectar esta consola."
-          confirmLabel="Olvidar servidor"
-          keepLabel="Conservar"
+          title={t`¿Olvidar ${removing.name}?`}
+          message={t`Para volver a usarlo tendrás que entrar con tu cuenta. En el panel del servidor también puedes desconectar esta consola.`}
+          confirmLabel={t`Olvidar servidor`}
+          keepLabel={t`Conservar`}
           onConfirm={() => {
             favorites.forget(removing.id);
             profiles.remove(removing.id);

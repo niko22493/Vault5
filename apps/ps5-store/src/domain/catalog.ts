@@ -37,6 +37,9 @@ export interface CatalogState {
 /** En el orden en que se ofrecen. */
 export const SORTS: GameSort[] = ['title', 'recent', 'score', 'size'];
 
+/** Lo que se espera a que se deje de escribir antes de preguntar al servidor. */
+const TYPING_MS = 200;
+
 /** Catálogo de un servidor, con filtros y carga por páginas. */
 export class Catalog {
   private readonly client: ApiClient;
@@ -68,12 +71,15 @@ export class Catalog {
     return () => this.listeners.delete(listener);
   };
 
-  reload(): Promise<void> {
+  /** Con `keep`, lo que hay en pantalla se queda hasta que llegue lo nuevo. */
+  reload(keep = false): Promise<void> {
     this.generation += 1;
     this.page = 0;
     this.totalPages = 1;
     this.loading = false;
-    this.update({ status: 'loading', items: [], total: 0, error: null });
+    if (!keep || this.current.status !== 'ready') {
+      this.update({ status: 'loading', items: [], total: 0, error: null });
+    }
     return this.loadPage();
   }
 
@@ -101,6 +107,16 @@ export class Catalog {
     return this.reload();
   }
 
+  /** Busca según se escribe. */
+  async search(search: string): Promise<void> {
+    this.update({ filters: { ...this.current.filters, search } });
+    // Lo que estuviera en camino ya no vale, y mientras tanto no se piden más páginas.
+    const generation = (this.generation += 1);
+    this.loading = true;
+    await new Promise((resolve) => setTimeout(resolve, TYPING_MS));
+    if (generation === this.generation) await this.reload(true);
+  }
+
   private async loadPage(): Promise<void> {
     if (this.loading) return;
     this.loading = true;
@@ -108,13 +124,14 @@ export class Catalog {
     try {
       const result = await this.client.games({ ...this.current.filters, page: this.page + 1 });
       if (generation !== this.generation) return;
+      const before = this.page === 0 ? [] : this.current.items;
       this.page = result.page;
       this.totalPages = result.totalPages;
       // Si el catálogo cambió entre páginas, un juego puede venir repetido.
-      const known = new Set(this.current.items.map((game) => game.id));
+      const known = new Set(before.map((game) => game.id));
       const { titleIds } = this.current.filters;
       const items = [
-        ...this.current.items,
+        ...before,
         // Un servidor anterior a la 0.8 no entiende `titleIds` y los envía todos.
         ...result.items.filter(
           (game) => !known.has(game.id) && (titleIds?.includes(game.titleId ?? '') ?? true),

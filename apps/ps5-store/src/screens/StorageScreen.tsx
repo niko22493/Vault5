@@ -8,6 +8,7 @@ import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
 import { UninstallDialog } from '../ui/UninstallDialog.tsx';
 import { FORMAT_LABEL, Hints, Notice, Overlay, Ring, useFocused } from '../ui/widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 const LIST_WIDTH = 1230;
 const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
@@ -20,7 +21,7 @@ export function DiskUsage({ disk, width }: { disk: Disk; width: number }) {
       <Text style={type.label}>{disk.label}</Text>
       <ProgressBar width={width} fraction={1 - disk.free / disk.total} />
       <Text style={type.small}>
-        {`${formatBytes(disk.free)} libres de ${formatBytes(disk.total)}`}
+        {t`${formatBytes(disk.free)} libres de ${formatBytes(disk.total)}`}
       </Text>
     </View>
   );
@@ -37,7 +38,7 @@ function GameRow(props: {
   const [focused, focusProps] = useFocused();
   const facts = [
     title.titleId,
-    title.version === null ? null : `Versión ${title.version}`,
+    title.version === null ? null : t`Versión ${title.version}`,
     title.format === 'pkg' ? null : FORMAT_LABEL[title.format],
   ].filter(Boolean);
   return (
@@ -74,7 +75,7 @@ function GameRow(props: {
         </View>
       </View>
       <Text style={[type.label, { color: removing ? color.muted : color.text }]}>
-        {removing ? 'Desinstalando' : title.sizeBytes === null ? '' : formatBytes(title.sizeBytes)}
+        {removing ? t`Desinstalando` : title.sizeBytes === null ? '' : formatBytes(title.sizeBytes)}
       </Text>
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
@@ -116,18 +117,18 @@ export function StorageScreen({ onClose }: { onClose: () => void }) {
           gap: 20,
         }}
       >
-        <Text style={type.title}>Almacenamiento</Text>
+        <Text style={type.title}>{t`Almacenamiento`}</Text>
         <Text style={[type.label, { color: color.subtle }]}>
           {games.length === 0
             ? ''
-            : `${plural(games.length, 'juego', 'juegos')}${total > 0 ? `, ${formatBytes(total)}` : ''}`}
+            : `${plural(games.length, t`juego`, t`juegos`)}${total > 0 ? `, ${formatBytes(total)}` : ''}`}
         </Text>
       </View>
       {games.length === 0 ? (
         <Notice
           style={{ position: 'absolute', left: screen.margin, top: TOP + 40, width: LIST_WIDTH }}
-          title="No hay juegos que mostrar"
-          message="Si tienes juegos instalados, comprueba que ShadowMount+ está en marcha: es quien dice cuáles hay."
+          title={t`No hay juegos que mostrar`}
+          message={t`Si tienes juegos instalados, comprueba que ShadowMount+ está en marcha: es quien dice cuáles hay.`}
         />
       ) : (
         <ScrollView
@@ -167,20 +168,23 @@ export function StorageScreen({ onClose }: { onClose: () => void }) {
           ...glass.panel,
         }}
       >
-        <Text style={type.strong}>Discos</Text>
+        <Text style={type.strong}>{t`Discos`}</Text>
         {shown.length === 0 ? (
-          <Text style={type.small}>La consola no informa de su espacio.</Text>
+          <Text style={type.small}>{t`La consola no informa de su espacio.`}</Text>
         ) : (
           shown.map((disk) => <DiskUsage key={disk.root} disk={disk} width={SIDE_WIDTH - 62} />)
         )}
         {limited ? (
           <Text style={type.small}>
-            Para ver lo que ocupa cada juego y desinstalarlo hace falta ShadowMount+ en marcha.
+            {t`Para ver lo que ocupa cada juego y desinstalarlo hace falta ShadowMount+ en marcha.`}
           </Text>
         ) : null}
       </View>
       <Hints
-        hints={[...(canRemove ? ([['cross', 'Desinstalar']] as const) : []), ['circle', 'Volver']]}
+        hints={[
+          ...(canRemove ? ([['cross', t`Desinstalar`]] as const) : []),
+          ['circle', t`Volver`],
+        ]}
       />
       {chosen === null ? null : <UninstallDialog title={chosen} onClose={() => setChosen(null)} />}
     </Overlay>

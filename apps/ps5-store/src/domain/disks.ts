@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 /** Los discos de la consola en los que se puede guardar una descarga. */
 export interface Disk {
   /** Carpeta en la que está montado. */
@@ -30,9 +31,9 @@ export const diskOf = (destination: string): string | null =>
   DESTINATION.exec(destination)?.[1] ?? null;
 
 export function diskLabel(root: string): string {
-  if (root === INTERNAL_DISK) return 'Almacenamiento interno';
+  if (root === INTERNAL_DISK) return t`Almacenamiento interno`;
   const number = Number(root.slice(-1)) + 1;
-  const name = root.startsWith('/mnt/usb') ? 'Disco USB' : 'Almacenamiento ampliado';
+  const name = root.startsWith('/mnt/usb') ? t`Disco USB` : t`Almacenamiento ampliado`;
   return number === 1 ? name : `${name} ${number}`;
 }
 

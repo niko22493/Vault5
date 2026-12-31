@@ -10,7 +10,7 @@ import type { ComponentType } from 'react';
 export { Animated, Easing, useAnimatedValue } from './animated.tsx';
 export * from './components.tsx';
 export * from './native.ts';
-export type { ScopeAction } from './focus.ts';
+export type { NavigationEvent, ScopeAction } from './focus.ts';
 export type { Style, StyleProp } from './style.ts';
 
 export const AppRegistry = {

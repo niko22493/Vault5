@@ -1,5 +1,6 @@
 import type { DownloadOptions, DownloadSnapshot, DownloadTask } from '@ps5-react/core';
 import { AppError, errorForStatus } from './errors.ts';
+import { t } from '../i18n/index.ts';
 
 /** El fichero descargado y los que ps5-react deja a su lado: a medias, reanudación y recibo. */
 export const downloadFiles = (destination: string): string[] =>
@@ -44,19 +45,19 @@ function classify(snapshot: DownloadSnapshot, error: unknown): AppError {
   if (/sha|hash|digest|checksum/i.test(detail)) {
     return new AppError(
       'CHECKSUM',
-      'El fichero descargado no coincide con el hash del servidor. Verifica el juego en el panel.',
+      t`El fichero descargado no coincide con el hash del servidor. Verifica el juego en el panel.`,
     );
   }
   if (/space|ENOSPC/i.test(detail)) {
-    return new AppError('NO_SPACE', 'La consola se ha quedado sin espacio durante la descarga.');
+    return new AppError('NO_SPACE', t`La consola se ha quedado sin espacio durante la descarga.`);
   }
   if (/EFBIG|too large/i.test(detail)) {
     return new AppError(
       'NO_SPACE',
-      'El disco no admite ficheros tan grandes. Si está en FAT32, formatéalo en exFAT.',
+      t`El disco no admite ficheros tan grandes. Si está en FAT32, formatéalo en exFAT.`,
     );
   }
-  return new AppError('NETWORK', 'Se perdió la conexión con el servidor durante la descarga.');
+  return new AppError('NETWORK', t`Se perdió la conexión con el servidor durante la descarga.`);
 }
 
 /** Descargas del sistema: reanudan con el mismo destino y comprueban tamaño y SHA-256. */

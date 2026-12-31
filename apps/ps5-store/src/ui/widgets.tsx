@@ -19,12 +19,13 @@ import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
 import type { GameFormat, Platform } from '@vault5/contracts';
 import { color, glass, radius, screen, solid, type } from './theme.ts';
+import { msg, tr } from '../i18n/index.ts';
 
 export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
 export const FORMAT_LABEL: Record<GameFormat, string> = {
-  pkg: 'Paquete',
-  image: 'Imagen de disco',
-  folder: 'Carpeta',
+  pkg: msg`Paquete`,
+  image: msg`Imagen de disco`,
+  folder: msg`Carpeta`,
 };
 
 // --- Foco ---
@@ -143,14 +144,14 @@ export function Hints({ hints }: { hints: Hint[] }) {
       {hints.map(([button, label]) => (
         <View key={button} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <PadGlyph button={button} />
-          <Text style={type.small}>{label}</Text>
+          <Text style={type.small}>{tr(label)}</Text>
         </View>
       ))}
     </View>
   );
 }
 
-export const SECTION_HINT: Hint[] = [['shoulders', 'Secciones']];
+export const SECTION_HINT: Hint[] = [['shoulders', msg`Secciones`]];
 
 // --- Controles ---
 
@@ -374,9 +375,12 @@ export function Backdrop(props: {
   height: number;
   fadeRight?: boolean;
   fadeTop?: boolean;
+  /** Más oscura y por igual, para cuando el contenido ocupa toda la pantalla. */
+  dim?: boolean;
   floor?: string;
 }) {
-  const { url, width, height, fadeRight = false, fadeTop = false, floor = '#000000' } = props;
+  const { url, width, height, fadeRight = false, fadeTop = false, dim = false } = props;
+  const { floor = '#000000' } = props;
   if (url === null) return null;
   // Los degradados sobresalen un poco para que no asome el borde de la imagen.
   const fill = {
@@ -396,9 +400,9 @@ export function Backdrop(props: {
             type: 'linear',
             angle: 90,
             stops: [
-              { color: '#000000', offset: 0 },
-              { color: '#000000b8', offset: 0.42 },
-              { color: '#00000026', offset: fadeRight ? 0.68 : 1 },
+              { color: dim ? '#000000c8' : '#000000', offset: 0 },
+              { color: dim ? '#000000a0' : '#000000b8', offset: 0.42 },
+              { color: dim ? '#00000080' : '#00000026', offset: fadeRight ? 0.68 : 1 },
             ],
           },
         }}

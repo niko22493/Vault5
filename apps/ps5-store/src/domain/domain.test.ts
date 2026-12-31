@@ -208,6 +208,8 @@ const addon = (id: string, kind: Addon['kind'], version: string | null = null): 
   title: `Extra ${id}`,
   version,
   sizeBytes: 10,
+  sha256: null,
+  integrity: 'unverified',
   downloadPath: `/api/v1/addons/${id}/download`,
   livePath: `/api/v1/live/1/f/${id}.pkg`,
 });
@@ -254,7 +256,10 @@ describe('discos', () => {
     const saved = { live: 1, maxBytesPerSecond: 3, disk: '/system' };
     const memory = memoryFiles({ '/d/vault5/settings.json': JSON.stringify(saved) });
     const store = new SettingsStore(memory.files);
-    expect(store.state).toEqual({ live: false, maxBytesPerSecond: 0, disk: '/data' });
+    expect(store.state).toEqual({
+      ...{ live: false, maxBytesPerSecond: 0, disk: '/data' },
+      ...{ language: null, sounds: true, vibration: true },
+    });
     store.change({ maxBytesPerSecond: 5e6, disk: '/mnt/usb0' });
     expect(new SettingsStore(memory.files).state).toMatchObject({ maxBytesPerSecond: 5e6 });
   });

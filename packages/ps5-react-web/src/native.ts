@@ -358,6 +358,36 @@ export const Packages = {
   },
 };
 
+// --- Sonido, mando e idioma ---
+
+/** Una voz por sonido: si todavía suena, no se vuelve a lanzar. */
+const voices = new Map<string, HTMLAudioElement>();
+
+export const Sound = {
+  play(name: string, { volume = 1 }: { volume?: number; pan?: number } = {}): boolean {
+    const voice = voices.get(name) ?? new Audio(name);
+    voices.set(name, voice);
+    if (!voice.paused) return false;
+    voice.volume = volume;
+    // El navegador no deja sonar nada hasta que se pulsa algo en la página.
+    voice.play().catch(() => undefined);
+    return true;
+  },
+};
+
+export const Controller = {
+  vibrate(strength = 1, ms = 200): void {
+    const pad = navigator.getGamepads().find((candidate) => candidate?.connected);
+    const effect = { duration: ms, strongMagnitude: 0, weakMagnitude: strength };
+    pad?.vibrationActuator?.playEffect('dual-rumble', effect).catch(() => undefined);
+  },
+};
+
+export const DeviceInfo = {
+  /** Solo lo que usa la tienda. */
+  get: (): { language: string | null } => ({ language: navigator.language }),
+};
+
 // --- Notifications y Power ---
 
 export const Notifications = {

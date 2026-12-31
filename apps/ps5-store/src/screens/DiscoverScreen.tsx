@@ -30,6 +30,20 @@ import {
   coverHeight,
   useFocused,
 } from '../ui/widgets.tsx';
+import { genreName } from '../domain/genres.ts';
+import { msg, t, tr } from '../i18n/index.ts';
+
+/** Las filas que elige el servidor. Las demás son colecciones, con el nombre que les dio alguien. */
+const ROW_TITLE: Record<string, string> = {
+  recent: msg`Añadidos recientemente`,
+  picks: msg`Quizá te guste`,
+  rated: msg`Mejor valorados`,
+};
+
+function rowTitle({ id, title }: DiscoverRow): string {
+  if (id.startsWith('genre:')) return genreName(title);
+  return tr(ROW_TITLE[id] ?? '') || title;
+}
 
 const HERO_HEIGHT = 570;
 const LIST_WIDTH = 440;
@@ -63,7 +77,9 @@ function Hero(props: { game: GameSummary; client: ApiClient; onOpen: Open; onFoc
         <SlideIn key={game.id} fade axis="y" from={22} duration={520}>
           <View style={{ gap: 14 }}>
             <Text numberOfLines={1} style={type.small}>
-              {game.genres.length > 0 ? game.genres.join(', ') : PLATFORM_LABEL[game.platform]}
+              {game.genres.length > 0
+                ? game.genres.map(genreName).join(', ')
+                : PLATFORM_LABEL[game.platform]}
             </Text>
             <Text numberOfLines={2} style={type.hero}>
               {game.title}
@@ -79,13 +95,13 @@ function Hero(props: { game: GameSummary; client: ApiClient; onOpen: Open; onFoc
           <Button
             primary
             autoFocus
-            label="Ver ficha"
+            label={t`Ver ficha`}
             onFocus={onFocus}
             onPress={() => onOpen(game)}
           />
           <Button
             icon={favorite ? 'heartFull' : 'heart'}
-            label={favorite ? 'En favoritos' : 'Añadir a favoritos'}
+            label={favorite ? t`En favoritos` : t`Añadir a favoritos`}
             onFocus={onFocus}
             onPress={() => favorites.toggle(game.id)}
           />
@@ -153,7 +169,7 @@ function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus
   return (
     <View scrollAnchor style={{ paddingBottom: 36 }}>
       <Text numberOfLines={1} style={[type.section, { marginLeft: BLEED, marginBottom: 6 }]}>
-        {row.title}
+        {rowTitle(row)}
       </Text>
       <FocusScope row>
         <ScrollView
@@ -321,28 +337,28 @@ export function DiscoverScreen(props: {
       ) : data ? (
         <Notice
           style={notice}
-          title="Todavía no hay juegos"
-          message="Añade un origen y escanéalo desde el panel web del servidor."
-          action={{ label: 'Volver a mirar', onPress: () => void loader.reload() }}
+          title={t`Todavía no hay juegos`}
+          message={t`Añade un origen y escanéalo desde el panel web del servidor.`}
+          action={{ label: t`Volver a mirar`, onPress: () => void loader.reload() }}
         />
       ) : error ? (
         <Notice
           style={notice}
-          title="No se pudo abrir Descubrir"
+          title={t`No se pudo abrir Descubrir`}
           message={
             error.code === 'NOT_FOUND'
-              ? 'Este servidor es anterior a Descubrir. Actualízalo a la 0.2 o entra en Biblioteca con R1.'
+              ? t`Este servidor es anterior a Descubrir. Actualízalo a la 0.2 o entra en Biblioteca con R1.`
               : error.message
           }
-          action={{ label: 'Reintentar', onPress: () => void loader.reload() }}
+          action={{ label: t`Reintentar`, onPress: () => void loader.reload() }}
         />
       ) : (
-        <Notice style={notice} title="Buscando novedades" />
+        <Notice style={notice} title={t`Buscando novedades`} />
       )}
       <Hints
         hints={[
-          ['cross', 'Elegir'],
-          ...(focused ? ([['square', 'Favorito']] as const) : []),
+          ['cross', t`Elegir`],
+          ...(focused ? ([['square', t`Favorito`]] as const) : []),
           ...SECTION_HINT,
         ]}
       />

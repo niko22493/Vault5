@@ -1,6 +1,7 @@
 import { BackHandler, FileSystem, Payloads } from '@ps5-react/core';
 import { AppError } from '../domain/errors.ts';
 import type { StoreInstaller } from '../domain/updater.ts';
+import { t } from '../i18n/index.ts';
 
 /** Se compila de `payloads/store_updater.c`, según el apartado `payloads` de app.json. */
 const PAYLOAD = 'store-updater.elf';
@@ -24,18 +25,21 @@ export class PayloadStoreInstaller implements StoreInstaller {
     if (!result.ok) {
       throw new AppError(
         'INSTALLER_UNAVAILABLE',
-        'No hay ningún cargador de payloads activo en la consola. Inícialo y reintenta.',
+        t`No hay ningún cargador de payloads activo en la consola. Inícialo y reintenta.`,
       );
     }
     const answer = result.answer?.trim();
     if (answer === 'busy') {
       throw new AppError(
         'INSTALL_FAILED',
-        'La actualización anterior sigue en marcha. Espera unos minutos y reintenta.',
+        t`La actualización anterior sigue en marcha. Espera unos minutos y reintenta.`,
       );
     }
     if (answer !== 'ready') {
-      throw new AppError('INSTALL_FAILED', 'El paquete descargado no es una versión de la tienda.');
+      throw new AppError(
+        'INSTALL_FAILED',
+        t`El paquete descargado no es una versión de la tienda.`,
+      );
     }
     BackHandler.exitApp();
   }

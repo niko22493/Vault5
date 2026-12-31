@@ -3,6 +3,7 @@ import type { ApiClient } from './api-client.ts';
 import { toAppError } from './errors.ts';
 import { jobFraction, jobName, jobText } from './job-text.ts';
 import { isFinished, type InstallQueue } from './queue.ts';
+import { t } from '../i18n/index.ts';
 
 export const IDLE_MS = 5000;
 export const BUSY_MS = 2000;
@@ -104,11 +105,11 @@ export class ServerLink {
     try {
       const game = await client.game(install.gameId);
       this.queue.add(profileId, game, install);
-      this.show({ id: install.id, text: `Instalación pedida desde el panel: ${game.title}` });
+      this.show({ id: install.id, text: t`Instalación pedida desde el panel: ${game.title}` });
     } catch (error) {
       const failure = toAppError(error);
       if (failure.transient) throw failure;
-      this.show({ id: install.id, text: `No se pudo instalar lo pedido. ${failure.message}` });
+      this.show({ id: install.id, text: t`No se pudo instalar lo pedido. ${failure.message}` });
     }
   }
 

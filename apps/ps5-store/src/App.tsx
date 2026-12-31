@@ -15,14 +15,17 @@ import {
   useNotice,
   useProfiles,
   useServices,
+  useSettings,
   useUpdater,
   type Services,
 } from './services.ts';
+import { useFeedback } from './ui/feedback.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
 import { SlideIn } from './ui/motion.tsx';
 import { Splash } from './ui/Splash.tsx';
 import { color, glass, radius, screen, type } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
+import { t } from './i18n/index.ts';
 
 /** Lo que se desplaza una sección al entrar. */
 const SLIDE = 130;
@@ -66,11 +69,11 @@ function useUpdatesNotice(ready: boolean): void {
   useEffect(() => {
     if (!ready || shown.current || updates.size === 0) return;
     shown.current = true;
-    const [first] = updates.values();
+    const [first = ''] = updates.values();
     const text =
       updates.size === 1
-        ? `Hay una actualización de ${first}`
-        : `Hay actualizaciones de ${updates.size} juegos instalados. Míralas en Biblioteca`;
+        ? t`Hay una actualización de ${first}`
+        : t`Hay actualizaciones de ${updates.size} juegos instalados. Míralas en Biblioteca`;
     link.show({ id: 'updates', text });
   }, [ready, updates, link]);
 }
@@ -78,6 +81,9 @@ function useUpdatesNotice(ready: boolean): void {
 function Store() {
   const { request, profiles, updater, link, installed, queue } = useServices();
   const { activeId } = useProfiles();
+  // Al cambiar de idioma se vuelve a dibujar todo.
+  useSettings();
+  useFeedback();
   const active = profiles.active;
   const token = activeId === null ? null : profiles.tokenOf(activeId);
   /** `side` es por dónde entra: 1 por la derecha y -1 por la izquierda. */

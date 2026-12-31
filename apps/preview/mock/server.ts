@@ -112,12 +112,16 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     sha256: announcedHash(game.sizeBytes ?? 0, scenario),
     downloadPath: `/api/v1/games/${game.id}/download`,
     livePath: game.format === 'pkg' ? `/api/v1/live/0/mock/${game.id}.pkg` : null,
-    addons: game.addons,
+    addons: game.addons.map((addon) => ({
+      ...addon,
+      sha256: announcedHash(addon.sizeBytes ?? 0, scenario),
+    })),
   };
 }
 
 function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
-  const search = (params.get('q') ?? '').toLowerCase();
+  const plain = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const search = plain(params.get('q') ?? '');
   const platform = params.get('platform');
   const genre = params.get('genre');
   const ids = params.get('ids')?.split(',');
@@ -134,7 +138,7 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
             (genre === null || game.genres.includes(genre)) &&
             (ids === undefined || ids.includes(game.id)) &&
             (titleIds === undefined || titleIds.includes(game.titleId ?? '')) &&
-            `${game.title} ${game.titleId}`.toLowerCase().includes(search),
+            plain(`${game.title} ${game.titleId}`).includes(search),
         );
   matches.sort((a, b) =>
     sort === 'size'

@@ -4,6 +4,7 @@ import { downloadFiles, type DownloadHandle, type Downloader } from './downloade
 import { AppError, toAppError } from './errors.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 import { RETRY_DELAYS_MS } from './queue.ts';
+import { t } from '../i18n/index.ts';
 
 /** Las mismas rutas están fijas en `payloads/store_updater.c`. */
 export const UPDATE_DIR = '/data/vault5/update';
@@ -44,15 +45,15 @@ function explain(result: string): string {
   const detail = /^0*$/.test(code) ? '' : ` (0x${code.toUpperCase()})`;
   switch (step) {
     case 'close':
-      return 'La tienda tardó demasiado en cerrarse.';
+      return t`La tienda tardó demasiado en cerrarse.`;
     case 'service':
-      return `El instalador de la consola no está disponible${detail}.`;
+      return t`El instalador de la consola no está disponible${detail}.`;
     case 'refused':
-      return `La consola rechazó el paquete${detail}.`;
+      return t`La consola rechazó el paquete${detail}.`;
     case 'failed':
-      return `La instalación falló${detail}.`;
+      return t`La instalación falló${detail}.`;
     default:
-      return `La consola no confirmó la instalación${detail}. Mira en sus descargas si sigue en marcha.`;
+      return t`La consola no confirmó la instalación${detail}. Mira en sus descargas si sigue en marcha.`;
   }
 }
 
@@ -182,7 +183,7 @@ export class StoreUpdater {
     if (files.exists(`/data/homebrew/${titleId}/eboot.bin`)) {
       throw new AppError(
         'INSTALL_FAILED',
-        `Esta copia está en una carpeta. Borra /data/homebrew/${titleId} e instala el paquete a mano una vez.`,
+        t`Esta copia está en una carpeta. Borra /data/homebrew/${titleId} e instala el paquete a mano una vez.`,
       );
     }
     try {
@@ -193,7 +194,7 @@ export class StoreUpdater {
     if (this.file.load().version !== update.version) this.clean();
     this.save(update.version, false);
     if (freeBytes(UPDATE_DIR) < update.sizeBytes * 2 + SPACE_MARGIN_BYTES) {
-      throw new AppError('NO_SPACE', 'No hay espacio suficiente en la consola para actualizar.');
+      throw new AppError('NO_SPACE', t`No hay espacio suficiente en la consola para actualizar.`);
     }
 
     for (let attempt = 0; ; attempt += 1) {

@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 export type AppErrorCode =
   | 'NETWORK'
   | 'AUTH'
@@ -53,11 +54,11 @@ export function errorForStatus(status: number): AppError {
   if (status === 401 || status === 403) {
     return new AppError(
       'AUTH',
-      'El servidor ya no reconoce esta consola. Vuelve a conectarla en Servidores.',
+      t`El servidor ya no reconoce esta consola. Vuelve a conectarla en Servidores.`,
     );
   }
   if (status === 404) {
-    return new AppError('NOT_FOUND', 'El servidor ya no encuentra este juego en su origen.');
+    return new AppError('NOT_FOUND', t`El servidor ya no encuentra este juego en su origen.`);
   }
-  return new AppError('SERVER', `El servidor respondió con un error (HTTP ${status}).`);
+  return new AppError('SERVER', t`El servidor respondió con un error (HTTP ${status}).`);
 }

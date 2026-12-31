@@ -42,11 +42,14 @@ import {
 } from '../ui/widgets.tsx';
 
 import { DiskUsage, StorageScreen } from './StorageScreen.tsx';
+import { msg, t, tr } from '../i18n/index.ts';
 
 const LIST_WIDTH = 1230;
 const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
 const COVER = { width: 84, height: coverHeight(84) };
 const HEADING_HEIGHT = 84;
+/** Así caben las tres tarjetas sobre la leyenda de botones, también con dos discos. */
+const CARD_PADDING = 24;
 /** Los que caben en la tarjeta. */
 const SHOWN_DISKS = 2;
 
@@ -175,13 +178,13 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
     <View
       style={{
         width: SIDE_WIDTH,
-        padding: 30,
-        gap: 14,
+        padding: CARD_PADDING,
+        gap: 10,
         borderRadius: radius.card,
         ...glass.panel,
       }}
     >
-      <Text style={[type.strong, { marginBottom: 6 }]}>{title}</Text>
+      <Text style={[type.strong, { marginBottom: 4 }]}>{title}</Text>
       {children}
     </View>
   );
@@ -197,10 +200,10 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 const STATE_LABEL: Partial<Record<QueueJob['state'], string>> = {
-  downloading: 'Descargando',
-  verifying: 'Comprobando',
-  waiting: 'Sin conexión',
-  installing: 'Instalando',
+  downloading: msg`Descargando`,
+  verifying: msg`Comprobando`,
+  waiting: msg`Sin conexión`,
+  installing: msg`Instalando`,
 };
 
 /** Con el foco en las tarjetas no hay ninguna descarga elegida. */
@@ -226,13 +229,13 @@ function CardButton(props: { onFocus: () => void; onPress: () => void; children:
 
 function StorageCard({ disks }: { disks: Disk[] }) {
   return (
-    <Card title="Almacenamiento">
+    <Card title={t`Almacenamiento`}>
       {disks.length === 0 ? (
-        <Text style={type.small}>Ver los juegos instalados</Text>
+        <Text style={type.small}>{t`Ver los juegos instalados`}</Text>
       ) : (
         <View style={{ gap: 20 }}>
           {disks.slice(0, SHOWN_DISKS).map((disk) => (
-            <DiskUsage key={disk.root} disk={disk} width={SIDE_WIDTH - 62} />
+            <DiskUsage key={disk.root} disk={disk} width={SIDE_WIDTH - CARD_PADDING * 2 - 2} />
           ))}
         </View>
       )}
@@ -244,10 +247,10 @@ function SettingsCard() {
   const { canInstallLive } = useServices();
   const { live, maxBytesPerSecond, disk } = useSettings();
   return (
-    <Card title="Ajustes">
-      <Fact label="Límite" value={speedLabel(maxBytesPerSecond)} />
-      <Fact label="Se guarda en" value={diskLabel(disk)} />
-      {canInstallLive ? <Fact label="Modo directo" value={live ? 'Activado' : 'No'} /> : null}
+    <Card title={t`Ajustes`}>
+      <Fact label={t`Límite`} value={speedLabel(maxBytesPerSecond)} />
+      <Fact label={t`Se guarda en`} value={diskLabel(disk)} />
+      {canInstallLive ? <Fact label={t`Modo directo`} value={live ? t`Activado` : t`No`} /> : null}
     </Card>
   );
 }
@@ -268,15 +271,21 @@ function Activity(props: {
       )
     : null;
   return (
-    <View style={{ width: SIDE_WIDTH, gap: 26 }}>
-      <Card title="Actividad">
-        <Fact label="Estado" value={(active && STATE_LABEL[active.state]) ?? 'En reposo'} />
+    <View style={{ width: SIDE_WIDTH, gap: 20 }}>
+      <Card title={t`Actividad`}>
         <Fact
-          label="Velocidad"
-          value={downloading ? `${formatBytes(downloading.bytesPerSecond)}/s` : 'Ninguna'}
+          label={t`Estado`}
+          value={tr((active && STATE_LABEL[active.state]) ?? msg`En reposo`)}
         />
-        <Fact label="Tiempo restante" value={remaining ?? 'Ninguno'} />
-        <Fact label="En cola" value={String(jobs.filter((job) => job.state === 'queued').length)} />
+        <Fact
+          label={t`Velocidad`}
+          value={downloading ? `${formatBytes(downloading.bytesPerSecond)}/s` : t`Ninguna`}
+        />
+        <Fact label={t`Tiempo restante`} value={remaining ?? t`Ninguno`} />
+        <Fact
+          label={t`En cola`}
+          value={String(jobs.filter((job) => job.state === 'queued').length)}
+        />
       </Card>
       <CardButton onFocus={onFocus} onPress={() => onOpen('storage')}>
         <StorageCard disks={disks} />
@@ -306,8 +315,8 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
   const shown = focused ?? jobs[0];
   const backdrop = (shown && covers.get(shown.gameId)?.backdrop) ?? null;
   const groups = [
-    { title: 'En curso', items: jobs.filter((job) => !isFinished(job)) },
-    { title: 'Terminadas', items: jobs.filter(isFinished) },
+    { title: t`En curso`, items: jobs.filter((job) => !isFinished(job)) },
+    { title: t`Terminadas`, items: jobs.filter(isFinished) },
   ].filter(({ items }) => items.length > 0);
 
   const press = (job: QueueJob) => {
@@ -316,13 +325,13 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
     else if (canRetry(job)) queue.retry(job.id);
   };
 
-  const hints: Hint[] = focusedId === CARD ? [['cross', 'Abrir']] : [];
-  if (focused && canPause(focused)) hints.push(['cross', 'Pausar']);
-  if (focused?.state === 'paused') hints.push(['cross', 'Continuar']);
-  if (focused && canAdvance(jobs, focused.id)) hints.push(['triangle', 'Adelantar']);
-  if (focused && canCancel(focused)) hints.push(['square', 'Cancelar']);
-  if (focused && canRetry(focused)) hints.push(['cross', 'Reintentar']);
-  if (focused && isFinished(focused)) hints.push(['square', 'Quitar de la lista']);
+  const hints: Hint[] = focusedId === CARD ? [['cross', t`Abrir`]] : [];
+  if (focused && canPause(focused)) hints.push(['cross', t`Pausar`]);
+  if (focused?.state === 'paused') hints.push(['cross', t`Continuar`]);
+  if (focused && canAdvance(jobs, focused.id)) hints.push(['triangle', t`Adelantar`]);
+  if (focused && canCancel(focused)) hints.push(['square', t`Cancelar`]);
+  if (focused && canRetry(focused)) hints.push(['cross', t`Reintentar`]);
+  if (focused && isFinished(focused)) hints.push(['square', t`Quitar de la lista`]);
   hints.push(...SECTION_HINT);
 
   return (
@@ -353,9 +362,9 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
           gap: 20,
         }}
       >
-        <Text style={type.title}>Descargas</Text>
+        <Text style={type.title}>{t`Descargas`}</Text>
         <Text style={[type.label, { color: color.subtle }]}>
-          {jobs.length === 0 ? '' : plural(jobs.length, 'paquete', 'paquetes')}
+          {jobs.length === 0 ? '' : plural(jobs.length, t`paquete`, t`paquetes`)}
         </Text>
       </View>
       {jobs.length === 0 ? (
@@ -366,8 +375,8 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
             top: screen.header + HEADING_HEIGHT + 40,
             width: LIST_WIDTH,
           }}
-          title="No hay descargas"
-          message="Abre la ficha de un juego y pulsa Descargar e instalar."
+          title={t`No hay descargas`}
+          message={t`Abre la ficha de un juego y pulsa Descargar e instalar.`}
         />
       ) : (
         <ScrollView
@@ -415,10 +424,10 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
       ) : null}
       {cancelling === null ? null : (
         <ConfirmDialog
-          title={`¿Cancelar ${jobName(cancelling)}?`}
-          message="Se borrará lo que ya se ha descargado."
-          confirmLabel="Cancelar descarga"
-          keepLabel="Seguir descargando"
+          title={t`¿Cancelar ${jobName(cancelling)}?`}
+          message={t`Se borrará lo que ya se ha descargado.`}
+          confirmLabel={t`Cancelar descarga`}
+          keepLabel={t`Seguir descargando`}
           onConfirm={() => queue.cancel(cancelling.id)}
           onClose={() => setCancelling(null)}
         />

@@ -3,6 +3,12 @@ import { nearest, type Direction } from './geometry.ts';
 export type ScopeAction = 'l1' | 'r1' | 'l2' | 'r2' | 'triangle' | 'square' | 'options';
 export type Action = Direction | 'confirm' | 'back' | ScopeAction;
 
+/** Lo que se ha hecho con cada botón, para acompañarlo con sonidos o vibración. */
+export type NavigationEvent =
+  | { type: 'move' | 'blocked'; direction: Direction }
+  | { type: 'press' | 'back'; handled: boolean }
+  | { type: 'action'; action: ScopeAction; handled: boolean };
+
 export interface FocusNode {
   focusKey: string | undefined;
   next: Partial<Record<Direction, string | undefined>>;
@@ -220,14 +226,19 @@ function entryPoint(winner: HTMLElement, from: HTMLElement): HTMLElement {
   return inDocumentOrder().find((node) => element.contains(node)) ?? winner;
 }
 
-function move(direction: Direction): void {
+/** Falso si no había adónde ir. */
+function move(direction: Direction): boolean {
   const from = current;
-  if (!from) return setFocus(inDocumentOrder()[0] ?? null);
+  const goTo = (element: HTMLElement | null): boolean => {
+    setFocus(element);
+    return element !== null;
+  };
+  if (!from) return goTo(inDocumentOrder()[0] ?? null);
   const explicit = nodes.get(from)?.next[direction];
   const candidates = [...nodes.keys()].filter((element) => element !== from && reachable(element));
   if (explicit !== undefined) {
     const target = candidates.find((element) => nodes.get(element)?.focusKey === explicit);
-    if (target) return setFocus(target);
+    if (target) return goTo(target);
   }
   const box = from.getBoundingClientRect();
   const visible = candidates.filter((element) => onScreen(element, from));
@@ -243,11 +254,11 @@ function move(direction: Direction): void {
   // Primero dentro del ámbito más cercano y, si allí no hay nada, en los que lo contienen.
   for (const [element, scope] of scopesOf(from)) {
     const target = search(visible.filter((candidate) => element.contains(candidate)));
-    if (target) return setFocus(entryPoint(target, from));
-    if (scope.trap || (scope.row && sideways)) return;
+    if (target) return goTo(entryPoint(target, from));
+    if (scope.trap || (scope.row && sideways)) return false;
   }
   const target = search(visible);
-  if (target) setFocus(entryPoint(target, from));
+  return target ? goTo(entryPoint(target, from)) : false;
 }
 
 const controllers = new Set<(action: Action) => void>();
@@ -258,6 +269,17 @@ export function listenToActions(listener: (action: Action) => void): () => void 
   return () => controllers.delete(listener);
 }
 
+const watchers = new Set<(event: NavigationEvent) => void>();
+
+export function watchNavigation(listener: (event: NavigationEvent) => void): () => void {
+  watchers.add(listener);
+  return () => watchers.delete(listener);
+}
+
+const report = (event: NavigationEvent) => {
+  for (const watcher of [...watchers]) watcher(event);
+};
+
 export function dispatchAction(action: Action): void {
   for (const listener of [...controllers]) listener(action);
   switch (action) {
@@ -265,19 +287,18 @@ export function dispatchAction(action: Action): void {
     case 'down':
     case 'left':
     case 'right':
-      return move(action);
+      return report({ type: move(action) ? 'move' : 'blocked', direction: action });
     case 'back':
-      bubble((scope) => scope.onBack?.());
-      return;
+      return report({ type: 'back', handled: bubble((scope) => scope.onBack?.()) });
     case 'confirm': {
       const node = current ? nodes.get(current) : undefined;
       if (!node) return;
       node.setPressed(true);
       setTimeout(() => node.setPressed(false), PRESS_MS);
       node.onPress?.();
-      return;
+      return report({ type: 'press', handled: node.onPress !== undefined });
     }
     default:
-      bubble((scope) => scope.onAction?.(action));
+      report({ type: 'action', action, handled: bubble((scope) => scope.onAction?.(action)) });
   }
 }

@@ -2,9 +2,11 @@ import type { GameSummary } from '@vault5/contracts';
 import { Pressable, Text, View } from '@ps5-react/core';
 import { memo } from 'react';
 import { formatBytes } from '../domain/format.ts';
+import { genreName } from '../domain/genres.ts';
 import { useInstalledStatus } from '../services.ts';
 import { color, type } from './theme.ts';
 import { BoxArt, Ring, Score, coverHeight, useFocused } from './widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 /** Alto de lo que va bajo la carátula: género, dos líneas de título y tamaño. */
 export const CARD_TEXT_HEIGHT = 148;
@@ -43,7 +45,7 @@ export const GameCard = memo(function GameCard(props: {
       </View>
       <View style={{ height: CARD_TEXT_HEIGHT, paddingTop: 14 }}>
         <Text numberOfLines={1} style={[type.small, { color: color.subtle }]}>
-          {game.genres[0] ?? 'Sin género'}
+          {game.genres[0] === undefined ? t`Sin género` : genreName(game.genres[0])}
         </Text>
         <Text numberOfLines={2} style={[type.label, { color: focused ? color.text : color.soft }]}>
           {game.title}
@@ -55,9 +57,9 @@ export const GameCard = memo(function GameCard(props: {
             style={[type.small, { color: status === 'update' ? color.ok : color.subtle }]}
           >
             {status === 'update'
-              ? 'Hay actualización'
+              ? t`Hay actualización`
               : status === 'installed'
-                ? 'Instalado'
+                ? t`Instalado`
                 : formatBytes(game.sizeBytes)}
           </Text>
         </View>

@@ -3,6 +3,7 @@ import { AppError } from '../domain/errors.ts';
 import type { InstalledSource, InstalledTitle } from '../domain/installed.ts';
 import { asRecord } from '../domain/json-file.ts';
 import type { GameMounter, InstallerAvailability } from './types.ts';
+import { msg, t, tr } from '../i18n/index.ts';
 
 /** API de ShadowMount+ (docs/api.md de su rama 1.7). Solo escucha dentro de la consola. */
 const SHADOWMOUNT = 'http://127.0.0.1:10101/api/v1';
@@ -20,7 +21,7 @@ const DELETE_POLLS = 400;
 
 /** Los motivos de ShadowMount+ que se pueden explicar. */
 const REASONS: Record<string, string> = {
-  game_active: 'El juego está abierto. Ciérralo y vuelve a intentarlo.',
+  game_active: msg`El juego está abierto. Ciérralo y vuelve a intentarlo.`,
 };
 
 const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
@@ -100,7 +101,7 @@ export class ConsoleGames implements InstalledSource, GameMounter {
       return !games.some((game) => game.title_id === titleId && game.installed === true);
     });
     if (!gone) {
-      throw new AppError('UNINSTALL_FAILED', 'La consola no ha terminado de desinstalarlo.');
+      throw new AppError('UNINSTALL_FAILED', t`La consola no ha terminado de desinstalarlo.`);
     }
     // Si se quedara la imagen o la carpeta, ShadowMount+ lo volvería a añadir.
     if (path === null) return;
@@ -112,12 +113,12 @@ export class ConsoleGames implements InstalledSource, GameMounter {
     const deleted = await this.wait(DELETE_POLLS, async () => {
       const { state } = await this.ask('games/storage/status', { job_id: job });
       if (state === 'failed' || state === 'cancelled') {
-        throw new AppError('UNINSTALL_FAILED', `ShadowMount+ no ha podido borrar ${path}.`);
+        throw new AppError('UNINSTALL_FAILED', t`ShadowMount+ no ha podido borrar ${path}.`);
       }
       return state === 'completed' || state === 'idle';
     });
     if (!deleted) {
-      throw new AppError('UNINSTALL_FAILED', `ShadowMount+ sigue borrando ${path}.`);
+      throw new AppError('UNINSTALL_FAILED', t`ShadowMount+ sigue borrando ${path}.`);
     }
   }
 
@@ -126,8 +127,7 @@ export class ConsoleGames implements InstalledSource, GameMounter {
       await this.games();
       return { available: true };
     } catch {
-      const reason =
-        'Este juego no es un paquete: hace falta ShadowMount+ 1.7 en marcha para montarlo.';
+      const reason = t`Este juego no es un paquete: hace falta ShadowMount+ 1.7 en marcha para montarlo.`;
       return { available: false, reason };
     }
   }
@@ -150,7 +150,7 @@ export class ConsoleGames implements InstalledSource, GameMounter {
     if (mounted) return;
     throw new AppError(
       'NOT_MOUNTED',
-      `El juego está en ${path}, pero ShadowMount+ no lo ha añadido. Mira sus avisos y reintenta.`,
+      t`El juego está en ${path}, pero ShadowMount+ no lo ha añadido. Mira sus avisos y reintenta.`,
     );
   }
 
@@ -187,12 +187,12 @@ export class ConsoleGames implements InstalledSource, GameMounter {
       answer = asRecord(await response.json());
       ok = response.ok && answer.status === 0;
     } catch {
-      throw new AppError('INSTALLER_UNAVAILABLE', 'ShadowMount+ no responde.');
+      throw new AppError('INSTALLER_UNAVAILABLE', t`ShadowMount+ no responde.`);
     }
     if (ok) return answer;
     const reason = text(answer.error_reason);
     const message =
-      REASONS[reason ?? ''] ?? `ShadowMount+ no ha podido hacerlo (${reason ?? '?'}).`;
+      tr(REASONS[reason ?? ''] ?? '') || t`ShadowMount+ no ha podido hacerlo (${reason ?? '?'}).`;
     throw new AppError('INSTALLER_UNAVAILABLE', message);
   }
 }

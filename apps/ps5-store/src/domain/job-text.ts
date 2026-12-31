@@ -1,5 +1,6 @@
 import { formatBytes, formatPercent, formatRemaining } from './format.ts';
 import { RETRY_DELAYS_MS, type QueueJob } from './queue.ts';
+import { t } from '../i18n/index.ts';
 
 export const jobName = ({ title, label }: QueueJob): string =>
   label === null ? title : `${title}: ${label}`;
@@ -27,38 +28,38 @@ export function jobText(job: QueueJob): string {
   const fraction = jobFraction(job);
   switch (job.state) {
     case 'queued':
-      return 'En cola';
+      return t`En cola`;
     case 'paused':
       return job.receivedBytes === 0
-        ? 'En pausa'
-        : `En pausa: ${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
+        ? t`En pausa`
+        : t`En pausa: ${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
     case 'downloading': {
       const total = job.sizeBytes ?? 0;
       const remaining = formatRemaining(total - job.receivedBytes, job.bytesPerSecond);
-      const progress = `${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
-      if (remaining === null) return `Descargando: ${progress}`;
-      return `Descargando: ${progress} a ${formatBytes(job.bytesPerSecond)}/s, queda ${remaining}`;
+      const progress = t`${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
+      if (remaining === null) return t`Descargando: ${progress}`;
+      return t`Descargando: ${progress} a ${formatBytes(job.bytesPerSecond)}/s, queda ${remaining}`;
     }
     case 'waiting':
-      return `Sin conexión. Reintento automático ${job.retries + 1} de ${RETRY_DELAYS_MS.length}`;
+      return t`Sin conexión. Reintento automático ${job.retries + 1} de ${RETRY_DELAYS_MS.length}`;
     case 'verifying':
-      return 'Comprobando que la descarga está completa';
+      return t`Comprobando que la descarga está completa`;
     case 'installing':
-      if (job.format !== 'pkg') return 'Esperando a que ShadowMount+ lo añada a la consola';
+      if (job.format !== 'pkg') return t`Esperando a que ShadowMount+ lo añada a la consola`;
       if (job.playable) {
-        return `Ya puedes jugar. La consola termina de copiar: ${formatPercent(fraction ?? 0)}`;
+        return t`Ya puedes jugar. La consola termina de copiar: ${formatPercent(fraction ?? 0)}`;
       }
       if (job.live) {
         return fraction === null
-          ? 'Esperando a que la consola empiece'
-          : `Descargando e instalando: ${formatPercent(fraction)}`;
+          ? t`Esperando a que la consola empiece`
+          : t`Descargando e instalando: ${formatPercent(fraction)}`;
       }
-      return fraction === null ? 'Instalando' : `Instalando: ${formatPercent(fraction)}`;
+      return fraction === null ? t`Instalando` : t`Instalando: ${formatPercent(fraction)}`;
     case 'completed':
-      return 'Instalado';
+      return t`Instalado`;
     case 'cancelled':
-      return 'Cancelado';
+      return t`Cancelado`;
     case 'failed':
-      return job.error?.message ?? 'No se pudo completar';
+      return job.error?.message ?? t`No se pudo completar`;
   }
 }

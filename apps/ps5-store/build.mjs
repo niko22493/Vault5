@@ -32,9 +32,9 @@ await build({
   platform: 'neutral',
   mainFields: ['module', 'main'],
   target: 'es2020',
-  // ps5-react compila el JSX, añade React, incluye los PNG y convierte los TTF en mapas de bits.
+  // ps5-react compila el JSX, añade React, incluye los PNG y los WAV y convierte los TTF en mapas de bits.
   jsx: 'preserve',
-  external: ['react', '@ps5-react/core', '*.ttf', '*.png'],
+  external: ['react', '@ps5-react/core', '*.ttf', '*.png', '*.wav'],
 });
 await cp('src/assets', `${OUT}/assets`, { recursive: true });
 // El icono de la pantalla de inicio.

@@ -9,6 +9,7 @@ import type {
   InstallerAvailability,
   LiveRequest,
 } from './types.ts';
+import { t } from '../i18n/index.ts';
 
 const LOADER_PORT = '9021';
 /** Se compila de `payloads/install_monitor.c`, según el apartado `payloads` de app.json. */
@@ -84,10 +85,10 @@ export class NativePackageInstaller implements FpkgInstallerAdapter {
       if (detail.includes(LOADER_PORT)) {
         throw new AppError(
           'INSTALLER_UNAVAILABLE',
-          'No hay ningún cargador de payloads activo en la consola. Inícialo y reintenta.',
+          t`No hay ningún cargador de payloads activo en la consola. Inícialo y reintenta.`,
         );
       }
-      throw new AppError('INSTALL_FAILED', `La consola rechazó el paquete: ${detail}`);
+      throw new AppError('INSTALL_FAILED', t`La consola rechazó el paquete: ${detail}`);
     } finally {
       unsubscribe();
     }

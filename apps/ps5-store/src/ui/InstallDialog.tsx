@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { formatBytes } from '../domain/format.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
 import { addonLabel, isFinished, type QueueJob, type Selection } from '../domain/queue.ts';
-import { BLEED, glass, radius, type } from './theme.ts';
+import { BLEED, color, glass, radius, type } from './theme.ts';
 import { Button, CheckBox, Dialog, Ring, useFocused } from './widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 const WIDTH = 980;
 const ROW_WIDTH = WIDTH - 104 - 2;
@@ -16,11 +17,13 @@ const VISIBLE_ROWS = 6;
 function Option(props: {
   label: string;
   detail: string;
+  /** El servidor sabe que el fichero está mal: no se puede elegir. */
+  broken: boolean;
   checked: boolean;
   autoFocus: boolean;
   onPress: () => void;
 }) {
-  const { label, detail, checked } = props;
+  const { label, detail, broken, checked } = props;
   const [focused, focusProps] = useFocused();
   return (
     <Pressable
@@ -39,10 +42,13 @@ function Option(props: {
       }}
     >
       <CheckBox checked={checked} />
-      <Text numberOfLines={1} style={[type.label, { flex: 1 }]}>
+      <Text
+        numberOfLines={1}
+        style={[type.label, { flex: 1 }, broken ? { color: color.muted } : null]}
+      >
         {label}
       </Text>
-      <Text style={type.small}>{detail}</Text>
+      <Text style={[type.small, broken ? { color: color.danger } : null]}>{detail}</Text>
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
@@ -50,7 +56,9 @@ function Option(props: {
 
 /** Lo que falta en la consola. De las actualizaciones basta la más nueva, que es la primera. */
 function suggested(game: GameDetail, status: InstalledStatus | null): string[] {
-  const update = game.addons.find(({ kind }) => kind === 'update');
+  const update = game.addons.find(
+    ({ kind, integrity }) => kind === 'update' && integrity !== 'mismatch',
+  );
   if (status === null) return [game.id, ...(update ? [update.id] : [])];
   if (status === 'installed') return [];
   const patched = update && compareVersions(update.version ?? '', game.version ?? '') > 0;
@@ -68,11 +76,12 @@ export function InstallDialog(props: {
 }) {
   const { game, status, jobs } = props;
   const files = [
-    { id: game.id, label: 'Juego', sizeBytes: game.sizeBytes },
+    { id: game.id, label: t`Juego`, sizeBytes: game.sizeBytes, broken: false },
     ...game.addons.map((addon) => ({
       id: addon.id,
       label: addon.kind === 'dlc' ? `DLC: ${addonLabel(addon)}` : addonLabel(addon),
       sizeBytes: addon.sizeBytes,
+      broken: addon.integrity === 'mismatch',
     })),
   ];
   const stateOf = (id: string) => jobs.find((job) => job.id.endsWith(`:${id}`));
@@ -89,14 +98,14 @@ export function InstallDialog(props: {
   const detail = (id: string, sizeBytes: number | null) => {
     const job = stateOf(id);
     const present = job === undefined && id === game.id && status !== null;
-    if (job?.state === 'completed' || present) return `Instalado, ${formatBytes(sizeBytes)}`;
-    return job && !isFinished(job) ? 'En la cola' : formatBytes(sizeBytes);
+    if (job?.state === 'completed' || present) return t`Instalado, ${formatBytes(sizeBytes)}`;
+    return job && !isFinished(job) ? t`En la cola` : formatBytes(sizeBytes);
   };
 
   return (
     <Dialog width={WIDTH} onClose={props.onClose}>
       <Text numberOfLines={2} style={type.title}>
-        {`Instalar ${game.title}`}
+        {t`Instalar ${game.title}`}
       </Text>
       <ScrollView
         style={{
@@ -106,14 +115,17 @@ export function InstallDialog(props: {
         }}
       >
         <View style={{ padding: BLEED, gap: ROW_GAP }}>
-          {files.map(({ id, label, sizeBytes }, index) => (
+          {files.map(({ id, label, sizeBytes, broken }, index) => (
             <Option
               key={id}
               label={label}
-              detail={detail(id, sizeBytes)}
+              detail={broken ? t`El hash no coincide` : detail(id, sizeBytes)}
+              broken={broken}
               checked={chosen.includes(id)}
               autoFocus={index === 0}
-              onPress={() => toggle(id)}
+              onPress={() => {
+                if (!broken) toggle(id);
+              }}
             />
           ))}
         </View>
@@ -123,7 +135,7 @@ export function InstallDialog(props: {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 26, marginTop: 10 }}>
           <Button
             primary
-            label={chosen.length === 0 ? 'Elige algún paquete' : `Instalar ${formatBytes(total)}`}
+            label={chosen.length === 0 ? t`Elige algún paquete` : t`Instalar ${formatBytes(total)}`}
             onPress={() => {
               if (chosen.length === 0) return;
               props.onClose();
@@ -133,7 +145,7 @@ export function InstallDialog(props: {
               });
             }}
           />
-          <Button label="Cancelar" onPress={props.onClose} />
+          <Button label={t`Cancelar`} onPress={props.onClose} />
         </View>
       </FocusScope>
     </Dialog>

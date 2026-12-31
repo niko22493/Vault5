@@ -99,6 +99,9 @@ function addonsOf(id: string, index: number): Addon[] {
     title,
     version,
     sizeBytes: 9_000_000 + ((index * 3_111_113 + number * 5_000_011) % 20_000_000),
+    // El segundo DLC está dañado, para ver también ese caso.
+    sha256: null,
+    integrity: kind === 'dlc' && number === 2 ? 'mismatch' : 'verified',
     downloadPath: `/api/v1/addons/${id}-${kind}-${number}/download`,
     livePath: `/api/v1/live/0/mock/${id}-${kind}-${number}.pkg`,
   });

@@ -1,6 +1,7 @@
 import type { InstalledTitle } from '../domain/installed.ts';
 import { useServices } from '../services.ts';
 import { ConfirmDialog } from './widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 /** Confirma y desinstala. El resultado llega como aviso de la consola, porque puede tardar. */
 export function UninstallDialog(props: { title: InstalledTitle; onClose: () => void }) {
@@ -8,14 +9,14 @@ export function UninstallDialog(props: { title: InstalledTitle; onClose: () => v
   const { uninstall } = useServices();
   return (
     <ConfirmDialog
-      title={`¿Desinstalar ${title.title ?? title.titleId}?`}
+      title={t`¿Desinstalar ${title.title ?? title.titleId}?`}
       message={
         title.path === null
-          ? 'Se quitará de la consola con sus actualizaciones y DLC. Para volver a jugar tendrás que instalarlo otra vez.'
-          : `Se quitará de la consola y se borrará ${title.path}. Para volver a jugar tendrás que descargarlo otra vez.`
+          ? t`Se quitará de la consola con sus actualizaciones y DLC. Para volver a jugar tendrás que instalarlo otra vez.`
+          : t`Se quitará de la consola y se borrará ${title.path}. Para volver a jugar tendrás que descargarlo otra vez.`
       }
-      confirmLabel="Desinstalar"
-      keepLabel="Conservar"
+      confirmLabel={t`Desinstalar`}
+      keepLabel={t`Conservar`}
       onConfirm={() => uninstall(title)}
       onClose={onClose}
     />

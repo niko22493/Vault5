@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { toAppError, type AppError } from '../domain/errors.ts';
 import { formatBytes, formatDate, plural } from '../domain/format.ts';
+import { genreName } from '../domain/genres.ts';
 import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
 import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
@@ -43,6 +44,7 @@ import {
   Score,
   useFocused,
 } from '../ui/widgets.tsx';
+import { msg, t, tr } from '../i18n/index.ts';
 
 const COVER_WIDTH = 360;
 const COLUMN = 1060;
@@ -50,9 +52,9 @@ const SHOT = { width: 480, height: 270 };
 const SHOT_GAP = 26;
 
 const INTEGRITY: Record<IntegrityState, string> = {
-  verified: 'Verificada',
-  unverified: 'Sin verificar',
-  mismatch: 'El hash no coincide',
+  verified: msg`Verificada`,
+  unverified: msg`Sin verificar`,
+  mismatch: msg`El hash no coincide`,
 };
 
 /** Aparece antes que los datos completos (`game`) para tener el foco desde el principio. */
@@ -77,13 +79,13 @@ function InstallButton(props: {
         <Button
           primary
           autoFocus
-          label={active.length > 0 ? 'Pausar' : 'Continuar'}
+          label={active.length > 0 ? t`Pausar` : t`Continuar`}
           onPress={() => {
             if (active.length > 0) active.forEach((job) => queue.pause(job.id));
             else jobs.forEach((job) => queue.resume(job.id));
           }}
         />
-        <Button label="Cancelar descarga" onPress={props.onCancel} />
+        <Button label={t`Cancelar descarga`} onPress={props.onCancel} />
       </>
     );
   }
@@ -93,13 +95,13 @@ function InstallButton(props: {
       <Button
         primary
         autoFocus
-        label="Reintentar"
+        label={t`Reintentar`}
         onPress={() => failed.forEach((job) => queue.retry(job.id))}
       />
     );
   }
   const fresh = jobs.length === 0 && status === null;
-  const again = 'addons' in game && game.addons.length > 0 ? 'Instalar más' : 'Instalar de nuevo';
+  const again = 'addons' in game && game.addons.length > 0 ? t`Instalar más` : t`Instalar de nuevo`;
   return (
     <Button
       primary
@@ -107,11 +109,11 @@ function InstallButton(props: {
       icon="download"
       label={
         waiting
-          ? 'Preparando'
+          ? t`Preparando`
           : status === 'update'
-            ? 'Actualizar'
+            ? t`Actualizar`
             : fresh
-              ? 'Descargar e instalar'
+              ? t`Descargar e instalar`
               : again
       }
       onPress={props.onInstall}
@@ -149,7 +151,7 @@ function Shot(props: { url: string; onPress: () => void }) {
   const [focused, focusProps] = useFocused();
   return (
     <Pressable {...focusProps} onPress={props.onPress} style={SHOT}>
-      <Artwork url={props.url} title="Captura no disponible" {...SHOT} />
+      <Artwork url={props.url} title={t`Captura no disponible`} {...SHOT} />
       {focused ? <Ring corner={radius.cover} /> : null}
     </Pressable>
   );
@@ -158,7 +160,9 @@ function Shot(props: { url: string; onPress: () => void }) {
 function Screenshots({ urls, onOpen }: { urls: string[]; onOpen: (index: number) => void }) {
   return (
     <View scrollAnchor style={{ paddingTop: 30 }}>
-      <Text style={[type.section, { marginLeft: screen.margin, marginBottom: 4 }]}>Capturas</Text>
+      <Text
+        style={[type.section, { marginLeft: screen.margin, marginBottom: 4 }]}
+      >{t`Capturas`}</Text>
       <FocusScope row>
         <ScrollView
           horizontal
@@ -232,12 +236,12 @@ function Viewer(props: { urls: string[]; first: number; onClose: () => void }) {
           { position: 'absolute', left: screen.margin, top: screen.height - 51, color: color.text },
         ]}
       >
-        {`${index + 1} de ${urls.length}`}
+        {t`${index + 1} de ${urls.length}`}
       </Text>
       <Hints
         hints={[
-          ['leftRight', 'Cambiar'],
-          ['circle', 'Cerrar'],
+          ['leftRight', t`Cambiar`],
+          ['circle', t`Cerrar`],
         ]}
       />
     </Overlay>
@@ -249,7 +253,7 @@ function Fact({ label, value }: { label: string; value: string | null }) {
     <View style={{ width: 250, gap: 2 }}>
       <Text style={[type.small, { color: color.subtle }]}>{label}</Text>
       <Text numberOfLines={2} style={type.label}>
-        {value ?? 'Desconocido'}
+        {value ?? t`Desconocido`}
       </Text>
     </View>
   );
@@ -281,7 +285,7 @@ function About({ game }: { game: GameDetail }) {
         ...glass.panel,
       }}
     >
-      <Text style={type.section}>Información</Text>
+      <Text style={type.section}>{t`Información`}</Text>
       {texts.length === 0 ? null : (
         // Con `maxWidth`, el motor mide el texto a todo lo ancho, y el panel se queda corto.
         <View style={{ width: 1240, gap: 12 }}>
@@ -293,22 +297,24 @@ function About({ game }: { game: GameDetail }) {
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 22, columnGap: 36 }}>
-        <Fact label="Compañía" value={game.developer} />
+        <Fact label={t`Compañía`} value={game.developer} />
         <Fact label="ID" value={game.titleId} />
-        <Fact label="Versión" value={game.version} />
-        <Fact label="Tamaño" value={formatBytes(game.sizeBytes)} />
-        {game.format === 'pkg' ? null : <Fact label="Formato" value={FORMAT_LABEL[game.format]} />}
-        <Fact label="Añadido" value={formatDate(game.addedAt)} />
-        <Fact label="Integridad" value={INTEGRITY[game.integrity]} />
+        <Fact label={t`Versión`} value={game.version} />
+        <Fact label={t`Tamaño`} value={formatBytes(game.sizeBytes)} />
+        {game.format === 'pkg' ? null : (
+          <Fact label={t`Formato`} value={tr(FORMAT_LABEL[game.format])} />
+        )}
+        <Fact label={t`Añadido`} value={formatDate(game.addedAt)} />
+        <Fact label={t`Integridad`} value={tr(INTEGRITY[game.integrity])} />
         {game.addons.length === 0 ? null : (
           <Fact
-            label="Extras"
+            label={t`Extras`}
             value={[
-              count(game, 'update', 'actualización', 'actualizaciones'),
+              count(game, 'update', t`actualización`, t`actualizaciones`),
               count(game, 'dlc', 'DLC', 'DLC'),
             ]
               .filter(Boolean)
-              .join(' y ')}
+              .join(', ')}
           />
         )}
       </View>
@@ -377,7 +383,9 @@ export function GameScreen(props: {
   const game = load.status === 'ready' ? load.game : null;
   const urls = game?.screenshots.map((path) => client.url(path)) ?? [];
   const imageUrl = (path: string | null) => (path === null ? null : client.url(path));
-  const credits = [game?.developer, summary.year, summary.genres.join(', ')].filter(Boolean);
+  const credits = [game?.developer, summary.year, summary.genres.map(genreName).join(', ')].filter(
+    Boolean,
+  );
 
   return (
     <Overlay
@@ -430,13 +438,13 @@ export function GameScreen(props: {
               <Text style={type.label}>{PLATFORM_LABEL[summary.platform]}</Text>
               <Text style={type.label}>{formatBytes(summary.sizeBytes)}</Text>
               {summary.version === null ? null : (
-                <Text style={type.label}>{`Versión ${summary.version}`}</Text>
+                <Text style={type.label}>{t`Versión ${summary.version}`}</Text>
               )}
               {status === null ? null : (
                 <Text style={[type.label, { color: color.ok }]}>
                   {status === 'installed'
-                    ? 'Instalado'
-                    : `Actualización ${summary.newestVersion ?? ''} disponible`}
+                    ? t`Instalado`
+                    : t`Actualización ${summary.newestVersion ?? ''} disponible`}
                 </Text>
               )}
             </View>
@@ -447,16 +455,15 @@ export function GameScreen(props: {
             )}
             {game?.integrity === 'mismatch' ? (
               <Text style={[type.label, { color: color.danger }]}>
-                El fichero no coincide con su hash de referencia y no se puede instalar. Revísalo en
-                el panel del servidor.
+                {t`El fichero no coincide con su hash de referencia y no se puede instalar. Revísalo en el panel del servidor.`}
               </Text>
             ) : null}
             {jobs.length > 0 ? <Progress jobs={jobs} /> : null}
             {load.status === 'error' ? (
               <Notice
-                title="No se pudo cargar la ficha"
+                title={t`No se pudo cargar la ficha`}
                 message={load.error.message}
-                action={{ label: 'Reintentar', onPress: retry }}
+                action={{ label: t`Reintentar`, onPress: retry }}
               />
             ) : (
               <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
@@ -476,12 +483,12 @@ export function GameScreen(props: {
                 <Button
                   autoFocus
                   icon={favorite ? 'heartFull' : 'heart'}
-                  label={favorite ? 'En favoritos' : 'Añadir a favoritos'}
+                  label={favorite ? t`En favoritos` : t`Añadir a favoritos`}
                   onPress={() => favorites.toggle(summary.id)}
                 />
                 {installedTitle?.canUninstall === true && jobs.every(isFinished) ? (
                   <Button
-                    label={removing ? 'Desinstalando' : 'Desinstalar'}
+                    label={removing ? t`Desinstalando` : t`Desinstalar`}
                     onPress={() => {
                       if (!removing) setDialog('uninstall');
                     }}
@@ -497,17 +504,17 @@ export function GameScreen(props: {
       </ScrollView>
       <Hints
         hints={[
-          ['cross', 'Elegir'],
-          ['square', 'Favorito'],
-          ['circle', 'Volver'],
+          ['cross', t`Elegir`],
+          ['square', t`Favorito`],
+          ['circle', t`Volver`],
         ]}
       />
       {dialog === 'cancel' ? (
         <ConfirmDialog
-          title={`¿Cancelar ${summary.title}?`}
-          message="Se borrará lo que ya se ha descargado."
-          confirmLabel="Cancelar descarga"
-          keepLabel="Seguir descargando"
+          title={t`¿Cancelar ${summary.title}?`}
+          message={t`Se borrará lo que ya se ha descargado.`}
+          confirmLabel={t`Cancelar descarga`}
+          keepLabel={t`Seguir descargando`}
           onConfirm={() => jobs.filter(canCancel).forEach((job) => queue.cancel(job.id))}
           onClose={() => setDialog(null)}
         />

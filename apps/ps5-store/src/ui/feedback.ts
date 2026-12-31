@@ -1,0 +1,53 @@
+/** Sonidos y vibración al moverse por la tienda. */
+import { Controller, Sound, useNavigationEvents, type NavigationEvent } from '@ps5-react/core';
+import { useRef } from 'react';
+import { SOUNDS } from '../assets.ts';
+import { useServices } from '../services.ts';
+
+type Cue = keyof typeof SOUNDS;
+
+/** Fuerza de 0 a 1 y milisegundos. Moverse se repite mucho: apenas se nota. */
+const VIBRATION: Record<Cue, [strength: number, ms: number]> = {
+  move: [0.2, 25],
+  page: [0.3, 30],
+  press: [0.4, 35],
+  back: [0.3, 30],
+  blocked: [0.5, 60],
+};
+
+/** El cambio de sección suena hacia el lado del botón. */
+const PAN: Record<string, number> = { l1: -0.4, r1: 0.4 };
+
+export function cueFor(event: NavigationEvent): Cue | null {
+  switch (event.type) {
+    case 'move':
+    case 'blocked':
+      return event.type;
+    case 'press':
+    case 'back':
+      return event.handled ? event.type : null;
+    case 'action':
+      return event.handled ? (event.action in PAN ? 'page' : 'press') : null;
+  }
+}
+
+/** Una sola vez, cerca de la raíz. */
+export function useFeedback(): void {
+  const { settings } = useServices();
+  const last = useRef<Cue | null>(null);
+  useNavigationEvents((event) => {
+    const cue = cueFor(event);
+    // Al mantener pulsado en un extremo, el tope se nota una vez.
+    const repeated = cue === 'blocked' && last.current === 'blocked';
+    last.current = cue;
+    if (cue === null || repeated) return;
+    const { sounds, vibration } = settings.state;
+    const pan = event.type === 'action' ? (PAN[event.action] ?? 0) : 0;
+    try {
+      if (sounds) Sound.play(SOUNDS[cue], { pan });
+      if (vibration) Controller.vibrate(...VIBRATION[cue]);
+    } catch {
+      // Sin salida de audio o con un mando que no vibra, la tienda funciona igual.
+    }
+  });
+}

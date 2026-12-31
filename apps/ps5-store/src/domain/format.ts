@@ -1,8 +1,10 @@
-/** Formatos en español sin `Intl` ni `Date`, que no están garantizados en la consola. */
-const MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
+/** Formatos sin `Intl` ni `Date`, que no están garantizados en la consola. */
+import { language, msg, t, tr } from '../i18n/index.ts';
+
+const MONTHS = msg`ene feb mar abr may jun jul ago sep oct nov dic`;
 
 export function formatBytes(bytes: number | null): string {
-  if (bytes === null) return 'Desconocido';
+  if (bytes === null) return t`Desconocido`;
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = bytes;
   let unit = 0;
@@ -11,12 +13,14 @@ export function formatBytes(bytes: number | null): string {
     unit += 1;
   }
   const digits = unit >= 3 && value < 100 ? 1 : 0;
-  return `${value.toFixed(digits).replace('.', ',').replace(/,0$/, '')} ${units[unit]}`;
+  const number = value.toFixed(digits).replace(/\.0$/, '');
+  return `${language() === 'en' ? number : number.replace('.', ',')} ${units[unit]}`;
 }
 
-/** 2105 pasa a «2.105». */
+/** 2105 pasa a «2.105», «2,105» en inglés y «2 105» en francés. */
 export function formatCount(count: number): string {
-  return String(count).replace(/\B(?=(\d{3})+$)/g, '.');
+  const separator = { en: ',', fr: ' ' }[language() as string] ?? '.';
+  return String(count).replace(/\B(?=(\d{3})+$)/g, separator);
 }
 
 export const plural = (count: number, one: string, many: string): string =>
@@ -24,19 +28,20 @@ export const plural = (count: number, one: string, many: string): string =>
 
 export function formatDate(iso: string): string {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) ?? [];
-  const name = MONTHS[Number(month) - 1];
-  return name === undefined ? 'Desconocida' : `${Number(day)} ${name} ${year}`;
+  const name = tr(MONTHS).split(' ')[Number(month) - 1];
+  return name === undefined ? t`Desconocida` : `${Number(day)} ${name} ${year}`;
 }
 
 export function formatRemaining(bytes: number, bytesPerSecond: number): string | null {
   if (bytesPerSecond <= 0) return null;
   const seconds = Math.ceil(bytes / bytesPerSecond);
-  if (seconds < 60) return 'menos de un minuto';
+  if (seconds < 60) return t`menos de un minuto`;
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 export function formatPercent(fraction: number): string {
-  return `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)} %`;
+  const percent = Math.floor(Math.min(1, Math.max(0, fraction)) * 100);
+  return ['en', 'it', 'pt'].includes(language()) ? `${percent}%` : `${percent} %`;
 }

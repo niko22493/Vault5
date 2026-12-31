@@ -1,5 +1,5 @@
 /**
- * Imágenes que van dentro de la aplicación. Se importan solo desde aquí: `build.mjs` deja las rutas
+ * Imágenes y sonidos que van dentro de la aplicación. Se importan solo desde aquí: `build.mjs` deja las rutas
  * tal cual y ps5-react las busca junto a index.jsx.
  */
 import type { Platform } from '@vault5/contracts';
@@ -9,6 +9,14 @@ import ps4Small from './assets/ps4-20.png';
 import ps5Large from './assets/ps5-31.png';
 import ps5Medium from './assets/ps5-26.png';
 import ps5Small from './assets/ps5-20.png';
+import back from './assets/back.wav';
+import blocked from './assets/blocked.wav';
+import move from './assets/move.wav';
+import page from './assets/page.wav';
+import press from './assets/press.wav';
+
+/** Los genera `scripts/sonidos.mjs`. */
+export const SOUNDS = { back, blocked, move, page, press };
 
 export interface Logo {
   source: string;

@@ -1,5 +1,13 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
-import { Downloads, FileSystem, Http, LocalNetwork, Notifications, Power } from '@ps5-react/core';
+import {
+  DeviceInfo,
+  Downloads,
+  FileSystem,
+  Http,
+  LocalNetwork,
+  Notifications,
+  Power,
+} from '@ps5-react/core';
 import { ApiClient, type HttpRequest } from './domain/api-client.ts';
 import { findServers, type FoundServer } from './domain/discovery.ts';
 import { listDisks, type Disk } from './domain/disks.ts';
@@ -20,6 +28,7 @@ import { ServerLink, type ServerNotice } from './domain/server-link.ts';
 import { SettingsStore, type Settings } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
 import type { FpkgInstallerAdapter, GameMounter } from './installer/types.ts';
+import { languageFor, setLanguage, t, type Language } from './i18n/index.ts';
 
 export interface Services {
   request: HttpRequest;
@@ -68,11 +77,22 @@ function attempt(work: () => unknown): void {
   }
 }
 
+/** El de la consola, si la tienda lo tiene. */
+export function systemLanguage(): Language {
+  let tag: string | null = null;
+  attempt(() => (tag = DeviceInfo.get().language));
+  return languageFor(tag);
+}
+
 /** Une la lógica con las API de ps5-react. Lo que varía entre entornos llega de fuera. */
 export function createServices(environment: Environment): Services {
   const { installer, storeInstaller, installedSource, deviceName, version, titleId } = environment;
   const request: HttpRequest = (url, options) => Http.request(url, options);
   const settings = new SettingsStore(FileSystem);
+  // Antes que ninguna pantalla: al cambiar el ajuste, se dibujan ya en el idioma nuevo.
+  const applyLanguage = () => setLanguage(settings.state.language ?? systemLanguage());
+  applyLanguage();
+  settings.subscribe(applyLanguage);
   const installed = new InstalledGames(installedSource);
   const profiles = new ProfileStore(FileSystem);
   const downloader = new SystemDownloader((options) => Downloads.enqueue(options));
@@ -102,7 +122,7 @@ export function createServices(environment: Environment): Services {
     gameFiles: async (profileId, gameId) => {
       const client = clientOf(profileId);
       if (client) return client.gameFiles(gameId);
-      throw new AppError('NO_PROFILE', 'El servidor de este juego ya no está guardado.');
+      throw new AppError('NO_PROFILE', t`El servidor de este juego ya no está guardado.`);
     },
     freeBytes: (root) => disks().find((disk) => disk.root === root)?.free ?? null,
     disk: () => settings.state.disk,
@@ -147,7 +167,7 @@ export function createServices(environment: Environment): Services {
       installed.uninstall(title).then(
         () => {
           queue.forget(title.titleId);
-          notify(name, 'Desinstalado');
+          notify(name, t`Desinstalado`);
         },
         (error: unknown) => notify(name, toAppError(error).message),
       );

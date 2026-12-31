@@ -6,6 +6,7 @@ import { useJobs, useServices, useUpdater } from '../services.ts';
 import { color, type } from './theme.ts';
 import { ProgressBar } from './motion.tsx';
 import { Button, Dialog } from './widgets.tsx';
+import { t } from '../i18n/index.ts';
 
 const WIDTH = 1040;
 const PADDING = 52;
@@ -32,23 +33,23 @@ export function UpdateDialog({
 
   let status: string;
   if (phase === 'closing') {
-    status = 'Vault5 se va a cerrar y se abrirá al terminar. No apagues la consola.';
+    status = t`Vault5 se va a cerrar y se abrirá al terminar. No apagues la consola.`;
   } else if (phase === 'verifying') {
-    status = 'Comprobando el paquete';
+    status = t`Comprobando el paquete`;
   } else if (downloading) {
-    status = `Descargando, ${formatPercent(fraction)}`;
+    status = t`Descargando, ${formatPercent(fraction)}`;
   } else if (!update) {
-    status = `Sigues en la versión ${version}. Puedes volver a buscarla en Servidores.`;
+    status = t`Sigues en la versión ${version}. Puedes volver a buscarla en Servidores.`;
   } else if (waiting) {
-    status = 'Espera a que terminen tus descargas: para actualizar hay que cerrar la aplicación.';
+    status = t`Espera a que terminen tus descargas: para actualizar hay que cerrar la aplicación.`;
   } else {
-    status = `Tienes la ${version}. Son ${formatBytes(update.sizeBytes)}, y Vault5 se cerrará y se volverá a abrir.`;
+    status = t`Tienes la ${version}. Son ${formatBytes(update.sizeBytes)}, y Vault5 se cerrará y se volverá a abrir.`;
   }
 
   return (
     <Dialog width={WIDTH} onClose={close}>
       <Text style={type.title}>
-        {update ? `Vault5 ${update.version}` : 'No se pudo actualizar'}
+        {update ? `Vault5 ${update.version}` : t`No se pudo actualizar`}
       </Text>
       {update?.notes.map((note) => (
         <Text key={note} numberOfLines={2} style={[type.body, { color: color.soft }]}>
@@ -73,14 +74,14 @@ export function UpdateDialog({
             <Button
               primary
               autoFocus
-              label={error === null ? 'Actualizar' : 'Reintentar'}
+              label={error === null ? t`Actualizar` : t`Reintentar`}
               onPress={() => void updater.start(client)}
             />
           ) : null}
           <Button
             key={downloading ? 'cancelar' : 'cerrar'}
             autoFocus={downloading || !update || waiting}
-            label={downloading ? 'Cancelar' : update ? 'Ahora no' : 'Cerrar'}
+            label={downloading ? t`Cancelar` : update ? t`Ahora no` : t`Cerrar`}
             onPress={close}
           />
         </View>

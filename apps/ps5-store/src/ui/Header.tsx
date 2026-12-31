@@ -6,14 +6,15 @@ import { Icon, Mark, type IconName } from './icons.tsx';
 import { GlidingPill } from './motion.tsx';
 import { color, radius, screen, type } from './theme.ts';
 import { Pill, Ring, useFocused } from './widgets.tsx';
+import { msg, t, tr } from '../i18n/index.ts';
 
 /** En el orden de L1 y R1, que coincide con el de la cabecera. */
 export const SECTIONS = ['discover', 'library', 'favorites', 'queue', 'servers'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 const TABS: [Section, string, IconName][] = [
-  ['discover', 'Descubrir', 'compass'],
-  ['library', 'Biblioteca', 'library'],
+  ['discover', msg`Descubrir`, 'compass'],
+  ['library', msg`Biblioteca`, 'library'],
 ];
 const SHORTCUTS: [Section, IconName][] = [
   ['favorites', 'heart'],
@@ -122,7 +123,7 @@ export function Header(props: {
             <Tab
               key={item}
               icon={icon}
-              label={label}
+              label={tr(label)}
               active={item === section}
               onPress={() => onSelect(item)}
             />
@@ -130,13 +131,13 @@ export function Header(props: {
         </TabGroup>
         <View style={{ flex: 1 }} />
         {newVersion === null ? null : (
-          <Pill label={`Actualizar a la ${newVersion}`} selected onPress={props.onUpdate} />
+          <Pill label={t`Actualizar a la ${newVersion}`} selected onPress={props.onUpdate} />
         )}
         <Text
           numberOfLines={1}
           style={[type.small, { maxWidth: 420, marginLeft: 12, marginRight: 12 }]}
         >
-          {serverName ?? 'Sin servidor'}
+          {serverName ?? t`Sin servidor`}
         </Text>
         <TabGroup size={SHORTCUT} sections={SHORTCUTS.map(([item]) => item)} current={section}>
           {SHORTCUTS.map(([item, icon]) => (

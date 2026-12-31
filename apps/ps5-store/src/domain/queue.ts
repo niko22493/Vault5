@@ -10,6 +10,7 @@ import {
 import { AppError, toAppError, type AppErrorCode } from './errors.ts';
 import { downloadGame, safeFileName, type GameDisk } from './game-files.ts';
 import { JsonFile, asRecord } from './json-file.ts';
+import { t } from '../i18n/index.ts';
 
 export type JobState =
   | 'queued'
@@ -72,7 +73,7 @@ export interface Selection {
 }
 
 export const addonLabel = ({ kind, title, version }: Addon): string =>
-  kind === 'dlc' ? title : version === null ? 'Actualización' : `Actualización ${version}`;
+  kind === 'dlc' ? title : version === null ? t`Actualización` : t`Actualización ${version}`;
 
 export interface QueueDependencies {
   files: GameDisk;
@@ -160,7 +161,7 @@ function reopen(job: QueueJob): QueueJob {
     state: 'failed',
     error: {
       code: 'INTERRUPTED',
-      message: 'La tienda se cerró mientras se instalaba. Si el juego no aparece, reintenta.',
+      message: t`La tienda se cerró mientras se instalaba. Si el juego no aparece, reintenta.`,
     },
   };
 }
@@ -271,7 +272,7 @@ export class InstallQueue {
       needs: needsGame ? `${profileId}:${game.id}` : null,
       version: file.version,
       sizeBytes: file.sizeBytes,
-      sha256: addon ? null : game.sha256,
+      sha256: file.sha256,
       downloadPath: file.downloadPath,
       livePath: file.livePath,
       live:
@@ -409,7 +410,7 @@ export class InstallQueue {
     const name = next.label === null ? next.title : `${next.title}: ${next.label}`;
     try {
       await this.process(next, run);
-      this.deps.notify(name, 'Instalado');
+      this.deps.notify(name, t`Instalado`);
     } catch (error) {
       if (run.stopped === 'cancel') {
         this.removeFiles(next);
@@ -428,7 +429,7 @@ export class InstallQueue {
     const { installer } = this.deps;
     const needed = job.needs === null ? undefined : this.get(job.needs);
     if (needed && canRetry(needed)) {
-      throw new AppError('DEPENDENCY', 'Primero hay que instalar el juego. Reinténtalo desde él.');
+      throw new AppError('DEPENDENCY', t`Primero hay que instalar el juego. Reinténtalo desde él.`);
     }
     const availability = await (
       job.format === 'pkg' ? installer : this.deps.mounter
@@ -447,7 +448,7 @@ export class InstallQueue {
         const failure = toAppError(error);
         if (failure.code !== 'LIVE_REFUSED') throw failure;
         this.patch(job.id, { live: false, state: 'queued' });
-        this.deps.notify(job.title, `${failure.message} Se descargará primero.`);
+        this.deps.notify(job.title, t`${failure.message} Se descargará primero.`);
       }
     }
 
@@ -496,11 +497,11 @@ export class InstallQueue {
     if (free === null) {
       throw new AppError(
         'NO_DISK',
-        `${diskLabel(root)}: no está conectado. Conéctalo, o elige otro en Descargas, y reintenta.`,
+        t`${diskLabel(root)}: no está conectado. Conéctalo, o elige otro en Descargas, y reintenta.`,
       );
     }
     if (free < (job.sizeBytes ?? 0) - job.receivedBytes + SPACE_MARGIN_BYTES) {
-      throw new AppError('NO_SPACE', `${diskLabel(root)}: no hay espacio suficiente.`);
+      throw new AppError('NO_SPACE', t`${diskLabel(root)}: no hay espacio suficiente.`);
     }
   }
 
@@ -541,7 +542,7 @@ export class InstallQueue {
       if (files.exists(target)) {
         throw new AppError(
           'ALREADY_THERE',
-          `Ya existe ${target}. Desinstala el juego antes de volver a descargarlo.`,
+          t`Ya existe ${target}. Desinstala el juego antes de volver a descargarlo.`,
         );
       }
       return downloadGame(
@@ -564,14 +565,17 @@ export class InstallQueue {
   private connect(job: QueueJob) {
     const connection = this.deps.connection(job.profileId);
     if (connection) return connection;
-    throw new AppError('NO_PROFILE', 'El servidor de este juego ya no está guardado.');
+    throw new AppError('NO_PROFILE', t`El servidor de este juego ya no está guardado.`);
   }
 
   /** La consola descarga e instala por su cuenta: la tienda solo mira cómo va. */
   private async installLive(job: QueueJob): Promise<void> {
     const { installer } = this.deps;
     if (!installer.installLive || job.livePath === null) {
-      throw new AppError('LIVE_REFUSED', 'Este paquete no se puede instalar mientras se descarga.');
+      throw new AppError(
+        'LIVE_REFUSED',
+        t`Este paquete no se puede instalar mientras se descarga.`,
+      );
     }
     const { baseUrl } = this.connect(job);
     this.patch(job.id, { state: 'installing', installFraction: null, playable: false });
