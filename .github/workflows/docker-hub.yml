@@ -1,0 +1,84 @@
+name: Docker Hub
+
+# Publica la última versión. Lo llama release.yml al crearla; a mano sirve para repetirlo.
+on:
+  workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: niko22493/vault5
+  HUB_USER: niko22493
+
+jobs:
+  publicar:
+    name: Imagen en Docker Hub
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docker-hub
+    steps:
+      - name: Buscar la última versión
+        id: version
+        run: |
+          if [ -z "$HUB_TOKEN" ]; then
+            echo '::warning::Falta el secreto DOCKERHUB_TOKEN: la imagen no se publica. Ver CONTRIBUTING.md.'
+            exit 0
+          fi
+          echo "tag=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+        env:
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - uses: actions/checkout@v7.0.1
+        if: steps.version.outputs.tag
+        with:
+          ref: ${{ steps.version.outputs.tag }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4.4.0
+        if: steps.version.outputs.tag
+      - uses: docker/setup-buildx-action@v4.4.1
+        if: steps.version.outputs.tag
+      - uses: docker/login-action@v4.8.0
+        if: steps.version.outputs.tag
+        with:
+          username: ${{ env.HUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/metadata-action@v6.2.0
+        if: steps.version.outputs.tag
+        id: meta
+        with:
+          context: git
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ steps.version.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.tag }}
+          labels: |
+            org.opencontainers.image.title=Vault5
+            org.opencontainers.image.description=Servidor de Vault5: catálogo propio de paquetes de PS4 y PS5
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+      - uses: docker/build-push-action@v7.4.0
+        if: steps.version.outputs.tag
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Preparar la documentación
+        if: steps.version.outputs.tag
+        run: node scripts/docker-hub.mjs > "$RUNNER_TEMP/docker-hub.md"
+      # Fijada por commit porque recibe el token y no es de Docker.
+      - uses: peter-evans/dockerhub-description@19aa72802ae6730a0c3106ae5a7927a91d2177d4 # v5.0.1
+        if: steps.version.outputs.tag
+        with:
+          username: ${{ env.HUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          short-description: Servidor de Vault5, un catálogo propio para tus paquetes de PS4 y PS5
+          readme-filepath: ${{ runner.temp }}/docker-hub.md

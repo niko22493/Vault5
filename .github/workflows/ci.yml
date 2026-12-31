@@ -88,23 +88,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-qemu-action@v4.4.0
       - uses: docker/setup-buildx-action@v4.4.1
       - uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: apps/backend/Dockerfile
-          # Solo se construye. Ni se publica ni se usan credenciales de ningún registro.
+          # Solo se construye. La publica docker-hub.yml con cada versión.
           push: false
           load: true
           tags: vault5:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # La otra arquitectura que se publica: así un fallo se ve antes de la versión.
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha
       - name: Arrancar y esperar al healthcheck
         run: |
           mkdir library
-          export VAULT5_ADMIN_TOKEN="$(openssl rand -hex 32)" VAULT5_SECRET_KEY="$(openssl rand -hex 32)"
+          export VAULT5_ADMIN_PASSWORD="$(openssl rand -hex 32)" VAULT5_SECRET_KEY="$(openssl rand -hex 32)"
           docker compose up --detach --no-build --wait --wait-timeout 60
           curl --fail --silent --show-error http://127.0.0.1:8787/api/v1/health
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8787/admin/
+          curl --fail --silent --show-error --output /dev/null --json \
+            "{\"username\":\"admin\",\"password\":\"$VAULT5_ADMIN_PASSWORD\"}" http://127.0.0.1:8787/api/v1/login
+          # La consola lo busca así, por UDP.
+          node --input-type=module -e "
+            import { createSocket } from 'node:dgram';
+            const socket = createSocket('udp4');
+            socket.on('message', (reply) => { console.log(String(reply)); process.exit(); });
+            socket.send('vault5-discover-1', 8787, '127.0.0.1');
+            setTimeout(() => process.exit(1), 5000);"
           VAULT5_DOMAIN=vault.example.com \
             docker compose -f docker-compose.yml -f docker-compose.proxy.yml config --quiet

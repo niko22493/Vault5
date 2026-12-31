@@ -6,6 +6,8 @@ services:
     ports: !reset []
     environment:
       VAULT5_TRUST_PROXY: 'true'
+      # Solo encuentra servidores por IP y puerto, y aquí se entra por el dominio.
+      VAULT5_DISCOVERY: 'off'
 
   caddy:
     image: caddy:2-alpine

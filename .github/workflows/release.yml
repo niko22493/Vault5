@@ -28,6 +28,14 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  docker-hub:
+    name: Docker Hub
+    needs: release-please
+    if: needs.release-please.outputs.creada == 'true'
+    uses: ./.github/workflows/docker-hub.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
   # Se compila en cada cambio de main, no solo al publicar: así un fallo se ve antes de la versión.
   ps5:
     name: Aplicación de PS5

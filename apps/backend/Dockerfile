@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Se construye desde la raíz del repositorio: docker build -f apps/backend/Dockerfile .
 
-FROM node:26-slim AS manifests
+# Las dependencias son solo JavaScript, así que se preparan una vez para todas las arquitecturas.
+FROM --platform=$BUILDPLATFORM node:26-slim AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json packages/contracts/
@@ -31,7 +32,7 @@ COPY --from=build /app/apps/backend/dist apps/backend/dist
 RUN mkdir -p /data /library && chown node:node /data /library
 USER node
 VOLUME /data
-EXPOSE 8787
+EXPOSE 8787/tcp 8787/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT || 8787}/api/v1/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "--enable-source-maps", "apps/backend/dist/main.js"]
