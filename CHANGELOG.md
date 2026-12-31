@@ -2,6 +2,34 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.5.0](https://github.com/niko22493/Vault5/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Novedades
+
+* **backend:** asocia actualizaciones y DLC a los juegos de la biblioteca ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** conecta consolas aprobando un código QR desde el móvil ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** cuentas con usuario y contraseña en lugar del token de administrador ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** el panel gestiona cuentas de administrador y de usuario ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** imagen en Docker Hub para amd64 y arm64 ([900656c](https://github.com/niko22493/Vault5/commit/900656cd929ef616bb898427dbae2fbb5c0a755b))
+* **backend:** instala juegos en una consola conectada desde el panel y muestra cómo van ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** las carátulas del panel llevan la franja de PS4 o PS5 ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **backend:** responde en la red local para que la consola lo encuentre sola ([4c7bd9e](https://github.com/niko22493/Vault5/commit/4c7bd9e1d2dc671f74b5fc5377d68cf1f9a9ba30))
+* **tienda:** animaciones al cambiar de sección, en los avances y en las ventanas ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** barra para buscar, filtrar y ordenar la biblioteca ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** Descubrir pasa solo de un juego a otro, con una barra que indica cuánto falta ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** elige qué actualizaciones y DLC instalar junto al juego ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** encuentra el servidor en la red y entra con un código QR o con usuario y contraseña ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** instala lo que se pide desde el panel del servidor ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** las carátulas llevan la franja de PS4 o PS5 ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+* **tienda:** muestra cómo va la instalación hasta el último byte ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+
+
+### Correcciones
+
+* **backend:** el registro indica por qué no se pudo consultar o descargar una actualización ([2d77f42](https://github.com/niko22493/Vault5/commit/2d77f428ff166962820bfb98c0b23309e99951b8))
+* **tienda:** la ventana para cancelar una descarga desde la ficha sale centrada ([6ee4c21](https://github.com/niko22493/Vault5/commit/6ee4c21c732c27943fe061a68e019ab1f1121e6d))
+
 ## [0.4.0](https://github.com/niko22493/Vault5/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 
