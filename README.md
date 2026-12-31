@@ -16,6 +16,7 @@ los descarga e instala con el mando.
 - **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
 - **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
 - **Favoritos y descargas:** cola con progreso, reanudación, comprobación del hash y espacio libre.
+- **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.
 - **Panel web:** orígenes, consolas y edición de fichas, con búsqueda opcional en PlayStation Store.
 
 ## Arquitectura
@@ -80,11 +81,14 @@ actualizaciones y seguridad.
 
 ## Instalar la aplicación en la PS5
 
-Descarga el ZIP de la aplicación desde la
-[última versión](https://github.com/niko22493/Vault5/releases/latest) y copia la carpeta `PPSA99105`
-que contiene a `/data/homebrew/` de la consola. Está compilada para firmwares hasta el 14.42 y necesita
-un entorno homebrew activo. Los requisitos y la compilación desde el código están en
-[docs/integracion-ps5.md](docs/integracion-ps5.md).
+Descarga `Vault5-PS5-vX.Y.Z.pkg` de la
+[última versión](https://github.com/niko22493/Vault5/releases/latest) e instálalo como cualquier otro
+paquete. Es un fpkg nativo de PS5 para firmwares hasta el 14.42 y necesita un entorno homebrew que los
+admita, como kstuff-ng 1.06 o posterior.
+
+Solo hay que hacerlo una vez: después, la propia tienda avisa de las versiones nuevas y las instala. Si
+usabas la carpeta `PPSA99105` de la 0.3.0 o anterior, bórrala antes. Todo esto se explica en
+[docs/integracion-ps5.md](docs/integracion-ps5.md#instalar-en-la-consola).
 
 ## Conectar la PS5
 

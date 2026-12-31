@@ -83,6 +83,19 @@ página de cada juego o buscar en PlayStation Store, que no pide cuenta ni clave
 - Las imágenes que subas tú no se sustituyen al buscar. Deben ser PNG o JPEG, de 4 MB y 5 megapíxeles
   como máximo, que es lo que admite la consola.
 
+## Actualizaciones de la tienda
+
+El servidor busca en GitHub si hay una versión nueva de la aplicación de la consola. Si la hay, descarga
+el `.pkg`, comprueba que su SHA-256 es el que publica GitHub, lo guarda y se lo ofrece a las consolas
+emparejadas. Así la PS5 no necesita salir a Internet.
+
+- Consulta cuando se abre la tienda, como mucho una vez por hora. A GitHub no se le envía nada del
+  catálogo; solo ve la dirección IP del servidor.
+- Se guarda un único paquete, el de la última versión, en `store-update` dentro de la carpeta de datos.
+- Con `VAULT5_STORE_UPDATES=off` no se consulta nada.
+
+Esto actualiza la aplicación de la consola, no el servidor: para eso, mira [Mantenimiento](#mantenimiento).
+
 ## Dominio y proxy inverso
 
 `docker-compose.proxy.yml` incluye Caddy, que obtiene y renueva el certificado. Necesita que el
@@ -143,19 +156,21 @@ Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…
 consola piden `Authorization: Bearer <token de la consola>` y las de administración, el de
 `VAULT5_ADMIN_TOKEN`.
 
-| Método y ruta                               | Acceso  | Uso                                                                   |
-| ------------------------------------------- | ------- | --------------------------------------------------------------------- |
-| `GET /api/v1/health`                        | Público | Estado, nombre y versión                                              |
-| `POST /api/v1/pair`                         | Código  | Cambia un código de emparejado por un token                           |
-| `GET /api/v1/discover`                      | Consola | Destacados y filas de Descubrir                                       |
-| `GET /api/v1/genres`                        | Consola | Géneros y cuántos juegos tiene cada uno                               |
-| `GET /api/v1/games`                         | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `sort`, `page`, `pageSize` |
-| `GET /api/v1/games/:id`                     | Consola | Ficha                                                                 |
-| `GET`, `HEAD /api/v1/games/:id/download`    | Consola | Paquete, con `Range`, `If-Range` y `ETag`                             |
-| `GET /api/v1/games/:id/cover`               | Firma   | Carátula, con la dirección firmada que da el catálogo                 |
-| `GET /api/v1/games/:id/media/:mediaId`      | Firma   | Fondo o captura                                                       |
-| `/api/v1/admin/sources`, `games`, `devices` | Admin   | Orígenes, juegos y consolas                                           |
-| `GET`, `POST /api/v1/admin/info`            | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                      |
-| `/api/v1/admin/jobs`, `events`              | Admin   | Trabajos y su progreso en directo (SSE)                               |
+| Método y ruta                                | Acceso  | Uso                                                                   |
+| -------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| `GET /api/v1/health`                         | Público | Estado, nombre y versión                                              |
+| `POST /api/v1/pair`                          | Código  | Cambia un código de emparejado por un token                           |
+| `GET /api/v1/discover`                       | Consola | Destacados y filas de Descubrir                                       |
+| `GET /api/v1/genres`                         | Consola | Géneros y cuántos juegos tiene cada uno                               |
+| `GET /api/v1/games`                          | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `sort`, `page`, `pageSize` |
+| `GET /api/v1/games/:id`                      | Consola | Ficha                                                                 |
+| `GET`, `HEAD /api/v1/games/:id/download`     | Consola | Paquete, con `Range`, `If-Range` y `ETag`                             |
+| `GET /api/v1/games/:id/cover`                | Firma   | Carátula, con la dirección firmada que da el catálogo                 |
+| `GET /api/v1/games/:id/media/:mediaId`       | Firma   | Fondo o captura                                                       |
+| `GET /api/v1/store/update`                   | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar        |
+| `GET`, `HEAD /api/v1/store/package/:version` | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                          |
+| `/api/v1/admin/sources`, `games`, `devices`  | Admin   | Orígenes, juegos y consolas                                           |
+| `GET`, `POST /api/v1/admin/info`             | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                      |
+| `/api/v1/admin/jobs`, `events`               | Admin   | Trabajos y su progreso en directo (SSE)                               |
 
 Los tipos están en [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

@@ -2,15 +2,43 @@
 
 La tienda está escrita contra la API documentada de [ps5-react](https://github.com/JVK3R/ps5-react)
 0.2.0. La versión 0.1.0 se ha probado en una consola con **firmware 14.23, kstuff y ShadowMount+**:
-arranca, se empareja con el servidor, descarga e instala un paquete pequeño de PS4. Esta página explica
-cómo compilarla y qué falta por comprobar.
+arranca, se empareja con el servidor, descarga e instala un paquete pequeño de PS4. En la misma consola
+también se ha probado como paquete instalable. Esta página explica cómo instalarla, cómo compilarla y qué
+falta por comprobar.
 
-Si solo quieres usarla, no hace falta compilar: descarga el ZIP de la
-[última versión](https://github.com/niko22493/Vault5/releases/latest) y sigue desde
-[Probar en la consola](#probar-en-la-consola). GitHub Actions lo compila con el mismo script que se
-describe aquí.
+## Instalar en la consola
 
-## Preparar ps5-react
+La consola necesita un entorno homebrew activo con dos cosas:
+
+- **Soporte para fpkg nativos de PS5.** Se ha probado con kstuff-ng 1.06 en el firmware 14.23.
+- **Un cargador de ELF en el puerto 9021.** La tienda lo usa desde el arranque para acceder a la red y al
+  disco, y después para instalar.
+
+1. Si tenías la tienda en una carpeta (0.3.0 o anterior), borra `/data/homebrew/PPSA99105` y quita su
+   icono. No deben convivir dos copias de la misma aplicación. Puede que tengas que emparejarla otra vez.
+2. Descarga el `.pkg` de la [última versión](https://github.com/niko22493/Vault5/releases/latest) e
+   instálalo con el instalador de paquetes que uses.
+3. Abre **Vault5** y conéctala a tu servidor.
+
+### Actualizar
+
+Cuando hay una versión nueva, aparece **Actualizar** en la cabecera. También se puede buscar en
+**Servidores > Buscar actualizaciones**. La tienda descarga el paquete de tu servidor, comprueba su hash,
+se cierra y se vuelve a abrir ya actualizada. Tus servidores y favoritos se conservan.
+
+Hace falta un servidor 0.4.0 o posterior. Si algo falla, la tienda lo explica al abrirse y sigues en la
+versión anterior; siempre puedes instalar el `.pkg` a mano.
+
+Por dentro, una aplicación no puede instalarse a sí misma: la tienda envía al cargador
+[store_updater.c](../apps/ps5-store/payloads/store_updater.c), que espera a que se cierre, instala el
+paquete y la abre. Ese programa tiene todos los permisos, así que solo acepta un paquete con el ID de la
+tienda y en una ruta fija.
+
+## Compilar
+
+GitHub Actions compila cada versión con el mismo script que se describe aquí.
+
+### Preparar ps5-react
 
 Hace falta Linux, macOS o WSL 2. Estos pasos son para Ubuntu 24.04, el sistema que usa la CI de
 ps5-react. En Windows, instala antes Ubuntu desde un PowerShell de administrador y reinicia:
@@ -19,8 +47,8 @@ ps5-react. En Windows, instala antes Ubuntu desde un PowerShell de administrador
 wsl --install -d Ubuntu-24.04
 ```
 
-Después, desde la carpeta de Vault5, este script hace todo lo que sigue y deja en `dist/ps5` Vault5 y
-el ejemplo de ps5-react. Pide tu contraseña de Linux para instalar los paquetes de Ubuntu:
+Después, desde la carpeta de Vault5, este script hace todo lo que sigue y deja en `dist/ps5` el
+paquete `Vault5.pkg`, la aplicación en una carpeta y el ejemplo de ps5-react. Pide tu contraseña de Linux para instalar los paquetes de Ubuntu:
 
 ```powershell
 wsl -d Ubuntu-24.04 -- bash scripts/compilar-ps5.sh
@@ -56,7 +84,7 @@ Deja ps5-react fuera de la carpeta de Vault5: dentro, encontraría el `esbuild` 
 compilaría. El último comando avisa si falta algo. En cada terminal nueva, repite el `export` y el `source` antes de compilar. Si
 tienes ps5-react en otra carpeta, indícala con `VAULT5_PS5_REACT_DIR`.
 
-## Vista previa nativa
+### Vista previa nativa
 
 ```sh
 npm run native:preview -w @vault5/ps5-store
@@ -65,7 +93,7 @@ npm run native:preview -w @vault5/ps5-store
 Dibuja con el mismo motor que la consola. Sirve para comprobar tipografía, tildes y márgenes. La
 instalación de paquetes siempre falla en ella; ese flujo se prueba con `npm run preview`.
 
-## Compilar para la consola
+### Compilar para la consola
 
 ```sh
 npm run native:build -w @vault5/ps5-store
@@ -74,6 +102,19 @@ npm run native:build -w @vault5/ps5-store
 ps5-react descarga la versión fijada del PS5 Payload SDK y deja el resultado en
 `../ps5-react/dist`: la carpeta `PPSA99105` y un `PPSA99105.zip` con lo mismo.
 
+### Crear el paquete
+
+```sh
+bash scripts/empaquetar-ps5.sh ../ps5-react/dist/PPSA99105 Vault5.pkg
+```
+
+Usa [LibProsperoPKG](https://github.com/SvenGDK/LibProsperoPKG) 3.0 y el SDK de .NET 10, que descarga si
+no los encuentra, y comprueba el resultado. Aplica a la biblioteca un
+[cambio de una línea](../scripts/empaquetar/payloads-sin-firmar.patch): sin él firma también los `.elf`,
+y el cargador de la consola ya no podría ejecutarlos.
+
+La consola ve la versión 0.4.0 como `01.004.000`: las aplicaciones instaladas empiezan en la 01.
+
 ### Firmware posterior al 13.60
 
 El SDK 0.42 que descarga ps5-react no reconoce firmwares posteriores al 13.60: los componentes que dan
@@ -81,34 +122,31 @@ acceso a la red, al disco y al instalador fallarían al arrancar. El script usa 
 SDK, que llega hasta el 14.42. Si compilas a mano, indica la carpeta de un SDK compatible en
 `PS5_PAYLOAD_SDK`. Que el SDK reconozca un firmware no garantiza que todo funcione en él.
 
-## Probar en la consola
+## Probar en otra consola o firmware
 
-**Qué necesita la consola.** Un entorno homebrew ya activo, con un cargador de ELF escuchando en el
-puerto 9021. La aplicación lo usa desde el arranque para acceder a la red y al disco, no solo al
-instalar. ps5-react solo documenta pruebas con firmware 13.60, kstuff y ShadowMount.
+Si el paquete no se instala o no se abre, copia en su lugar la carpeta `PPSA99105` a
+`/data/homebrew/PPSA99105/` y regístrala como indique tu cargador (con ShadowMount+, basta con copiarla).
+Así sabrás si el problema es el formato. Desde una carpeta, la tienda no puede actualizarse sola. Prueba
+también el ejemplo de ps5-react, `PPSA99053`: si tampoco abre, el problema está en la consola o en el
+cargador, no en Vault5.
 
-1. Prueba antes el ejemplo de ps5-react, `PPSA99053`, con estos mismos pasos. Si no abre, el problema
-   está en la consola o en el cargador, no en Vault5.
-2. Copia la carpeta `PPSA99105` completa a `/data/homebrew/PPSA99105/`. No la conviertas en PKG. La
-   documentación de ps5-react propone PS5Upload o el método que admita tu cargador.
-3. Regístrala y ábrela como indique tu cargador. ps5-react no detalla este paso.
-4. Avanza en este orden y para en el primer fallo, que así queda localizado:
+Avanza en este orden y para en el primer fallo, que así queda localizado:
 
-   | Prueba                                  | Qué confirma                         |
-   | --------------------------------------- | ------------------------------------ |
-   | Se abre y se ven bien las tildes        | Compilación, fuentes y registro      |
-   | Responden cruceta, botones, L1, R1 y L2 | Mando y foco                         |
-   | Encuentra el servidor y lo empareja     | Red, teclado y permisos de disco     |
-   | Descubrir muestra carátulas             | API e imágenes                       |
-   | Descarga un paquete pequeño             | Escritura en `/data/vault5/packages` |
-   | Cierra y abre: el servidor sigue ahí    | Datos guardados                      |
-   | Instala ese paquete                     | `Packages.install` y el cargador     |
+| Prueba                                  | Qué confirma                         |
+| --------------------------------------- | ------------------------------------ |
+| Se abre y se ven bien las tildes        | Compilación, fuentes y registro      |
+| Responden cruceta, botones, L1, R1 y L2 | Mando y foco                         |
+| Encuentra el servidor y lo empareja     | Red, teclado y permisos de disco     |
+| Descubrir muestra carátulas             | API e imágenes                       |
+| Descarga un paquete pequeño             | Escritura en `/data/vault5/packages` |
+| Cierra y abre: el servidor sigue ahí    | Datos guardados                      |
+| Instala ese paquete                     | `Packages.install` y el cargador     |
 
 ps5-react no documenta dónde quedan los registros de la aplicación. Anota el mensaje en pantalla y
 mira a la vez los del servidor con `docker compose logs -f vault5`: muestran si la consola llegó a
 conectar.
 
-## Cambiar el instalador
+## Cambiar el instalador de juegos
 
 La cola solo conoce `FpkgInstallerAdapter`
 ([types.ts](../apps/ps5-store/src/installer/types.ts)):
@@ -129,6 +167,10 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [x] La aplicación arranca, se conecta, descarga e instala un paquete pequeño de PS4 (0.1.0, firmware
       14.23, kstuff y ShadowMount+). Confirma también `setTimeout` y la escritura en
       `/data/vault5/packages`.
+- [x] Un fpkg de la tienda se instala, se abre, se conecta e instala un juego, y otra versión se instala
+      encima sin perder los ajustes (firmware 14.23, kstuff-ng 1.06).
+- [ ] La actualización desde la propia tienda (`store_updater.c`). Solo se ha probado en el ordenador, con
+      una consola simulada.
 - [ ] El diseño nuevo (0.2.0): negrita, degradados, anillo de foco, carruseles y capturas a pantalla
       completa.
 - [ ] Paquetes grandes, de varios GB.
