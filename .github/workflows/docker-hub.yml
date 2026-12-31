@@ -59,7 +59,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.tag }}
           labels: |
             org.opencontainers.image.title=Vault5
-            org.opencontainers.image.description=Servidor de Vault5: catálogo propio de paquetes de PS4 y PS5
+            org.opencontainers.image.description=Self-hosted catalogue for your PS4 and PS5 packages / Catálogo propio para tus paquetes de PS4 y PS5
             org.opencontainers.image.licenses=GPL-3.0-or-later
       - uses: docker/build-push-action@v7.4.0
         if: steps.version.outputs.tag
@@ -80,5 +80,5 @@ jobs:
           username: ${{ env.HUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.IMAGE }}
-          short-description: Servidor de Vault5, un catálogo propio para tus paquetes de PS4 y PS5
+          short-description: Self-hosted catalogue for PS4/PS5 packages / Catálogo propio de paquetes de PS4 y PS5
           readme-filepath: ${{ runner.temp }}/docker-hub.md

@@ -72,7 +72,7 @@ jobs:
           file="Vault5-PS5-$TAG.pkg"
           mv Vault5.pkg "$file"
           sha256sum "$file" > "$file.sha256"
-          gh release upload "$TAG" "$file#Aplicación para PS5: paquete instalable (firmware hasta 14.42)" "$file.sha256"
+          gh release upload "$TAG" "$file#PS5 app, installable package (firmware up to 14.42) / Aplicación para PS5, paquete instalable (firmware hasta 14.42)" "$file.sha256"
         env:
           TAG: ${{ needs.release-please.outputs.tag }}
           GH_TOKEN: ${{ github.token }}

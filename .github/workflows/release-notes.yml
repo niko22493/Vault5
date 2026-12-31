@@ -1,0 +1,28 @@
+name: Release notes / Notas de las versiones
+
+# Al corregir CHANGELOG.md, corrige también las notas de las versiones ya publicadas.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notas:
+    name: Copy from the changelog / Copiar del CHANGELOG
+    runs-on: ubuntu-latest
+    concurrency:
+      group: notas
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/release-notes.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

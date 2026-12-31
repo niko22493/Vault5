@@ -6,10 +6,10 @@
       "include-component-in-tag": false,
       "bump-minor-pre-major": true,
       "changelog-sections": [
-        { "type": "feat", "section": "Novedades" },
-        { "type": "fix", "section": "Correcciones" },
-        { "type": "perf", "section": "Rendimiento" },
-        { "type": "docs", "section": "Documentación", "hidden": true }
+        { "type": "feat", "section": "Features / Novedades" },
+        { "type": "fix", "section": "Fixes / Correcciones" },
+        { "type": "perf", "section": "Performance / Rendimiento" },
+        { "type": "docs", "section": "Documentation / Documentación", "hidden": true }
       ],
       "extra-files": [
         { "type": "generic", "path": "apps/backend/src/version.ts" },

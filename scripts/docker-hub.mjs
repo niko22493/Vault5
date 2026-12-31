@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 const MAX_BYTES = 25_000;
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const more = '\n[Todos los cambios](https://github.com/niko22493/Vault5/blob/main/CHANGELOG.md)\n';
+const more =
+  '\n[All changes / Todos los cambios](https://github.com/niko22493/Vault5/blob/main/CHANGELOG.md)\n';
 
-let page = `${read('docs/docker-hub.md').trimEnd()}\n\n## Cambios\n`;
+let page = `${read('docs/docker-hub.md').trimEnd()}\n\n## Changes / Cambios\n`;
 const versions = read('CHANGELOG.md')
   .split(/^(?=## \[)/m)
   .slice(1);
