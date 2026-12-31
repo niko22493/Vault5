@@ -13,6 +13,11 @@
       "source": "payloads/store_updater.c",
       "name": "store-updater.elf",
       "libs": ["-lkernel_sys", "-lSceUserService", "-lSceSystemService"]
+    },
+    {
+      "source": "payloads/install_monitor.c",
+      "name": "install-monitor.elf",
+      "libs": ["-lkernel_sys", "-lSceUserService"]
     }
   ]
 }

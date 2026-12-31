@@ -1,20 +1,32 @@
-import type { GameSort, GameSummary, GenreCount } from '@vault5/contracts';
-import { FocusScope, Keyboard, ScrollView, Text, View, VirtualList } from '@ps5-react/core';
+import type { GameSort, GameSummary, GenreCount, Platform } from '@vault5/contracts';
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+  FocusScope,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  VirtualList,
+} from '@ps5-react/core';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
-import { Catalog, SORT_CYCLE, type Filters } from '../domain/catalog.ts';
+import { Catalog, SORTS, type Filters } from '../domain/catalog.ts';
 import { plural } from '../domain/format.ts';
 import { useFavorites } from '../services.ts';
-import { CARD_TEXT_HEIGHT, GameCard, PLATFORM_LABEL, coverHeight } from '../ui/GameCard.tsx';
-import { BLEED, color, contentHeight, contentWidth, screen, type } from '../ui/theme.ts';
-import { Button, Hints, Notice, Overlay, Pill, SECTION_HINT } from '../ui/widgets.tsx';
+import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import {
+  Hints,
+  Notice,
+  Overlay,
+  PLATFORM_LABEL,
+  Pill,
+  Ring,
+  SECTION_HINT,
+  coverHeight,
+  useFocused,
+} from '../ui/widgets.tsx';
 
 /** VirtualList mide en una pantalla lógica de 1280 px; el resto de la interfaz, en píxeles. */
 const LIST_SCALE = screen.width / 1280;
@@ -22,7 +34,10 @@ const COLUMNS = 6;
 const GAP = 32;
 const CARD_WIDTH = Math.floor((contentWidth - GAP * (COLUMNS - 1)) / COLUMNS);
 const HEADING_HEIGHT = 84;
-const DRAWER_WIDTH = 720;
+const MENU_WIDTH = 480;
+const MENU_ROW = 60;
+const MENU_GAP = 8;
+const MENU_ROWS = 10;
 
 const SORT_LABEL: Record<GameSort, string> = {
   title: 'Título',
@@ -41,125 +56,197 @@ function describeFilters({ platform, genre, search }: Filters): string {
   ].join('');
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+interface Choice<T> {
+  value: T;
+  label: string;
+  detail?: string;
+}
+
+function ChoiceRow(props: { choice: Choice<unknown>; selected: boolean; onPress: () => void }) {
+  const { choice, selected } = props;
+  const [focused, focusProps] = useFocused();
   return (
-    <View style={{ gap: 16 }}>
-      <Text style={type.small}>{title}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>{children}</View>
-    </View>
+    <Pressable
+      {...focusProps}
+      autoFocus={selected}
+      onPress={props.onPress}
+      style={{
+        width: MENU_WIDTH - 40,
+        height: MENU_ROW,
+        paddingHorizontal: 22,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        borderRadius: radius.card,
+        backgroundColor: selected ? color.raised : color.surface,
+      }}
+    >
+      <Text numberOfLines={1} style={[type.label, { flex: 1 }]}>
+        {choice.label}
+      </Text>
+      {choice.detail === undefined ? null : <Text style={type.small}>{choice.detail}</Text>}
+      {selected ? <Icon name="check" size={26} /> : null}
+      {focused ? <Ring corner={radius.card} /> : null}
+    </Pressable>
   );
 }
 
-/** Los cambios se aplican al momento: la cuenta de juegos y la cuadrícula de detrás responden. */
-function FilterDrawer(props: { catalog: Catalog; client: ApiClient; onClose: () => void }) {
-  const { catalog, client, onClose } = props;
-  const { filters, total, status } = useSyncExternalStore(catalog.subscribe, () => catalog.state);
+/** Lista de opciones bajo la barra de la biblioteca. Al elegir una, se aplica y se cierra. */
+function ChoiceMenu<T extends string | null>(props: {
+  title: string;
+  choices: Choice<T>[];
+  current: T;
+  onChoose: (value: T) => void;
+  onClose: () => void;
+}) {
+  const { title, choices, current, onChoose, onClose } = props;
+  const rows = Math.min(choices.length, MENU_ROWS);
+  return (
+    <Overlay onClose={onClose}>
+      <View
+        style={{
+          position: 'absolute',
+          left: screen.width - screen.margin - MENU_WIDTH,
+          top: screen.header + HEADING_HEIGHT,
+          width: MENU_WIDTH,
+          paddingVertical: 20,
+          gap: 8,
+          borderRadius: radius.card,
+          borderWidth: 1,
+          borderColor: color.line,
+          backgroundColor: color.surface,
+        }}
+      >
+        <Text style={[type.small, { marginLeft: 42 }]}>{title}</Text>
+        <ScrollView
+          style={{
+            width: MENU_WIDTH - 2,
+            height: rows * (MENU_ROW + MENU_GAP) - MENU_GAP + BLEED * 2,
+          }}
+        >
+          <View style={{ paddingHorizontal: 19, paddingVertical: BLEED, gap: MENU_GAP }}>
+            {choices.map((choice) => (
+              <ChoiceRow
+                key={String(choice.value)}
+                choice={choice}
+                selected={choice.value === current}
+                onPress={() => {
+                  onClose();
+                  onChoose(choice.value);
+                }}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    </Overlay>
+  );
+}
+
+/** Sin géneros se puede filtrar igual por lo demás. */
+function useGenres(client: ApiClient): GenreCount[] {
   const [genres, setGenres] = useState<GenreCount[]>([]);
   useEffect(() => {
     let mounted = true;
-    // Sin géneros se puede filtrar igual por lo demás; un servidor 0.1 no los tiene.
     client.genres().then(
-      (found) => mounted && setGenres(found.slice(0, 18)),
+      (found) => mounted && setGenres(found),
       () => undefined,
     );
     return () => {
       mounted = false;
     };
   }, [client]);
+  return genres;
+}
 
-  const search = async () => {
-    if (!Keyboard.available || Keyboard.isOpen) return;
-    const result = await Keyboard.open({
-      title: 'Buscar juegos',
-      placeholder: 'Título o ID',
-      text: filters.search,
-      maxLength: 60,
-      enter: 'search',
-    });
-    if (result.status === 'done') void catalog.filter({ search: result.text.trim() });
-  };
+type Menu = 'platform' | 'genre' | 'sort';
 
+/** Buscar, filtrar y ordenar. Lo que está puesto se ve en blanco. */
+function Toolbar(props: {
+  catalog: Catalog;
+  hasGenres: boolean;
+  onSearch: () => void;
+  onOpen: (menu: Menu) => void;
+}) {
+  const { catalog, onOpen } = props;
+  const { search, platform, genre, sort } = catalog.state.filters;
   return (
-    <Overlay onClose={onClose}>
-      <View
-        style={{
-          position: 'absolute',
-          left: screen.width - DRAWER_WIDTH,
-          top: 0,
-          width: DRAWER_WIDTH,
-          height: screen.height,
-          backgroundColor: '#0c0c0e',
-        }}
-      >
-        <ScrollView style={{ width: DRAWER_WIDTH, height: screen.height - screen.footer }}>
-          <View style={{ padding: 56, gap: 40 }}>
-            <Text style={type.title}>Filtros</Text>
-            <Group title="Buscar">
-              <Pill
-                autoFocus
-                icon="search"
-                label={filters.search === '' ? 'Título o ID' : filters.search}
-                selected={filters.search !== ''}
-                onPress={() => void search()}
-              />
-            </Group>
-            <Group title="Ordenar por">
-              {SORT_CYCLE.map((sort) => (
-                <Pill
-                  key={sort}
-                  label={SORT_LABEL[sort]}
-                  selected={filters.sort === sort}
-                  onPress={() => void catalog.filter({ sort })}
-                />
-              ))}
-            </Group>
-            <Group title="Plataforma">
-              {([null, 'ps5', 'ps4'] as const).map((platform) => (
-                <Pill
-                  key={platform ?? 'all'}
-                  label={platform === null ? 'Todas' : PLATFORM_LABEL[platform]}
-                  selected={filters.platform === platform}
-                  onPress={() => void catalog.filter({ platform })}
-                />
-              ))}
-            </Group>
-            {genres.length === 0 ? null : (
-              <Group title="Género">
-                <Pill
-                  label="Todos"
-                  selected={filters.genre === null}
-                  onPress={() => void catalog.filter({ genre: null })}
-                />
-                {genres.map(({ name }) => (
-                  <Pill
-                    key={name}
-                    label={name}
-                    selected={filters.genre === name}
-                    onPress={() => void catalog.filter({ genre: name })}
-                  />
-                ))}
-              </Group>
-            )}
-            <View style={{ flexDirection: 'row', gap: 26 }}>
-              <Button
-                primary
-                label={
-                  status === 'ready' ? `Ver ${plural(total, 'juego', 'juegos')}` : 'Ver juegos'
-                }
-                onPress={onClose}
-              />
-              <Button label="Quitar filtros" onPress={() => void catalog.clearFilters()} />
-            </View>
-          </View>
-        </ScrollView>
-      </View>
-      <Hints
-        hints={[
-          ['cross', 'Elegir'],
-          ['circle', 'Cerrar'],
-        ]}
+    <FocusScope row>
+      <Pill
+        icon="search"
+        label={search === '' ? 'Buscar' : search.length > 18 ? `${search.slice(0, 17)}…` : search}
+        selected={search !== ''}
+        button="triangle"
+        onPress={props.onSearch}
       />
-    </Overlay>
+      <Pill
+        label={platform === null ? 'PS5 y PS4' : PLATFORM_LABEL[platform]}
+        selected={platform !== null}
+        onPress={() => onOpen('platform')}
+      />
+      {props.hasGenres ? (
+        <Pill
+          icon="sliders"
+          label={genre ?? 'Género'}
+          selected={genre !== null}
+          onPress={() => onOpen('genre')}
+        />
+      ) : null}
+      <Pill icon="sort" label={SORT_LABEL[sort]} onPress={() => onOpen('sort')} />
+      {catalog.filtered ? (
+        <Pill icon="close" label="Quitar" onPress={() => void catalog.clearFilters()} />
+      ) : null}
+    </FocusScope>
+  );
+}
+
+function FilterMenu(props: {
+  menu: Menu;
+  catalog: Catalog;
+  genres: GenreCount[];
+  onClose: () => void;
+}) {
+  const { menu, catalog, genres, onClose: close } = props;
+  const { platform, genre, sort } = catalog.state.filters;
+  return (
+    <>
+      {menu === 'platform' ? (
+        <ChoiceMenu<Platform | null>
+          title="Plataforma"
+          current={platform}
+          choices={[
+            { value: null, label: 'PS5 y PS4' },
+            { value: 'ps5', label: 'PS5' },
+            { value: 'ps4', label: 'PS4' },
+          ]}
+          onChoose={(value) => void catalog.filter({ platform: value })}
+          onClose={close}
+        />
+      ) : menu === 'genre' ? (
+        <ChoiceMenu
+          title="Género"
+          current={genre}
+          choices={[
+            { value: null, label: 'Todos' },
+            ...genres.map(({ name, count }) => ({
+              value: name,
+              label: name,
+              detail: String(count),
+            })),
+          ]}
+          onChoose={(value) => void catalog.filter({ genre: value })}
+          onClose={close}
+        />
+      ) : (
+        <ChoiceMenu
+          title="Ordenar por"
+          current={sort}
+          choices={SORTS.map((value) => ({ value, label: SORT_LABEL[value] }))}
+          onChoose={(value) => void catalog.filter({ sort: value })}
+          onClose={close}
+        />
+      )}
+    </>
   );
 }
 
@@ -175,7 +262,8 @@ function GameGrid(props: {
   const state = useSyncExternalStore(catalog.subscribe, () => catalog.state);
   const favorites = useFavorites();
   const [focusedGame, setFocusedGame] = useState<GameSummary | null>(null);
-  const [filtering, setFiltering] = useState(false);
+  const genres = useGenres(client);
+  const [menu, setMenu] = useState<Menu | null>(null);
   const { filters, status } = state;
   const { filtered } = catalog;
   const items = useMemo(
@@ -197,12 +285,23 @@ function GameGrid(props: {
     ),
     [client, onOpen],
   );
+  const search = async () => {
+    if (!Keyboard.available || Keyboard.isOpen) return;
+    const result = await Keyboard.open({
+      title: 'Buscar juegos',
+      placeholder: 'Título o ID',
+      text: filters.search,
+      maxLength: 60,
+      enter: 'search',
+    });
+    if (result.status === 'done') void catalog.filter({ search: result.text.trim() });
+  };
   const loadMore = useCallback(() => void catalog.loadMore(), [catalog]);
 
   return (
     <FocusScope
       onAction={(action) => {
-        if (action === 'triangle') setFiltering(true);
+        if (action === 'triangle') void search();
         else if (action === 'square' && focusedGame) favorites.toggle(focusedGame.id);
         else return false;
         return true;
@@ -229,16 +328,11 @@ function GameGrid(props: {
         <Text numberOfLines={1} style={[type.label, { flex: 1, color: color.subtle }]}>
           {status === 'ready' ? plural(total, 'juego', 'juegos') : ''}
         </Text>
-        <Pill
-          icon="sliders"
-          label={filtered ? 'Filtros activos' : 'Filtros'}
-          button="triangle"
-          onPress={() => setFiltering(true)}
-        />
-        <Pill
-          icon="sort"
-          label={SORT_LABEL[filters.sort]}
-          onPress={() => void catalog.nextSort()}
+        <Toolbar
+          catalog={catalog}
+          hasGenres={genres.length > 0}
+          onSearch={() => void search()}
+          onOpen={setMenu}
         />
       </View>
       <View
@@ -301,15 +395,15 @@ function GameGrid(props: {
       <Hints
         hints={[
           ['cross', 'Elegir'],
-          ['triangle', 'Filtros'],
+          ['triangle', 'Buscar'],
           ...(focusedGame && items.length > 0 ? ([['square', 'Favorito']] as const) : []),
           ...(filtered ? ([['circle', 'Quitar filtros']] as const) : []),
           ...SECTION_HINT,
         ]}
       />
-      {filtering ? (
-        <FilterDrawer catalog={catalog} client={client} onClose={() => setFiltering(false)} />
-      ) : null}
+      {menu === null ? null : (
+        <FilterMenu menu={menu} catalog={catalog} genres={genres} onClose={() => setMenu(null)} />
+      )}
     </FocusScope>
   );
 }

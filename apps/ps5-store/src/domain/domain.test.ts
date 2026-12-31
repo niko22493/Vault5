@@ -1,14 +1,17 @@
-import type { GameDetail } from '@vault5/contracts';
+import type { Addon, ConsoleJob, GameDetail, InstallRequest } from '@vault5/contracts';
 import { NO_FILTERS } from './catalog.ts';
 import type { HttpResponse } from '@ps5-react/core';
 import { describe, expect, it, vi } from 'vitest';
 import { MockInstaller } from '../installer/mock.ts';
-import { ApiClient, checkServer, pairConsole } from './api-client.ts';
+import { MONITOR_STATUS, followCopy } from '../installer/copy-monitor.ts';
+import { ApiClient, checkServer, claimLogin, loginConsole } from './api-client.ts';
+import { findServers } from './discovery.ts';
 import type { DownloadProgress, DownloadRequest } from './downloader.ts';
 import { AppError } from './errors.ts';
 import { formatBytes, formatDate, formatPercent, formatRemaining } from './format.ts';
 import type { TextFiles } from './json-file.ts';
 import { ProfileStore } from './profiles.ts';
+import { ServerLink } from './server-link.ts';
 import { InstallQueue, PACKAGES_DIR, RETRY_DELAYS_MS, type QueueDependencies } from './queue.ts';
 
 function memoryFiles(initial: Record<string, string> = {}) {
@@ -55,12 +58,31 @@ describe('conexión con el servidor', () => {
     await expect(checkServer(request, base)).rejects.toMatchObject({ code });
   });
 
-  it('empareja y distingue un código incorrecto', async () => {
-    const ok = respond(200, { token: 't', deviceName: 'PS5' });
-    expect(await pairConsole(ok, base, 'ABCD2345', 'PS5')).toBe('t');
-    await expect(pairConsole(respond(401, {}), base, 'x', 'PS5')).rejects.toMatchObject({
-      code: 'INVALID_CODE',
-    });
+  it('entra con usuario y contraseña, y explica por qué no', async () => {
+    const credentials = { username: 'ana', password: 'secreta', deviceName: 'PS5' };
+    const access = { token: 't', username: 'ana' };
+    expect(await loginConsole(respond(200, access), base, credentials)).toEqual(access);
+    for (const [status, code] of [
+      [401, 'INVALID_LOGIN'],
+      [429, 'INVALID_LOGIN'],
+      [404, 'INCOMPATIBLE'],
+      [500, 'SERVER'],
+    ] as const) {
+      const failed = loginConsole(respond(status, {}), base, credentials);
+      await expect(failed).rejects.toMatchObject({ code });
+    }
+    const approved = { status: 'approved', ...access };
+    expect(await claimLogin(respond(200, approved), base, 'x')).toEqual(approved);
+  });
+
+  it('encuentra servidores por quién responde, no por lo que dice', async () => {
+    const text = JSON.stringify({ vault5: 1, name: 'NAS', version: '0.5.0', port: 8787 });
+    const reply = { address: '192.168.1.9', port: 8787, text };
+    const other = { ...reply, address: '192.168.1.10', text: '{"otra":"cosa"}' };
+    const outside = { ...reply, address: '8.8.8.8' };
+    expect(await findServers(async () => [reply, reply, other, outside])).toEqual([
+      { name: 'NAS', baseUrl: 'http://192.168.1.9:8787' },
+    ]);
   });
 
   it('codifica la búsqueda y envía el token en la cabecera', async () => {
@@ -120,32 +142,41 @@ describe('ProfileStore', () => {
   });
 });
 
-describe('InstallQueue', () => {
-  const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
-    id,
-    title: `Juego ${id}`,
-    titleId: null,
-    contentId: null,
-    version: null,
-    platform: 'ps4',
-    sizeBytes: 100,
-    coverPath: null,
-    backdropPath: null,
-    description: '',
-    genres: [],
-    year: null,
-    score: null,
-    developer: null,
-    screenshots: [],
-    integrity: 'unverified',
-    addedAt: '2026-01-01',
-    notes: '',
-    fileName: 'x.pkg',
-    sha256: null,
-    downloadPath: `/api/v1/games/${id}/download`,
-    ...changes,
-  });
+const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
+  id,
+  title: `Juego ${id}`,
+  titleId: null,
+  contentId: null,
+  version: null,
+  platform: 'ps4',
+  sizeBytes: 100,
+  coverPath: null,
+  backdropPath: null,
+  description: '',
+  genres: [],
+  year: null,
+  score: null,
+  developer: null,
+  screenshots: [],
+  integrity: 'unverified',
+  addedAt: '2026-01-01',
+  notes: '',
+  fileName: 'x.pkg',
+  sha256: null,
+  downloadPath: `/api/v1/games/${id}/download`,
+  addons: [],
+  ...changes,
+});
+const addon = (id: string, kind: Addon['kind'], version: string | null = null): Addon => ({
+  id,
+  kind,
+  title: `Extra ${id}`,
+  version,
+  sizeBytes: 10,
+  downloadPath: `/api/v1/addons/${id}/download`,
+});
 
+describe('InstallQueue', () => {
   function setup(outcomes: (AppError | 'ok' | 'hang')[] = [], overrides = {}) {
     const memory = memoryFiles();
     const installer = new MockInstaller(0);
@@ -286,6 +317,88 @@ describe('InstallQueue', () => {
     await vi.waitFor(() => expect(restarted.snapshot[0]?.state).toBe('completed'));
   });
 
+  const complete = game('a', {
+    addons: [addon('u2', 'update', '2.0'), addon('u1', 'update', '1.0'), addon('d', 'dlc')],
+  });
+
+  it('instala el juego antes que sus actualizaciones y sus DLC', async () => {
+    const { queue, states } = setup();
+    queue.add('p', complete, { game: true, addonIds: ['d', 'u2', 'u1'] });
+    expect(queue.snapshot.map(({ label }) => label)).toEqual([
+      null,
+      'Actualización 1.0',
+      'Actualización 2.0',
+      'Extra d',
+    ]);
+    await vi.waitFor(() => expect(new Set(states())).toEqual(new Set(['completed'])));
+    queue.add('p', complete, { game: false, addonIds: ['d'] });
+    expect(queue.snapshot.at(-1)).toMatchObject({ id: 'p:d', gameId: 'a', needs: null });
+  });
+
+  it('sin el juego no instala lo que depende de él, y al reintentar va todo', async () => {
+    const { queue, started, states } = setup([new AppError('CHECKSUM', 'x')]);
+    queue.add('p', complete, { game: true, addonIds: ['u2', 'd'] });
+    await vi.waitFor(() => expect(states()).toEqual(['failed', 'failed', 'failed']));
+    expect(queue.snapshot[1]?.error?.code).toBe('DEPENDENCY');
+    expect(started).toHaveLength(1);
+    queue.retry('p:a');
+    await vi.waitFor(() => expect(states()).toEqual(['completed', 'completed', 'completed']));
+  });
+
+  it('cancelar el juego cancela lo que lo esperaba', async () => {
+    const { queue, states } = setup(['hang']);
+    queue.add('p', complete, { game: true, addonIds: ['d'] });
+    await vi.waitFor(() => expect(states()).toEqual(['downloading', 'queued']));
+    queue.cancel('p:a');
+    await vi.waitFor(() => expect(states()).toEqual(['cancelled', 'cancelled']));
+  });
+
+  it('entiende la cola guardada por una versión anterior', () => {
+    const { queue, deps } = setup(['hang']);
+    queue.add('p', game('a'));
+    const jobs = queue.snapshot.map(({ kind, label, needs, playable, ...job }) => {
+      void [kind, label, needs, playable];
+      return { ...job, state: 'completed' };
+    });
+    deps.files.writeFile('/d/vault5/queue.json', JSON.stringify({ jobs }));
+    expect(new InstallQueue(deps).snapshot[0]).toMatchObject({ kind: 'game', needs: null });
+  });
+
+  it('atiende lo que se pide desde el panel una sola vez y cuenta cómo va', async () => {
+    const { queue, states } = setup();
+    const request: InstallRequest = { id: 'r', gameId: 'a', game: true, addonIds: ['d'] };
+    let waiting = [request];
+    const reports: ConsoleJob[][] = [];
+    const client = {
+      game: async () => complete,
+      sync: async (jobs: ConsoleJob[], received: string[]) => {
+        reports.push(jobs);
+        waiting = waiting.filter(({ id }) => !received.includes(id));
+        return waiting;
+      },
+    } as unknown as ApiClient;
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
+    const link = new ServerLink(queue, tick);
+    const notices: string[] = [];
+    link.subscribe(() => link.notice && notices.push(link.notice.text));
+    const stop = link.connect(client, 'p');
+    await vi.waitFor(() => expect(reports.at(-1)?.map(({ state }) => state)).toHaveLength(2));
+    await vi.waitFor(() => expect(states()).toEqual(['completed', 'completed']));
+    await vi.waitFor(() => expect(reports.at(-1)?.[1]?.state).toBe('completed'));
+    stop();
+    expect(reports.at(-1)?.[1]?.title).toBe('Juego a: Extra d');
+    expect(waiting).toEqual([]);
+    expect(notices).toEqual(['Instalación pedida desde el panel: Juego a']);
+  });
+
+  it('deja de preguntar a un servidor que no sabe instalar desde el panel', async () => {
+    const { queue } = setup();
+    const sync = vi.fn(() => Promise.reject(new AppError('NOT_FOUND', 'x')));
+    new ServerLink(queue, async () => undefined).connect({ sync } as unknown as ApiClient, 'p');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
   it('no acepta rutas de destino manipuladas ni identificadores peligrosos', async () => {
     const { queue, deps, states } = setup();
     queue.add('p', game('../../etc/x'));
@@ -294,6 +407,41 @@ describe('InstallQueue', () => {
     const jobs = queue.snapshot.map((job) => ({ ...job, destination: '/data/otra/cosa.pkg' }));
     deps.files.writeFile('/d/vault5/queue.json', JSON.stringify({ jobs }));
     expect(new InstallQueue(deps).snapshot).toEqual([]);
+  });
+});
+
+describe('seguimiento de la copia', () => {
+  function follow(lines: string[], answer: string | null = 'ready\n') {
+    const { files, content } = memoryFiles({ [MONITOR_STATUS]: 'resto de otra vez' });
+    const seen: (number | null)[] = [];
+    const result = followCopy(
+      {
+        files,
+        launch: () => answer,
+        delay: async () => {
+          const line = lines.shift();
+          if (line !== undefined) content.set(MONITOR_STATUS, line);
+        },
+      },
+      'EP0001-CUSA00001_00-VAULT5TESTGAME01',
+      ({ fraction }) => seen.push(fraction),
+    );
+    return { result, seen };
+  }
+
+  it('llega hasta el final', async () => {
+    const { result, seen } = follow(['1 0 0 copying', '2 50 100 copying', '3 100 100 done']);
+    expect(await result).toBe('completed');
+    expect(seen).toEqual([null, 0.5, 1]);
+  });
+
+  it('ante la duda conserva el paquete', async () => {
+    expect(await follow([], null).result).toBe('playable');
+    expect(await follow(['1 5 100 copying']).result).toBe('playable');
+    expect(await follow(['1 5 100 lost']).result).toBe('playable');
+    await expect(follow(['1 5 100 failed']).result).rejects.toMatchObject({
+      code: 'INSTALL_FAILED',
+    });
   });
 });
 

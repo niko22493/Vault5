@@ -21,5 +21,18 @@ export const DEFAULT_SCENARIO: Scenario = {
 };
 
 export const MOCK_PORT = 8790;
-export const MOCK_PAIRING_CODE = 'MOCK2345';
+/** Lo que contesta el servidor simulado a la búsqueda en la red. */
+export const MOCK_REPLY = {
+  address: 'localhost',
+  port: MOCK_PORT,
+  text: JSON.stringify({
+    vault5: 1,
+    name: 'Servidor simulado',
+    version: '0.0.0-mock',
+    port: MOCK_PORT,
+  }),
+};
+export const MOCK_USER = 'demo';
+export const MOCK_PASSWORD = 'demo-demo';
+export const MOCK_LOGIN_CODE = 'MOCK2345';
 export const MOCK_TOKEN = 'token-simulado';

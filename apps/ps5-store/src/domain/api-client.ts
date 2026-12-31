@@ -5,14 +5,22 @@ import {
   parseGamePage,
   parseGenres,
   parseHealth,
-  parsePairResult,
+  parseConsoleAccess,
+  parseInstallRequests,
+  parseLoginRequest,
+  parseLoginRequestState,
   parseStoreUpdate,
+  type ConsoleAccess,
+  type ConsoleJob,
   type Discover,
   type GameDetail,
   type GameSort,
   type GameSummary,
   type GenreCount,
   type HealthInfo,
+  type InstallRequest,
+  type LoginRequest,
+  type LoginRequestState,
   type Page,
   type Platform,
   type StoreUpdate,
@@ -65,27 +73,55 @@ export async function checkServer(request: HttpRequest, baseUrl: string): Promis
   return health;
 }
 
-/** Cambia un código de un solo uso por el token de esta consola. */
-export async function pairConsole(
+/** Las rutas de acceso, que se usan antes de tener un token. */
+async function access<T>(
   request: HttpRequest,
   baseUrl: string,
-  code: string,
-  deviceName: string,
-): Promise<string> {
-  const response = await send(request, `${baseUrl}/api/v1/pair`, {
+  path: string,
+  body: Record<string, string>,
+  parser: (value: unknown) => T,
+): Promise<T> {
+  const response = await send(request, `${baseUrl}/api/v1/console/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, deviceName }),
+    body: JSON.stringify(body),
   });
   if (response.status === 401 || response.status === 400) {
-    throw new AppError('INVALID_CODE', 'El código no es válido o ha caducado. Genera otro.');
+    throw new AppError('INVALID_LOGIN', 'El usuario o la contraseña no son correctos.');
   }
   if (response.status === 429) {
-    throw new AppError('INVALID_CODE', 'Demasiados intentos. Espera un minuto y vuelve a probar.');
+    throw new AppError('INVALID_LOGIN', 'Demasiados intentos. Espera un minuto y prueba otra vez.');
+  }
+  if (response.status === 404) {
+    throw new AppError(
+      'INCOMPATIBLE',
+      'Este servidor es anterior a la 0.5.0 y no tiene cuentas. Actualízalo primero.',
+    );
   }
   if (!response.ok) throw errorForStatus(response.status);
-  return (await parse(response, parsePairResult)).token;
+  return parse(response, parser);
 }
+
+export const loginConsole = (
+  request: HttpRequest,
+  baseUrl: string,
+  credentials: { username: string; password: string; deviceName: string },
+): Promise<ConsoleAccess> => access(request, baseUrl, 'login', credentials, parseConsoleAccess);
+
+/** Pide un código que se aprueba desde el navegador de otro aparato. */
+export const requestLogin = (
+  request: HttpRequest,
+  baseUrl: string,
+  deviceName: string,
+): Promise<LoginRequest> =>
+  access(request, baseUrl, 'login-requests', { deviceName }, parseLoginRequest);
+
+export const claimLogin = (
+  request: HttpRequest,
+  baseUrl: string,
+  id: string,
+): Promise<LoginRequestState> =>
+  access(request, baseUrl, 'login-requests/claim', { id }, parseLoginRequestState);
 
 export class ApiClient {
   readonly baseUrl: string;
@@ -146,6 +182,17 @@ export class ApiClient {
     }
     if (!response.ok) throw errorForStatus(response.status);
     return parse(response, parseStoreUpdate);
+  }
+
+  /** Cuenta cómo van las descargas y recoge lo que se haya pedido instalar desde el panel. */
+  async sync(jobs: ConsoleJob[], received: string[]): Promise<InstallRequest[]> {
+    const response = await send(this.request, this.url('/api/v1/console/sync'), {
+      method: 'POST',
+      headers: { ...this.authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobs, received }),
+    });
+    if (!response.ok) throw errorForStatus(response.status);
+    return parse(response, parseInstallRequests);
   }
 
   private async get<T>(path: string, parser: (value: unknown) => T): Promise<T> {

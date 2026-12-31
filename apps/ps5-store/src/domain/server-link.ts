@@ -1,0 +1,119 @@
+import type { ConsoleJob, InstallRequest } from '@vault5/contracts';
+import type { ApiClient } from './api-client.ts';
+import { toAppError } from './errors.ts';
+import { jobFraction, jobName, jobText } from './job-text.ts';
+import { isFinished, type InstallQueue } from './queue.ts';
+
+export const IDLE_MS = 5000;
+export const BUSY_MS = 2000;
+export const RETRY_MS = 15_000;
+const NOTICE_MS = 7000;
+/** Límite del servidor. */
+const MAX_JOBS = 100;
+
+/** Aviso breve de algo que no ha pedido quien tiene el mando. */
+export interface ServerNotice {
+  id: string;
+  text: string;
+}
+
+/**
+ * Mantiene al día el panel del servidor: le cuenta cómo van las descargas y pone en cola lo que se
+ * pida desde allí. Pregunta la consola porque el servidor no puede abrir una conexión hacia ella.
+ */
+export class ServerLink {
+  private readonly queue: InstallQueue;
+  private readonly delay: (ms: number) => Promise<void>;
+  private readonly listeners = new Set<() => void>();
+  private current: ServerNotice | null = null;
+
+  constructor(queue: InstallQueue, delay: (ms: number) => Promise<void>) {
+    this.queue = queue;
+    this.delay = delay;
+  }
+
+  get notice(): ServerNotice | null {
+    return this.current;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Devuelve la función que lo detiene. */
+  connect(client: ApiClient, profileId: string): () => void {
+    const connection = { open: true };
+    void this.run(client, profileId, connection);
+    return () => {
+      connection.open = false;
+    };
+  }
+
+  private async run(
+    client: ApiClient,
+    profileId: string,
+    connection: { open: boolean },
+  ): Promise<void> {
+    /** Atendidas, pero el servidor aún no sabe que han llegado. */
+    let received: string[] = [];
+    while (connection.open) {
+      let wait: number;
+      try {
+        const installs = await client.sync(this.report(profileId), received);
+        received = [];
+        for (const install of installs) {
+          if (!connection.open) return;
+          await this.start(client, profileId, install);
+          received.push(install.id);
+        }
+        const busy = received.length > 0 || this.queue.snapshot.some((job) => !isFinished(job));
+        wait = busy ? BUSY_MS : IDLE_MS;
+      } catch (error) {
+        const { code } = toAppError(error);
+        // Un servidor anterior a la 0.5, o uno que ya no reconoce esta consola: insistir no sirve.
+        if (code === 'NOT_FOUND' || code === 'AUTH') return;
+        wait = RETRY_MS;
+      }
+      await this.delay(wait);
+    }
+  }
+
+  private report(profileId: string): ConsoleJob[] {
+    return this.queue.snapshot
+      .filter((job) => job.profileId === profileId)
+      .slice(-MAX_JOBS)
+      .map((job) => {
+        const fraction = jobFraction(job);
+        return {
+          id: job.id,
+          gameId: job.gameId,
+          title: jobName(job).slice(0, 200),
+          state: job.state,
+          fraction: fraction === null ? null : Math.min(1, Math.max(0, fraction)),
+          message: jobText(job).slice(0, 500),
+        };
+      });
+  }
+
+  private async start(client: ApiClient, profileId: string, install: InstallRequest) {
+    try {
+      const game = await client.game(install.gameId);
+      this.queue.add(profileId, game, install);
+      this.show({ id: install.id, text: `Instalación pedida desde el panel: ${game.title}` });
+    } catch (error) {
+      const failure = toAppError(error);
+      if (failure.transient) throw failure;
+      this.show({ id: install.id, text: `No se pudo instalar lo pedido. ${failure.message}` });
+    }
+  }
+
+  private show(notice: ServerNotice | null): void {
+    this.current = notice;
+    for (const listener of this.listeners) listener();
+    if (!notice) return;
+    void this.delay(NOTICE_MS).then(() => {
+      if (this.current === notice) this.show(null);
+    });
+  }
+}

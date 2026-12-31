@@ -152,6 +152,8 @@ export interface ImageProps {
   source: { uri: string };
   style?: StyleProp;
   resizeMode?: 'cover' | 'contain' | 'stretch';
+  /** En la consola la dibuja la GPU por debajo de lo demás, y así fundirla cuesta muy poco. */
+  layer?: boolean;
   onLoad?: () => void;
   onError?: (event: { nativeEvent: { error: string } }) => void;
 }
@@ -168,6 +170,15 @@ export function Image({ source, style, resizeMode = 'cover', onLoad, onError }: 
     />
   );
 }
+
+/** Deja la imagen en la caché para cuando haga falta. */
+Image.prefetch = (uri: string, _box: { width: number; height: number }): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const image = new window.Image();
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error(`Image.prefetch ${uri}`));
+    image.src = uri;
+  });
 
 /** Botones tal como llegan del mando, para lo que no es navegación. */
 export function useController(handler: (action: Action) => void): void {

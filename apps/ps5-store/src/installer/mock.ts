@@ -8,7 +8,7 @@ import type {
   InstallerAvailability,
 } from './types.ts';
 
-export type MockInstallerMode = 'ok' | 'playable' | 'unavailable' | 'fail';
+export type MockInstallerMode = 'ok' | 'copying' | 'playable' | 'unavailable' | 'fail';
 
 const STEPS = 20;
 
@@ -43,7 +43,7 @@ export class MockInstaller implements FpkgInstallerAdapter {
 
   private async run(onProgress: (progress: InstallProgress) => void): Promise<InstallResult> {
     for (let step = 0; step <= STEPS; step += 1) {
-      onProgress({ fraction: step / STEPS });
+      onProgress({ fraction: step / STEPS, playable: this.mode === 'copying' && step > STEPS / 2 });
       if (this.mode === 'fail' && step === STEPS / 2) {
         throw new AppError('INSTALL_FAILED', 'La consola rechazó el paquete: error simulado.');
       }

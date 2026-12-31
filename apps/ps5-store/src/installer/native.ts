@@ -1,5 +1,6 @@
-import { Packages, type PackageSnapshot } from '@ps5-react/core';
+import { FileSystem, Packages, Payloads, type PackageSnapshot } from '@ps5-react/core';
 import { AppError } from '../domain/errors.ts';
+import { followCopy } from './copy-monitor.ts';
 import type {
   FpkgInstallerAdapter,
   InstallHandle,
@@ -9,6 +10,8 @@ import type {
 } from './types.ts';
 
 const LOADER_PORT = '9021';
+/** Se compila de `payloads/install_monitor.c`, según el apartado `payloads` de app.json. */
+const MONITOR = 'install-monitor.elf';
 
 /**
  * Instalador basado en `Packages.install` de ps5-react, según su documentación
@@ -26,6 +29,15 @@ const LOADER_PORT = '9021';
  */
 export class NativePackageInstaller implements FpkgInstallerAdapter {
   readonly name = 'ps5-react Packages';
+
+  private readonly monitor = {
+    files: FileSystem,
+    launch: (request: string) => {
+      const sent = Payloads.send(`${FileSystem.appDir}/${MONITOR}`, { request, answer: true });
+      return sent.ok ? (sent.answer ?? null) : null;
+    },
+    delay: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  };
 
   checkAvailability(): Promise<InstallerAvailability> {
     // TODO(ps5): no hay ninguna consulta documentada. Se da por disponible y el
@@ -48,9 +60,12 @@ export class NativePackageInstaller implements FpkgInstallerAdapter {
         onProgress({ fraction: total > 0 ? Math.min(1, written / total) : null });
       });
       const result = (await task.done) ?? last;
+      if (result?.status === 'completed') return { status: 'completed' } as const;
       // Ante la duda se conserva el paquete: borrarlo antes de tiempo rompería la instalación.
-      return { status: result?.status === 'completed' ? 'completed' : 'playable' } as const;
+      if (!result?.contentId) return { status: 'playable' } as const;
+      return { status: await followCopy(this.monitor, result.contentId, onProgress) } as const;
     } catch (error) {
+      if (error instanceof AppError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
       if (detail.includes(LOADER_PORT)) {
         throw new AppError(

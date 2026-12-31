@@ -1,31 +1,34 @@
 import { parseServerAddress } from '@vault5/contracts';
 import { FocusScope, Keyboard, Pressable, ScrollView, Text, View } from '@ps5-react/core';
-import { useState } from 'react';
-import { ApiClient, checkServer, pairConsole } from '../domain/api-client.ts';
+import { useEffect, useState } from 'react';
+import { ApiClient, checkServer } from '../domain/api-client.ts';
 import { NO_FILTERS } from '../domain/catalog.ts';
+import type { FoundServer } from '../domain/discovery.ts';
 import { AppError, toAppError } from '../domain/errors.ts';
 import { plural } from '../domain/format.ts';
 import type { ServerProfile } from '../domain/profiles.ts';
 import { useProfiles, useServices, useUpdater } from '../services.ts';
+import { LoginDialog } from '../ui/LoginDialog.tsx';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
 
 type Status = { tone: 'busy' | 'ok' | 'error'; text: string } | null;
 const TONE = { busy: color.muted, ok: color.ok, error: color.danger } as const;
 
-function ServerRow(props: {
-  profile: ServerProfile;
-  active: boolean;
-  first: boolean;
-  status: Status;
+function Row(props: {
+  title: string;
+  detail: string;
+  badge?: string;
+  status?: Status;
+  autoFocus: boolean;
   onFocus: () => void;
   onPress: () => void;
 }) {
-  const { profile, active, status } = props;
+  const { status = null } = props;
   const [focused, focusProps] = useFocused();
   return (
     <Pressable
-      autoFocus={props.first}
+      autoFocus={props.autoFocus}
       onFocus={() => {
         focusProps.onFocus();
         props.onFocus();
@@ -43,17 +46,45 @@ function ServerRow(props: {
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
         <Text numberOfLines={1} style={type.strong}>
-          {profile.name}
+          {props.title}
         </Text>
-        {active ? <Text style={[type.small, { color: color.ok }]}>En uso</Text> : null}
+        {props.badge === undefined ? null : (
+          <Text style={[type.small, { color: color.ok }]}>{props.badge}</Text>
+        )}
       </View>
-      <Text style={type.small}>{profile.baseUrl}</Text>
+      <Text style={type.small}>{props.detail}</Text>
       {status === null ? null : (
         <Text style={[type.small, { color: TONE[status.tone] }]}>{status.text}</Text>
       )}
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
+}
+
+/** Busca servidores al entrar en la pantalla y cada vez que se pide. */
+function useDiscovery(): { found: FoundServer[]; searching: boolean; search: () => void } {
+  const { discover } = useServices();
+  const [found, setFound] = useState<FoundServer[]>([]);
+  const [turn, setTurn] = useState({ count: 0, searching: true });
+  useEffect(() => {
+    let mounted = true;
+    // Sin red o sin permiso no se encuentra nada, pero la dirección se puede escribir.
+    discover()
+      .catch(() => [])
+      .then((servers) => {
+        if (!mounted) return;
+        setFound(servers);
+        setTurn((current) => ({ ...current, searching: false }));
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [discover, turn.count]);
+  const search = () =>
+    setTurn((current) =>
+      current.searching ? current : { count: current.count + 1, searching: true },
+    );
+  return { found, searching: turn.searching, search };
 }
 
 /** Versión de la tienda y búsqueda de otra más nueva. */
@@ -95,16 +126,21 @@ export function ServersScreen({
   onConnected: () => void;
   onUpdate: () => void;
 }) {
-  const { request, profiles, favorites, deviceName } = useServices();
+  const { request, profiles, favorites } = useServices();
   const { profiles: saved, activeId } = useProfiles();
   const [adding, setAdding] = useState<Status>(null);
   const [test, setTest] = useState<{ id: string; status: Status } | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ServerProfile | null>(null);
+  const [entering, setEntering] = useState<FoundServer | null>(null);
+  const { found, searching, search } = useDiscovery();
+  const others = found.filter(
+    ({ baseUrl }) => !saved.some((profile) => profile.baseUrl === baseUrl),
+  );
   const focused = saved.find((profile) => profile.id === focusedId) ?? null;
 
-  /** Dirección, comprobación, código y emparejado. Se puede cancelar en cada teclado. */
-  const addServer = async () => {
+  /** Con la dirección escrita se comprueba que hay un servidor antes de pedir la cuenta. */
+  const typeAddress = async () => {
     if (adding?.tone === 'busy' || Keyboard.isOpen) return;
     try {
       if (!Keyboard.available) {
@@ -119,22 +155,10 @@ export function ServersScreen({
       if (typed.status !== 'done') return;
       const address = parseServerAddress(typed.text);
       if (!address.ok) return setAdding({ tone: 'error', text: address.message });
-
       setAdding({ tone: 'busy', text: `Buscando un servidor en ${address.baseUrl}` });
       const { name } = await checkServer(request, address.baseUrl);
-      setAdding({ tone: 'busy', text: `Encontrado: ${name}. Falta el código de emparejado.` });
-      const code = await Keyboard.open({
-        title: 'Código del panel web, en Consolas',
-        placeholder: 'ABCD 2345',
-        maxLength: 12,
-        enter: 'go',
-      });
-      if (code.status !== 'done') return setAdding(null);
-      setAdding({ tone: 'busy', text: `Emparejando con ${name}` });
-      const token = await pairConsole(request, address.baseUrl, code.text, deviceName);
-      profiles.save(name, address.baseUrl, token);
       setAdding(null);
-      onConnected();
+      setEntering({ name, baseUrl: address.baseUrl });
     } catch (error) {
       setAdding({ tone: 'error', text: toAppError(error).message });
     }
@@ -152,7 +176,10 @@ export function ServersScreen({
         text: `Conectado. Vault5 ${health.version}, ${plural(total, 'juego', 'juegos')}.`,
       });
     } catch (error) {
-      show({ tone: 'error', text: toAppError(error).message });
+      const { code, message } = toAppError(error);
+      show({ tone: 'error', text: message });
+      // Se le ha quitado el acceso: con entrar otra vez se arregla.
+      if (code === 'AUTH') setEntering(profile);
     }
   };
 
@@ -183,17 +210,18 @@ export function ServersScreen({
               <View style={{ marginTop: 60, gap: 20, maxWidth: 1100, marginBottom: 24 }}>
                 <Text style={type.hero}>Conecta esta consola a tu servidor</Text>
                 <Text style={[type.body, { color: color.muted }]}>
-                  Necesitas la dirección del servidor y un código. El código se genera en su panel
-                  web, en la sección Consolas.
+                  Elige el servidor y entra con tu cuenta, desde aquí o con el móvil. La consola se
+                  queda conectada.
                 </Text>
               </View>
             )}
             {saved.map((profile, index) => (
-              <ServerRow
+              <Row
                 key={profile.id}
-                profile={profile}
-                active={profile.id === activeId}
-                first={index === 0}
+                title={profile.name}
+                detail={profile.baseUrl}
+                {...(profile.id === activeId ? { badge: 'En uso' } : {})}
+                autoFocus={index === 0}
                 status={test?.id === profile.id ? test.status : null}
                 onFocus={() => setFocusedId(profile.id)}
                 onPress={() => {
@@ -202,15 +230,42 @@ export function ServersScreen({
                 }}
               />
             ))}
+            <Text style={[type.section, { marginTop: 20 }]}>
+              {searching
+                ? 'Buscando en tu red'
+                : others.length > 0
+                  ? 'Encontrados en tu red'
+                  : saved.length > 0
+                    ? 'No hay más servidores en tu red'
+                    : 'No se ha encontrado ningún servidor en tu red'}
+            </Text>
+            {others.map((server, index) => (
+              <Row
+                key={server.baseUrl}
+                title={server.name}
+                detail={server.baseUrl}
+                autoFocus={saved.length === 0 && index === 0}
+                onFocus={() => setFocusedId(null)}
+                onPress={() => setEntering(server)}
+              />
+            ))}
             <FocusScope>
-              <View style={{ marginTop: 24, gap: 20 }}>
-                <Button
-                  primary={saved.length === 0}
-                  autoFocus={saved.length === 0}
-                  label="Añadir servidor"
-                  onPress={() => void addServer()}
-                  onFocus={() => setFocusedId(null)}
-                />
+              <View style={{ marginTop: 8, gap: 20 }}>
+                <View style={{ flexDirection: 'row', gap: 26 }}>
+                  <Button
+                    // Al terminar la búsqueda se vuelve a crear, para dejar el foco al que aparezca.
+                    key={searching ? 'buscando' : 'buscar'}
+                    autoFocus={saved.length === 0 && (searching || others.length === 0)}
+                    label={searching ? 'Buscando' : 'Buscar otra vez'}
+                    onPress={search}
+                    onFocus={() => setFocusedId(null)}
+                  />
+                  <Button
+                    label="Escribir la dirección"
+                    onPress={() => void typeAddress()}
+                    onFocus={() => setFocusedId(null)}
+                  />
+                </View>
                 {adding === null ? null : (
                   <Text style={[type.body, { color: TONE[adding.tone] }]}>{adding.text}</Text>
                 )}
@@ -238,10 +293,21 @@ export function ServersScreen({
             : [['cross', 'Elegir'], ...SECTION_HINT]
         }
       />
+      {entering === null ? null : (
+        <LoginDialog
+          server={entering}
+          onClose={() => setEntering(null)}
+          onDone={({ token }) => {
+            profiles.save(entering.name, entering.baseUrl, token);
+            setEntering(null);
+            onConnected();
+          }}
+        />
+      )}
       {removing === null ? null : (
         <ConfirmDialog
           title={`¿Olvidar ${removing.name}?`}
-          message="Para volver a usarlo necesitarás otro código. Revoca también esta consola en el panel del servidor."
+          message="Para volver a usarlo tendrás que entrar con tu cuenta. En el panel del servidor también puedes desconectar esta consola."
           confirmLabel="Olvidar servidor"
           keepLabel="Conservar"
           onConfirm={() => {

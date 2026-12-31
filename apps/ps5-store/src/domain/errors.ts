@@ -5,8 +5,9 @@ export type AppErrorCode =
   | 'SERVER'
   | 'BAD_RESPONSE'
   | 'INCOMPATIBLE'
-  | 'INVALID_CODE'
+  | 'INVALID_LOGIN'
   | 'NO_PROFILE'
+  | 'DEPENDENCY'
   | 'NO_SPACE'
   | 'CHECKSUM'
   | 'INTERRUPTED'
@@ -39,7 +40,10 @@ export function toAppError(error: unknown): AppError {
 
 export function errorForStatus(status: number): AppError {
   if (status === 401 || status === 403) {
-    return new AppError('AUTH', 'El servidor ya no reconoce esta consola. Vuelve a emparejarla.');
+    return new AppError(
+      'AUTH',
+      'El servidor ya no reconoce esta consola. Vuelve a conectarla en Servidores.',
+    );
   }
   if (status === 404) {
     return new AppError('NOT_FOUND', 'El servidor ya no encuentra este juego en su origen.');

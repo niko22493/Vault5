@@ -1,4 +1,4 @@
-import type { GameDetail, IntegrityState, Platform } from '@vault5/contracts';
+import type { Addon, GameDetail, IntegrityState, Platform } from '@vault5/contracts';
 
 /** Títulos inventados: el servidor simulado no representa ningún juego real. */
 const TITLES: [string, Platform, string?][] = [
@@ -78,6 +78,30 @@ const STUDIOS = ['Estudio Alféizar', 'Tres Mareas', 'Nube Baja', 'Taller Norte'
 export const hasInfo = (index: number) => index === 0 || index % 6 !== 0;
 export const SCREENSHOTS = 5;
 
+/** Uno de cada tres tiene actualizaciones y DLC; el primero, dos de cada. */
+function addonsOf(id: string, index: number): Addon[] {
+  if (index % 3 !== 0) return [];
+  const addon = (
+    kind: Addon['kind'],
+    number: number,
+    title: string,
+    version: string | null,
+  ): Addon => ({
+    id: `${id}-${kind}-${number}`,
+    kind,
+    title,
+    version,
+    sizeBytes: 9_000_000 + ((index * 3_111_113 + number * 5_000_011) % 20_000_000),
+    downloadPath: `/api/v1/addons/${id}-${kind}-${number}/download`,
+  });
+  return [
+    addon('update', 2, 'Actualización', '02.10'),
+    ...(index === 0 ? [addon('update', 1, 'Actualización', '02.00')] : []),
+    addon('dlc', 1, 'La otra orilla', null),
+    ...(index === 0 ? [addon('dlc', 2, 'Banda sonora', null)] : []),
+  ];
+}
+
 export type MockGame = Omit<
   GameDetail,
   'coverPath' | 'backdropPath' | 'screenshots' | 'downloadPath' | 'sha256'
@@ -107,5 +131,6 @@ export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], inde
     year: hasInfo(index) ? 2014 + ((index * 5) % 13) : null,
     score: hasInfo(index) && index % 4 !== 3 ? 61 + ((index * 13) % 36) : null,
     fileName: `${titleId}.pkg`,
+    addons: addonsOf(`mock-${index + 1}`, index),
   };
 });

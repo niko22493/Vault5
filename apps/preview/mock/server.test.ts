@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import {
+  parseConsoleAccess,
   parseDiscover,
   parseGameDetail,
   parseGamePage,
   parseGenres,
   parseHealth,
-  parsePairResult,
+  parseInstallRequests,
+  parseLoginRequest,
+  parseLoginRequestState,
   parseStoreUpdate,
 } from '@vault5/contracts';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { MOCK_PAIRING_CODE, type Scenario } from './scenario.ts';
+import { MOCK_PASSWORD, MOCK_USER, type Scenario } from './scenario.ts';
 import { startMockServer, type MockServer } from './server.ts';
 
 let mock: MockServer;
@@ -21,9 +24,8 @@ beforeEach(async () => {
   mock = await startMockServer(0);
   base = `http://127.0.0.1:${(mock.server.address() as AddressInfo).port}`;
   await set({ latencyMs: 0, bytesPerSecond: 1e9 });
-  const body = JSON.stringify({ code: MOCK_PAIRING_CODE, deviceName: 'Test' });
-  const paired = await fetch(`${base}/api/v1/pair`, { method: 'POST', body });
-  ({ token } = parsePairResult(await paired.json()));
+  const credentials = { username: MOCK_USER, password: MOCK_PASSWORD, deviceName: 'Test' };
+  ({ token } = parseConsoleAccess(await post('/api/v1/console/login', credentials)));
 });
 afterEach(() => {
   mock.server.closeAllConnections();
@@ -32,6 +34,11 @@ afterEach(() => {
 
 const set = (changes: Partial<Scenario>) =>
   fetch(`${base}/__mock/scenario`, { method: 'PUT', body: JSON.stringify(changes) });
+const post = async (path: string, body: unknown): Promise<unknown> => {
+  const headers = { authorization: `Bearer ${token}` };
+  const init = { method: 'POST', body: JSON.stringify(body), headers };
+  return (await fetch(base + path, init)).json();
+};
 const get = (path: string, headers = {}) =>
   fetch(base + path, { headers: { authorization: `Bearer ${token}`, ...headers } });
 
@@ -75,6 +82,25 @@ it('ofrece una versión nueva de la tienda', async () => {
   expect(createHash('sha256').update(file).digest('hex')).toBe(update?.sha256);
   await set({ update: 'none' });
   expect(await read()).toBeNull();
+});
+
+it('aprueba un código y pide instalaciones como el panel', async () => {
+  const { id } = parseLoginRequest(await post('/api/v1/console/login-requests', {}));
+  const claim = async () =>
+    parseLoginRequestState(await post('/api/v1/console/login-requests/claim', { id }));
+  expect(await claim()).toEqual({ status: 'pending' });
+  await post('/__mock/login', { approve: true });
+  expect(await claim()).toMatchObject({ status: 'approved', username: MOCK_USER });
+
+  await post('/__mock/install?game=mock-1', {});
+  const sync = async (received: string[]) =>
+    parseInstallRequests(await post('/api/v1/console/sync', { jobs: [], received }));
+  const [install] = await sync([]);
+  const detail = parseGameDetail(await (await get('/api/v1/games/mock-1')).json());
+  expect(install).toMatchObject({ gameId: 'mock-1', addonIds: [detail.addons[0]?.id] });
+  expect(await sync([install?.id ?? ''])).toEqual([]);
+  const file = await (await get(detail.addons[0]?.downloadPath ?? '')).arrayBuffer();
+  expect(file.byteLength).toBe(detail.addons[0]?.sizeBytes);
 });
 
 it('provoca los fallos del escenario', async () => {

@@ -1,11 +1,12 @@
 import type { Discover, DiscoverRow, GameSummary } from '@vault5/contracts';
-import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
+import { FocusScope, Image, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import type { Loader } from '../domain/loader.ts';
 import { excerpt } from '../domain/text.ts';
 import { useFavorites } from '../services.ts';
-import { CARD_TEXT_HEIGHT, GameCard, PLATFORM_LABEL, coverHeight } from '../ui/GameCard.tsx';
+import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
+import { Countdown, SlideIn } from '../ui/motion.tsx';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
@@ -13,14 +14,22 @@ import {
   Button,
   Hints,
   Notice,
+  PLATFORM_LABEL,
   Ring,
   SECTION_HINT,
+  coverHeight,
   useFocused,
 } from '../ui/widgets.tsx';
 
 const HERO_HEIGHT = 570;
 const LIST_WIDTH = 440;
 const HERO_WIDTH = contentWidth - LIST_WIDTH - 40;
+/** Lo que dura cada juego destacado. */
+const TURN_MS = 8000;
+const THUMB = { width: 132, height: 74 };
+const ITEM_PADDING = 14;
+const ITEM_GAP = 18;
+const ITEM_TEXT = LIST_WIDTH - ITEM_PADDING * 2 - ITEM_GAP - THUMB.width;
 const CARD_WIDTH = 214;
 const CARD_GAP = 28;
 
@@ -34,22 +43,28 @@ function Hero(props: { game: GameSummary; client: ApiClient; onOpen: Open; onFoc
   return (
     <View style={{ width: HERO_WIDTH, height: HERO_HEIGHT, justifyContent: 'flex-end' }}>
       <Backdrop
+        fadeRight
         url={game.backdropPath === null ? null : client.url(game.backdropPath)}
         width={HERO_WIDTH}
         height={HERO_HEIGHT}
       />
       <View style={{ width: 780, gap: 14, paddingBottom: 26 }}>
-        <Text numberOfLines={1} style={type.small}>
-          {game.genres.length > 0 ? game.genres.join(', ') : PLATFORM_LABEL[game.platform]}
-        </Text>
-        <Text numberOfLines={2} style={type.hero}>
-          {game.title}
-        </Text>
-        {game.description === '' ? null : (
-          <Text numberOfLines={3} style={[type.body, { color: color.muted }]}>
-            {excerpt(game.description)}
-          </Text>
-        )}
+        {/* Los botones quedan fuera: si se volvieran a crear en cada cambio, perderían el foco. */}
+        <SlideIn key={game.id} fade axis="y" from={22} duration={520}>
+          <View style={{ gap: 14 }}>
+            <Text numberOfLines={1} style={type.small}>
+              {game.genres.length > 0 ? game.genres.join(', ') : PLATFORM_LABEL[game.platform]}
+            </Text>
+            <Text numberOfLines={2} style={type.hero}>
+              {game.title}
+            </Text>
+            {game.description === '' ? null : (
+              <Text numberOfLines={3} style={[type.body, { color: color.muted }]}>
+                {excerpt(game.description)}
+              </Text>
+            )}
+          </View>
+        </SlideIn>
         <View style={{ flexDirection: 'row', gap: 26, marginTop: 16 }}>
           <Button
             primary
@@ -74,6 +89,8 @@ function FeaturedItem(props: {
   game: GameSummary;
   client: ApiClient;
   selected: boolean;
+  /** Si es el actual y el carrusel está en marcha, qué hacer cuando se acabe su tiempo. */
+  onTurn: (() => void) | null;
   onFocus: () => void;
   onOpen: Open;
 }) {
@@ -91,10 +108,10 @@ function FeaturedItem(props: {
       style={{
         width: LIST_WIDTH,
         height: 102,
-        paddingHorizontal: 14,
+        paddingHorizontal: ITEM_PADDING,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 18,
+        gap: ITEM_GAP,
         borderRadius: radius.card,
         backgroundColor: selected ? color.raised : color.canvas,
       }}
@@ -102,16 +119,20 @@ function FeaturedItem(props: {
       <Artwork
         url={image === null ? null : client.url(image)}
         title={game.title}
-        width={132}
-        height={74}
+        {...THUMB}
         corner={8}
       />
-      <Text
-        numberOfLines={2}
-        style={[type.label, { flex: 1, color: selected ? color.text : color.muted }]}
-      >
-        {game.title}
-      </Text>
+      <View style={{ width: ITEM_TEXT, gap: 9 }}>
+        <Text
+          numberOfLines={props.onTurn ? 1 : 2}
+          style={[type.label, { color: selected ? color.text : color.muted }]}
+        >
+          {game.title}
+        </Text>
+        {props.onTurn ? (
+          <Countdown width={ITEM_TEXT} duration={TURN_MS} onEnd={props.onTurn} />
+        ) : null}
+      </View>
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
@@ -159,12 +180,37 @@ function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus
   );
 }
 
-function Showcase(props: { discover: Discover; client: ApiClient; onOpen: Open; onFocus: Open }) {
+function Showcase(props: {
+  discover: Discover;
+  client: ApiClient;
+  /** Falso cuando algo tapa la pantalla. */
+  active: boolean;
+  onOpen: Open;
+  onFocus: Open;
+}) {
   const { discover, client, onOpen, onFocus } = props;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Mientras se elige en la lista o se miran las filas, el carrusel espera.
+  const [onHero, setOnHero] = useState(true);
   const { featured, rows } = discover;
-  const selected = featured.find((game) => game.id === selectedId) ?? featured[0];
-  if (!selected) return null;
+  const index = Math.max(
+    0,
+    featured.findIndex((game) => game.id === selectedId),
+  );
+  const selected = featured[index];
+  const next = featured[(index + 1) % featured.length];
+  const nextImage = next?.backdropPath ? client.url(next.backdropPath) : null;
+  useEffect(() => {
+    if (nextImage === null) return;
+    // Si no se puede adelantar, se cargará al mostrarla.
+    Image.prefetch(nextImage, { width: HERO_WIDTH, height: HERO_HEIGHT }).catch(() => undefined);
+  }, [nextImage]);
+  if (!selected || !next) return null;
+  const turning = props.active && onHero && featured.length > 1;
+  const turn = () => {
+    setSelectedId(next.id);
+    onFocus(next);
+  };
   return (
     <ScrollView
       style={{
@@ -186,7 +232,15 @@ function Showcase(props: { discover: Discover; client: ApiClient; onOpen: Open; 
         }}
       >
         <FocusScope>
-          <Hero game={selected} client={client} onOpen={onOpen} onFocus={onFocus} />
+          <Hero
+            game={selected}
+            client={client}
+            onOpen={onOpen}
+            onFocus={(game) => {
+              setOnHero(true);
+              onFocus(game);
+            }}
+          />
         </FocusScope>
         <FocusScope>
           <View style={{ width: LIST_WIDTH, justifyContent: 'center', gap: 13 }}>
@@ -196,7 +250,9 @@ function Showcase(props: { discover: Discover; client: ApiClient; onOpen: Open; 
                 game={game}
                 client={client}
                 selected={game.id === selected.id}
+                onTurn={turning && game.id === selected.id ? turn : null}
                 onFocus={() => {
+                  setOnHero(false);
                   setSelectedId(game.id);
                   onFocus(game);
                 }}
@@ -207,7 +263,16 @@ function Showcase(props: { discover: Discover; client: ApiClient; onOpen: Open; 
         </FocusScope>
       </View>
       {rows.map((row) => (
-        <Row key={row.id} row={row} client={client} onOpen={onOpen} onFocus={onFocus} />
+        <Row
+          key={row.id}
+          row={row}
+          client={client}
+          onOpen={onOpen}
+          onFocus={(game) => {
+            setOnHero(false);
+            onFocus(game);
+          }}
+        />
       ))}
     </ScrollView>
   );
@@ -216,9 +281,10 @@ function Showcase(props: { discover: Discover; client: ApiClient; onOpen: Open; 
 export function DiscoverScreen(props: {
   loader: Loader<Discover>;
   client: ApiClient;
+  active: boolean;
   onOpen: Open;
 }) {
-  const { loader, client, onOpen } = props;
+  const { loader, client, active, onOpen } = props;
   const { data, error } = useSyncExternalStore(loader.subscribe, () => loader.state);
   const { toggle } = useFavorites();
   const [focused, setFocused] = useState<GameSummary | null>(null);
@@ -235,7 +301,13 @@ export function DiscoverScreen(props: {
       }}
     >
       {data && data.featured.length > 0 ? (
-        <Showcase discover={data} client={client} onOpen={onOpen} onFocus={setFocused} />
+        <Showcase
+          discover={data}
+          client={client}
+          active={active}
+          onOpen={onOpen}
+          onFocus={setFocused}
+        />
       ) : data ? (
         <Notice
           style={notice}

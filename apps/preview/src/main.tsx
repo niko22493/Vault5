@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client';
-import { MOCK_PORT, MOCK_TOKEN, MOCK_UPDATE_VERSION } from '../mock/scenario.ts';
+import { MOCK_PORT, MOCK_REPLY, MOCK_TOKEN, MOCK_UPDATE_VERSION } from '../mock/scenario.ts';
 import { Preview } from './Preview.tsx';
 import './preview.css';
 import { FileSystem } from '@ps5-react/core';
+import { simulation } from '@ps5-react/core/preview';
 import app from '../../ps5-store/app.json';
 import { AppError } from '../../ps5-store/src/domain/errors.ts';
 import { UPDATE_RESULT } from '../../ps5-store/src/domain/updater.ts';
@@ -34,7 +35,9 @@ const services = createServices({
   titleId: app.titleId,
 });
 
-// La primera vez se conecta sola, para llegar al catálogo sin emparejar.
+simulation.lanReplies = [MOCK_REPLY];
+
+// La primera vez se conecta sola, para llegar al catálogo sin entrar.
 if (localStorage.getItem(SEEDED) === null) {
   localStorage.setItem(SEEDED, '1');
   services.profiles.save('Servidor simulado', `http://localhost:${MOCK_PORT}`, MOCK_TOKEN);

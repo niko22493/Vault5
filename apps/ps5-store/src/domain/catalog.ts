@@ -27,7 +27,8 @@ export interface CatalogState {
   error: AppError | null;
 }
 
-export const SORT_CYCLE: GameSort[] = ['title', 'recent', 'score', 'size'];
+/** En el orden en que se ofrecen. */
+export const SORTS: GameSort[] = ['title', 'recent', 'score', 'size'];
 
 /** Catálogo de un servidor, con filtros y carga por páginas. */
 export class Catalog {
@@ -81,10 +82,6 @@ export class Catalog {
     return search !== '' || platform !== null || genre !== null;
   }
 
-  nextSort(): Promise<void> {
-    const index = SORT_CYCLE.indexOf(this.current.filters.sort) + 1;
-    return this.filter({ sort: SORT_CYCLE[index % SORT_CYCLE.length] as GameSort });
-  }
   clearFilters(): Promise<void> {
     return this.filter({ search: '', platform: null, genre: null });
   }

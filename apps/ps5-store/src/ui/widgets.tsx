@@ -15,7 +15,11 @@ import {
 } from '@ps5-react/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
+import { Crossfade, SlideIn } from './motion.tsx';
+import type { Platform } from '@vault5/contracts';
 import { color, radius, screen, type } from './theme.ts';
+
+export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
 
 // --- Foco ---
 
@@ -220,15 +224,6 @@ export function Pill(props: {
   );
 }
 
-export function ProgressBar({ width, fraction }: { width: number; fraction: number }) {
-  const filled = Math.round(width * Math.min(1, Math.max(0, fraction)));
-  return (
-    <View style={{ width, height: 6, borderRadius: 3, backgroundColor: color.line }}>
-      <View style={{ width: filled, height: 6, borderRadius: 3, backgroundColor: color.text }} />
-    </View>
-  );
-}
-
 /** Nota de la crítica. */
 export function Score({ value }: { value: number }) {
   return (
@@ -245,8 +240,13 @@ export function Artwork(props: {
   width: number;
   height: number;
   corner?: number;
+  /** Debajo de la franja de la caja solo se redondean las esquinas de abajo. */
+  boxed?: boolean;
 }) {
-  const { url, title, width, height, corner = radius.cover } = props;
+  const { url, title, width, height, corner = radius.cover, boxed = false } = props;
+  const corners = boxed
+    ? { borderBottomLeftRadius: corner, borderBottomRightRadius: corner }
+    : { borderRadius: corner };
   const [broken, setBroken] = useState<string | null>(null);
   const missing = url === null || broken === url;
   return (
@@ -254,7 +254,7 @@ export function Artwork(props: {
       style={{
         width,
         height,
-        borderRadius: corner,
+        ...corners,
         overflow: 'hidden',
         backgroundColor: color.raised,
         justifyContent: 'center',
@@ -275,7 +275,7 @@ export function Artwork(props: {
       ) : (
         <Image
           source={{ uri: url }}
-          style={{ width, height, borderRadius: corner }}
+          style={{ width, height, ...corners }}
           onError={() => setBroken(url)}
         />
       )}
@@ -283,9 +283,60 @@ export function Artwork(props: {
   );
 }
 
-/** Imagen de fondo que se funde en negro por la izquierda y por abajo, donde va el texto. */
-export function Backdrop(props: { url: string | null; width: number; height: number }) {
-  const { url, width, height } = props;
+const BAND = {
+  ps4: { background: '#0b57b0', ink: '#ffffff' },
+  ps5: { background: '#f5f5f6', ink: '#000000' },
+} as const;
+
+export const coverHeight = (width: number) => Math.round((width * 4) / 3);
+
+/** Carátula con la franja de la consola arriba, como la caja del juego. */
+export function BoxArt(props: {
+  url: string | null;
+  title: string;
+  platform: Platform;
+  width: number;
+  corner?: number;
+}) {
+  const { url, title, platform, width, corner = radius.cover } = props;
+  const height = coverHeight(width);
+  const band = Math.round(width * 0.14);
+  return (
+    <View style={{ width, height }}>
+      <View
+        style={{
+          width,
+          height: band,
+          paddingLeft: Math.round(width * 0.06),
+          justifyContent: 'center',
+          borderTopLeftRadius: corner,
+          borderTopRightRadius: corner,
+          backgroundColor: BAND[platform].background,
+        }}
+      >
+        {/* En una miniatura basta el color. */}
+        {width < 140 ? null : (
+          <Text style={[width < 300 ? type.band : type.strong, { color: BAND[platform].ink }]}>
+            {PLATFORM_LABEL[platform]}
+          </Text>
+        )}
+      </View>
+      <Artwork boxed url={url} title={title} width={width} height={height - band} corner={corner} />
+    </View>
+  );
+}
+
+/**
+ * Imagen de fondo que se funde en negro por la izquierda y por abajo, donde va el texto. Con
+ * `fadeRight` también por la derecha, si la imagen no llega al borde de la pantalla.
+ */
+export function Backdrop(props: {
+  url: string | null;
+  width: number;
+  height: number;
+  fadeRight?: boolean;
+}) {
+  const { url, width, height, fadeRight = false } = props;
   if (url === null) return null;
   // Los degradados sobresalen un poco para que no asome el borde de la imagen.
   const fill = {
@@ -297,7 +348,7 @@ export function Backdrop(props: { url: string | null; width: number; height: num
   } as const;
   return (
     <View style={{ position: 'absolute', left: 0, top: 0, width, height }}>
-      <Image source={{ uri: url }} style={{ width, height }} />
+      <Crossfade url={url} width={width} height={height} />
       <View
         style={{
           ...fill,
@@ -307,11 +358,28 @@ export function Backdrop(props: { url: string | null; width: number; height: num
             stops: [
               { color: '#000000', offset: 0 },
               { color: '#000000b8', offset: 0.42 },
-              { color: '#00000026', offset: 1 },
+              { color: '#00000026', offset: fadeRight ? 0.68 : 1 },
             ],
           },
         }}
       />
+      {fadeRight ? (
+        // Aparte del anterior: el motor admite cuatro colores por degradado y descarta los demás.
+        <View
+          style={{
+            ...fill,
+            backgroundGradient: {
+              type: 'linear',
+              angle: 90,
+              stops: [
+                { color: '#00000000', offset: 0.62 },
+                { color: '#00000080', offset: 0.85 },
+                { color: '#000000', offset: 0.99 },
+              ],
+            },
+          }}
+        />
+      ) : null}
       <View
         style={{
           ...fill,
@@ -360,6 +428,14 @@ export function Notice(props: {
   );
 }
 
+const FULL = {
+  position: 'absolute',
+  left: 0,
+  top: 0,
+  width: screen.width,
+  height: screen.height,
+} as const;
+
 /** Capa que cubre la pantalla y retiene el foco hasta cerrarse. */
 export function Overlay(props: {
   onClose: () => void;
@@ -380,19 +456,42 @@ export function Overlay(props: {
         return true;
       }}
     >
-      <View
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          width: screen.width,
-          height: screen.height,
-          backgroundColor: props.solid ? color.canvas : color.shade,
-        }}
-      >
-        {props.children}
-      </View>
+      {props.solid ? (
+        <SlideIn axis="x" from={160} style={FULL}>
+          <View style={{ ...FULL, backgroundColor: color.canvas }}>{props.children}</View>
+        </SlideIn>
+      ) : (
+        <View style={{ ...FULL, backgroundColor: color.shade }}>
+          <SlideIn axis="y" from={36} duration={280} style={FULL}>
+            {props.children}
+          </SlideIn>
+        </View>
+      )}
     </FocusScope>
+  );
+}
+
+/** Panel centrado sobre lo que hubiera en pantalla. */
+export function Dialog(props: { width: number; onClose: () => void; children: ReactNode }) {
+  return (
+    <Overlay onClose={props.onClose}>
+      <View style={{ width: screen.width, height: screen.height, justifyContent: 'center' }}>
+        <View
+          style={{
+            width: props.width,
+            alignSelf: 'center',
+            padding: 52,
+            gap: 18,
+            borderRadius: radius.card,
+            borderWidth: 1,
+            borderColor: color.line,
+            backgroundColor: color.surface,
+          }}
+        >
+          {props.children}
+        </View>
+      </View>
+    </Overlay>
   );
 }
 
@@ -405,36 +504,21 @@ export function ConfirmDialog(props: {
   onClose: () => void;
 }) {
   return (
-    <Overlay onClose={props.onClose}>
-      <View style={{ width: screen.width, height: screen.height, justifyContent: 'center' }}>
-        <View
-          style={{
-            width: 920,
-            alignSelf: 'center',
-            padding: 52,
-            gap: 18,
-            borderRadius: radius.card,
-            borderWidth: 1,
-            borderColor: color.line,
-            backgroundColor: color.surface,
+    <Dialog width={920} onClose={props.onClose}>
+      <Text numberOfLines={3} style={type.title}>
+        {props.title}
+      </Text>
+      <Text style={[type.body, { color: color.muted }]}>{props.message}</Text>
+      <View style={{ flexDirection: 'row', gap: 26, marginTop: 22 }}>
+        <Button primary autoFocus label={props.keepLabel} onPress={props.onClose} />
+        <Button
+          label={props.confirmLabel}
+          onPress={() => {
+            props.onClose();
+            props.onConfirm();
           }}
-        >
-          <Text numberOfLines={3} style={type.title}>
-            {props.title}
-          </Text>
-          <Text style={[type.body, { color: color.muted }]}>{props.message}</Text>
-          <View style={{ flexDirection: 'row', gap: 26, marginTop: 22 }}>
-            <Button primary autoFocus label={props.keepLabel} onPress={props.onClose} />
-            <Button
-              label={props.confirmLabel}
-              onPress={() => {
-                props.onClose();
-                props.onConfirm();
-              }}
-            />
-          </View>
-        </View>
+        />
       </View>
-    </Overlay>
+    </Dialog>
   );
 }

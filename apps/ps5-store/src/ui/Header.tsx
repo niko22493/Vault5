@@ -1,7 +1,9 @@
 import { FocusScope, Pressable, Text, View } from '@ps5-react/core';
+import type { ReactNode } from 'react';
 import { isFinished } from '../domain/queue.ts';
 import { useJobs, useServices } from '../services.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
+import { GlidingPill } from './motion.tsx';
 import { color, radius, screen, type } from './theme.ts';
 import { Pill, Ring, useFocused } from './widgets.tsx';
 
@@ -19,6 +21,25 @@ const SHORTCUTS: [Section, IconName][] = [
   ['servers', 'server'],
 ];
 
+const TAB = { width: 226, height: 60, gap: 14 };
+const SHORTCUT = { width: 60, height: 60, gap: 14 };
+
+/** Pestañas del mismo ancho sobre una marca que se desliza hasta la actual. */
+function TabGroup(props: {
+  size: typeof TAB;
+  sections: Section[];
+  current: Section;
+  children: ReactNode;
+}) {
+  const index = props.sections.indexOf(props.current);
+  return (
+    <View style={{ flexDirection: 'row', gap: props.size.gap }}>
+      <GlidingPill index={index < 0 ? null : index} {...props.size} />
+      {props.children}
+    </View>
+  );
+}
+
 function Tab(props: {
   icon: IconName;
   label?: string;
@@ -34,14 +55,14 @@ function Tab(props: {
       {...focusProps}
       onPress={props.onPress}
       style={{
-        height: 60,
-        ...(label === undefined ? { width: 60 } : { paddingHorizontal: 26 }),
+        ...(label === undefined
+          ? { width: SHORTCUT.width, height: SHORTCUT.height }
+          : { width: TAB.width, height: TAB.height }),
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
         gap: 14,
         borderRadius: radius.pill,
-        backgroundColor: active ? color.raised : color.canvas,
       }}
     >
       <Icon name={icon} tone={tone} />
@@ -96,15 +117,17 @@ export function Header(props: {
         <Mark size={42} />
         <Text style={type.section}>Vault5</Text>
         <Text style={[type.small, { color: color.subtle, marginRight: 30 }]}>{`v${version}`}</Text>
-        {TABS.map(([item, label, icon]) => (
-          <Tab
-            key={item}
-            icon={icon}
-            label={label}
-            active={item === section}
-            onPress={() => onSelect(item)}
-          />
-        ))}
+        <TabGroup size={TAB} sections={TABS.map(([item]) => item)} current={section}>
+          {TABS.map(([item, label, icon]) => (
+            <Tab
+              key={item}
+              icon={icon}
+              label={label}
+              active={item === section}
+              onPress={() => onSelect(item)}
+            />
+          ))}
+        </TabGroup>
         <View style={{ flex: 1 }} />
         {newVersion === null ? null : (
           <Pill label={`Actualizar a la ${newVersion}`} selected onPress={props.onUpdate} />
@@ -115,15 +138,17 @@ export function Header(props: {
         >
           {serverName ?? 'Sin servidor'}
         </Text>
-        {SHORTCUTS.map(([item, icon]) => (
-          <Tab
-            key={item}
-            icon={icon}
-            active={item === section}
-            count={item === 'queue' ? pending : 0}
-            onPress={() => onSelect(item)}
-          />
-        ))}
+        <TabGroup size={SHORTCUT} sections={SHORTCUTS.map(([item]) => item)} current={section}>
+          {SHORTCUTS.map(([item, icon]) => (
+            <Tab
+              key={item}
+              icon={icon}
+              active={item === section}
+              count={item === 'queue' ? pending : 0}
+              onPress={() => onSelect(item)}
+            />
+          ))}
+        </TabGroup>
       </View>
     </FocusScope>
   );

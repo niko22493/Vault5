@@ -1,19 +1,20 @@
-import type { GameSummary } from '@vault5/contracts';
+import type { GameSummary, Platform } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { NO_FILTERS } from '../domain/catalog.ts';
 import { formatBytes, formatRemaining, plural } from '../domain/format.ts';
+import { isBusy, jobFraction, jobName, jobText } from '../domain/job-text.ts';
 import { canCancel, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
 import { useJobs, useProfiles, useServices } from '../services.ts';
-import { jobFraction, jobText } from '../ui/job-text.ts';
+import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
+  BoxArt,
   ConfirmDialog,
   Hints,
   Notice,
-  ProgressBar,
   Ring,
   SECTION_HINT,
   useFocused,
@@ -31,6 +32,7 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
   const wanted = jobs
     .filter((job) => job.profileId === profileId)
     .map((job) => job.gameId)
+    .filter((id, index, ids) => ids.indexOf(id) === index)
     .slice(0, 30)
     .join(',');
   useEffect(() => {
@@ -48,23 +50,28 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
   return useMemo(
     () =>
       new Map(
-        games.map(({ id, coverPath }) => [
+        games.map(({ id, coverPath, platform }): [string, Cover] => [
           id,
-          client && coverPath !== null ? client.url(coverPath) : null,
+          { url: client && coverPath !== null ? client.url(coverPath) : null, platform },
         ]),
       ),
     [games, client],
   );
 }
 
+interface Cover {
+  url: string | null;
+  platform: Platform;
+}
+
 function JobRow(props: {
   job: QueueJob;
-  coverUrl: string | null;
+  cover: Cover | null;
   first: boolean;
   onFocus: () => void;
   onPress: () => void;
 }) {
-  const { job, first } = props;
+  const { job, cover, first } = props;
   const [focused, focusProps] = useFocused();
   const fraction = jobFraction(job);
   const tone =
@@ -89,12 +96,28 @@ function JobRow(props: {
         backgroundColor: color.surface,
       }}
     >
-      <Artwork url={props.coverUrl} title={job.title} {...COVER} corner={8} />
+      {cover === null ? (
+        <Artwork url={null} title={job.title} {...COVER} corner={8} />
+      ) : (
+        <BoxArt {...cover} title={job.title} width={COVER.width} corner={8} />
+      )}
       <View style={{ flex: 1, gap: 10 }}>
-        <Text numberOfLines={1} style={type.strong}>
-          {job.title}
-        </Text>
-        {fraction === null ? null : <ProgressBar width={LIST_WIDTH - 158} fraction={fraction} />}
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          <Text numberOfLines={1} style={[type.strong, { maxWidth: 640 }]}>
+            {job.title}
+          </Text>
+          {job.label === null ? null : (
+            <Text
+              numberOfLines={1}
+              style={[type.label, { maxWidth: 400, lineHeight: 34, color: color.soft }]}
+            >
+              {job.label}
+            </Text>
+          )}
+        </View>
+        {isBusy(job) || job.state === 'waiting' ? (
+          <ProgressBar width={LIST_WIDTH - 158} fraction={fraction} busy={isBusy(job)} />
+        ) : null}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
           <Text numberOfLines={2} style={[type.small, { flex: 1, color: tone }]}>
             {jobText(job)}
@@ -224,7 +247,7 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
       >
         <Text style={type.title}>Descargas</Text>
         <Text style={[type.label, { color: color.subtle }]}>
-          {jobs.length === 0 ? '' : plural(jobs.length, 'juego', 'juegos')}
+          {jobs.length === 0 ? '' : plural(jobs.length, 'paquete', 'paquetes')}
         </Text>
       </View>
       {jobs.length === 0 ? (
@@ -256,7 +279,7 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
                   <JobRow
                     key={job.id}
                     job={job}
-                    coverUrl={covers.get(job.gameId) ?? null}
+                    cover={covers.get(job.gameId) ?? null}
                     first={job === groups[0]?.items[0]}
                     onFocus={() => setFocusedId(job.id)}
                     onPress={() => press(job)}
@@ -279,7 +302,7 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
       <Hints hints={hints} />
       {cancelling === null ? null : (
         <ConfirmDialog
-          title={`¿Cancelar ${cancelling.title}?`}
+          title={`¿Cancelar ${jobName(cancelling)}?`}
           message="Se borrará lo que ya se ha descargado."
           confirmLabel="Cancelar descarga"
           keepLabel="Seguir descargando"

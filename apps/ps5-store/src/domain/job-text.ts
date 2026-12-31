@@ -1,5 +1,12 @@
-import { formatBytes, formatPercent, formatRemaining } from '../domain/format.ts';
-import { RETRY_DELAYS_MS, type QueueJob } from '../domain/queue.ts';
+import { formatBytes, formatPercent, formatRemaining } from './format.ts';
+import { RETRY_DELAYS_MS, type QueueJob } from './queue.ts';
+
+export const jobName = ({ title, label }: QueueJob): string =>
+  label === null ? title : `${title}: ${label}`;
+
+/** Está trabajando, aunque no se sepa cuánto le falta. */
+export const isBusy = ({ state }: QueueJob): boolean =>
+  ['downloading', 'verifying', 'installing'].includes(state);
 
 /** Avance de la fase actual, o null si no se conoce. */
 export function jobFraction(job: QueueJob): number | null {
@@ -7,8 +14,6 @@ export function jobFraction(job: QueueJob): number | null {
     case 'downloading':
     case 'waiting':
       return job.sizeBytes ? job.receivedBytes / job.sizeBytes : null;
-    case 'verifying':
-      return 1;
     case 'installing':
       return job.installFraction;
     default:
@@ -34,6 +39,9 @@ export function jobText(job: QueueJob): string {
     case 'verifying':
       return 'Comprobando que la descarga está completa';
     case 'installing':
+      if (job.playable) {
+        return `Ya puedes jugar. La consola termina de copiar: ${formatPercent(fraction ?? 0)}`;
+      }
       return fraction === null ? 'Instalando' : `Instalando: ${formatPercent(fraction)}`;
     case 'completed':
       return 'Instalado';

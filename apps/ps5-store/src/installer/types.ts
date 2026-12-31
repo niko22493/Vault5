@@ -22,6 +22,8 @@ export interface InstallRequest {
 export interface InstallProgress {
   /** De 0 a 1, o null si el sistema no informa. */
   fraction: number | null;
+  /** Ya se puede jugar y la consola termina de copiar el resto. */
+  playable?: boolean;
 }
 
 export interface InstallResult {

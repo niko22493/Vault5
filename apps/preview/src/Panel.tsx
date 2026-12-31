@@ -1,9 +1,20 @@
 import { dispatchAction, simulation, type Action } from '@ps5-react/core/preview';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { MockInstaller, MockInstallerMode } from '../../ps5-store/src/installer/mock.ts';
-import { DEFAULT_SCENARIO, MOCK_PAIRING_CODE, MOCK_PORT, type Scenario } from '../mock/scenario.ts';
+import {
+  DEFAULT_SCENARIO,
+  MOCK_PASSWORD,
+  MOCK_PORT,
+  MOCK_REPLY,
+  MOCK_USER,
+  type Scenario,
+} from '../mock/scenario.ts';
 
-const SCENARIO_URL = `http://localhost:${MOCK_PORT}/__mock/scenario`;
+const MOCK_URL = `http://localhost:${MOCK_PORT}/__mock`;
+const SCENARIO_URL = `${MOCK_URL}/scenario`;
+
+const ask = (path: string, body: object = {}) =>
+  void fetch(`${MOCK_URL}/${path}`, { method: 'POST', body: JSON.stringify(body) });
 
 const PAD: [action: Action, label: string, key: string][] = [
   ['l1', 'L1', 'Q'],
@@ -65,6 +76,7 @@ export function Panel({
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [installerMode, setInstallerMode] = useState<MockInstallerMode>(installer.mode);
   const [freeBytes, setFreeBytes] = useState(simulation.freeBytes);
+  const [found, setFound] = useState(simulation.lanReplies.length);
 
   const send = async (changes: Partial<Scenario> | null) => {
     try {
@@ -98,8 +110,14 @@ export function Panel({
       ) : (
         <Group title="Servidor simulado">
           <p>
-            <code>localhost:{MOCK_PORT}</code>, código <code>{MOCK_PAIRING_CODE}</code>
+            <code>localhost:{MOCK_PORT}</code>, usuario <code>{MOCK_USER}</code>, contraseña{' '}
+            <code>{MOCK_PASSWORD}</code>
           </p>
+          <button onClick={() => ask('login', { approve: true })}>Aprobar el código QR</button>
+          <button onClick={() => ask('login', { approve: false })}>Rechazar el código QR</button>
+          <button onClick={() => ask('install?game=mock-4')}>
+            Instalar un juego desde el panel
+          </button>
           <Choice
             label="Red"
             value={scenario.network}
@@ -176,9 +194,22 @@ export function Panel({
           }}
           options={[
             ['ok', 'Instala bien'],
-            ['playable', 'Jugable antes de terminar'],
+            ['copying', 'Jugable mientras copia'],
+            ['playable', 'Jugable, sin saber el resto'],
             ['unavailable', 'Sin cargador de payloads'],
             ['fail', 'Falla a mitad'],
+          ]}
+        />
+        <Choice
+          label="Servidores en la red"
+          value={found}
+          onChange={(value) => {
+            simulation.lanReplies = value === 0 ? [] : [MOCK_REPLY];
+            setFound(value);
+          }}
+          options={[
+            [1, 'Uno'],
+            [0, 'Ninguno'],
           ]}
         />
         <Choice

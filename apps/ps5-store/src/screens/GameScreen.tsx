@@ -1,4 +1,4 @@
-import type { GameDetail, GameSummary, IntegrityState } from '@vault5/contracts';
+import type { AddonKind, GameDetail, GameSummary, IntegrityState } from '@vault5/contracts';
 import {
   FocusScope,
   Image,
@@ -8,31 +8,33 @@ import {
   View,
   useController,
 } from '@ps5-react/core';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { toAppError, type AppError } from '../domain/errors.ts';
-import { formatBytes, formatDate } from '../domain/format.ts';
-import { canCancel, canRetry, type QueueJob } from '../domain/queue.ts';
+import { formatBytes, formatDate, plural } from '../domain/format.ts';
+import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
+import { canCancel, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
 import { excerpt, paragraphs } from '../domain/text.ts';
 import { useFavorites, useJobs, useServices } from '../services.ts';
-import { PLATFORM_LABEL } from '../ui/GameCard.tsx';
-import { jobFraction, jobText } from '../ui/job-text.ts';
+import { InstallDialog } from '../ui/InstallDialog.tsx';
+import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
   Backdrop,
+  BoxArt,
   Button,
   ConfirmDialog,
   Hints,
   Notice,
   Overlay,
-  ProgressBar,
+  PLATFORM_LABEL,
   Ring,
   Score,
   useFocused,
 } from '../ui/widgets.tsx';
 
-const COVER = { width: 330, height: 440 };
+const COVER_WIDTH = 330;
 const COLUMN = 1060;
 const BACKDROP = { left: 320, width: screen.width - 320, height: 760 };
 const SHOT = { width: 480, height: 270 };
@@ -44,67 +46,68 @@ const INTEGRITY: Record<IntegrityState, string> = {
   mismatch: 'El hash no coincide',
 };
 
-/**
- * Aparece antes que los datos completos (`game`) para tener el foco desde el principio. Si se pulsa
- * mientras cargan, la descarga empieza en cuanto llegan.
- */
-function Actions(props: {
-  summary: GameSummary;
-  game: GameDetail | null;
-  profileId: string;
-  job: QueueJob | null;
+/** Aparece antes que los datos completos (`game`) para tener el foco desde el principio. */
+function InstallButton(props: {
+  game: GameSummary | GameDetail;
+  /** Los de este juego. */
+  jobs: QueueJob[];
+  /** Se ha pulsado y se espera a que lleguen los datos. */
+  waiting: boolean;
+  onInstall: () => void;
+  onCancel: () => void;
 }) {
-  const { summary, game, profileId, job } = props;
+  const { game, jobs, waiting } = props;
   const { queue } = useServices();
-  const [confirming, setConfirming] = useState(false);
-  const [wanted, setWanted] = useState(false);
-  useEffect(() => {
-    if (wanted && game && game.integrity !== 'mismatch') queue.add(profileId, game);
-  }, [wanted, game, profileId, queue]);
-
-  if ((game ?? summary).integrity === 'mismatch') return null;
+  if (game.integrity === 'mismatch') return null;
+  const failed = jobs.filter(canRetry);
+  if (jobs.some(canCancel)) {
+    return <Button autoFocus label="Cancelar descarga" onPress={props.onCancel} />;
+  }
+  if (jobs.some((job) => job.state === 'installing')) return null;
+  if (failed.length > 0) {
+    return (
+      <Button
+        primary
+        autoFocus
+        label="Reintentar"
+        onPress={() => failed.forEach((job) => queue.retry(job.id))}
+      />
+    );
+  }
+  const again = 'addons' in game && game.addons.length > 0 ? 'Instalar más' : 'Instalar de nuevo';
   return (
-    <>
-      {job && canCancel(job) ? (
-        <Button autoFocus label="Cancelar descarga" onPress={() => setConfirming(true)} />
-      ) : job && canRetry(job) ? (
-        <Button primary autoFocus label="Reintentar" onPress={() => queue.retry(job.id)} />
-      ) : job?.state === 'installing' ? null : (
-        <Button
-          primary
-          autoFocus
-          icon="download"
-          label={
-            wanted && !game ? 'Preparando' : job ? 'Instalar de nuevo' : 'Descargar e instalar'
-          }
-          onPress={() => (game ? queue.add(profileId, game) : setWanted(true))}
-        />
-      )}
-      {confirming && job ? (
-        <ConfirmDialog
-          title={`¿Cancelar ${summary.title}?`}
-          message="Se borrará lo que ya se ha descargado."
-          confirmLabel="Cancelar descarga"
-          keepLabel="Seguir descargando"
-          onConfirm={() => queue.cancel(job.id)}
-          onClose={() => setConfirming(false)}
-        />
-      ) : null}
-    </>
+    <Button
+      primary
+      autoFocus
+      icon="download"
+      label={waiting ? 'Preparando' : jobs.length === 0 ? 'Descargar e instalar' : again}
+      onPress={props.onInstall}
+    />
   );
 }
 
-function JobProgress({ job }: { job: QueueJob }) {
-  const fraction = jobFraction(job);
+const SHOWN_JOBS = 3;
+
+/** Lo que está en marcha o, si ya no queda nada, cómo acabó. */
+function Progress({ jobs }: { jobs: QueueJob[] }) {
+  const unfinished = jobs.filter((job) => !isFinished(job));
+  const failed = jobs.filter((job) => job.state === 'failed');
+  const shown = unfinished.length > 0 ? unfinished : failed.length > 0 ? failed : jobs.slice(-1);
   return (
-    <View style={{ width: COLUMN, gap: 12 }}>
-      <Text
-        numberOfLines={2}
-        style={[type.label, job.state === 'failed' ? { color: color.danger } : null]}
-      >
-        {jobText(job)}
-      </Text>
-      {fraction === null ? null : <ProgressBar width={COLUMN} fraction={fraction} />}
+    <View style={{ gap: 20 }}>
+      {shown.slice(0, SHOWN_JOBS).map((job) => (
+        <View key={job.id} style={{ width: COLUMN, gap: 12 }}>
+          <Text
+            numberOfLines={2}
+            style={[type.label, job.state === 'failed' ? { color: color.danger } : null]}
+          >
+            {job.label === null ? jobText(job) : `${job.label}. ${jobText(job)}`}
+          </Text>
+          {isBusy(job) || job.state === 'waiting' ? (
+            <ProgressBar width={COLUMN} fraction={jobFraction(job)} busy={isBusy(job)} />
+          ) : null}
+        </View>
+      ))}
     </View>
   );
 }
@@ -219,6 +222,11 @@ function Fact({ label, value }: { label: string; value: string | null }) {
   );
 }
 
+function count(game: GameDetail, kind: AddonKind, one: string, many: string): string {
+  const { length } = game.addons.filter((addon) => addon.kind === kind);
+  return length === 0 ? '' : plural(length, one, many);
+}
+
 /** Enfocable aunque no haga nada: así la pantalla baja hasta aquí. */
 function About({ game }: { game: GameDetail }) {
   const [focused, focusProps] = useFocused();
@@ -257,6 +265,17 @@ function About({ game }: { game: GameDetail }) {
         <Fact label="Tamaño" value={formatBytes(game.sizeBytes)} />
         <Fact label="Añadido" value={formatDate(game.addedAt)} />
         <Fact label="Integridad" value={INTEGRITY[game.integrity]} />
+        {game.addons.length === 0 ? null : (
+          <Fact
+            label="Extras"
+            value={[
+              count(game, 'update', 'actualización', 'actualizaciones'),
+              count(game, 'dlc', 'DLC', 'DLC'),
+            ]
+              .filter(Boolean)
+              .join(' y ')}
+          />
+        )}
       </View>
       {focused ? <Ring corner={radius.card} /> : null}
     </View>
@@ -278,21 +297,39 @@ export function GameScreen(props: {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<'choose' | 'cancel' | null>(null);
+  const [wanted, setWanted] = useState(false);
+  const pressed = useRef(false);
+  const { queue } = useServices();
   const favorites = useFavorites();
   const favorite = favorites.ids.includes(summary.id);
-  const jobs = useJobs();
-  const job = jobs.find((item) => item.gameId === summary.id && item.profileId === profileId);
+  const jobs = useJobs().filter((job) => job.gameId === summary.id && job.profileId === profileId);
+
+  const start = useCallback(
+    (game: GameDetail) => {
+      if (game.integrity === 'mismatch') return;
+      if (game.addons.length > 0) setDialog('choose');
+      else queue.add(profileId, game);
+    },
+    [queue, profileId],
+  );
 
   useEffect(() => {
     let mounted = true;
     client.game(summary.id).then(
-      (game) => mounted && setLoad({ status: 'ready', game }),
+      (game) => {
+        if (!mounted) return;
+        setLoad({ status: 'ready', game });
+        // Se pulsó instalar mientras cargaba.
+        if (pressed.current) start(game);
+        pressed.current = false;
+      },
       (error: unknown) => mounted && setLoad({ status: 'error', error: toAppError(error) }),
     );
     return () => {
       mounted = false;
     };
-  }, [client, summary.id, attempt]);
+  }, [client, summary.id, attempt, start]);
 
   const retry = () => {
     setLoad({ status: 'loading' });
@@ -330,7 +367,12 @@ export function GameScreen(props: {
             gap: 60,
           }}
         >
-          <Artwork url={imageUrl(summary.coverPath)} title={summary.title} {...COVER} />
+          <BoxArt
+            url={imageUrl(summary.coverPath)}
+            title={summary.title}
+            platform={summary.platform}
+            width={COVER_WIDTH}
+          />
           <View style={{ width: COLUMN, gap: 20 }}>
             <Text numberOfLines={2} style={type.hero}>
               {summary.title}
@@ -363,7 +405,7 @@ export function GameScreen(props: {
                 el panel del servidor.
               </Text>
             ) : null}
-            {job ? <JobProgress job={job} /> : null}
+            {jobs.length > 0 ? <Progress jobs={jobs} /> : null}
             {load.status === 'error' ? (
               <Notice
                 title="No se pudo cargar la ficha"
@@ -372,7 +414,17 @@ export function GameScreen(props: {
               />
             ) : (
               <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
-                <Actions summary={summary} game={game} profileId={profileId} job={job ?? null} />
+                <InstallButton
+                  game={game ?? summary}
+                  jobs={jobs}
+                  waiting={wanted && !game}
+                  onCancel={() => setDialog('cancel')}
+                  onInstall={() => {
+                    if (game) return start(game);
+                    pressed.current = true;
+                    setWanted(true);
+                  }}
+                />
                 {/* Siempre presente: garantiza que haya foco cuando no se puede instalar. */}
                 <Button
                   autoFocus
@@ -395,6 +447,24 @@ export function GameScreen(props: {
           ['circle', 'Volver'],
         ]}
       />
+      {dialog === 'cancel' ? (
+        <ConfirmDialog
+          title={`¿Cancelar ${summary.title}?`}
+          message="Se borrará lo que ya se ha descargado."
+          confirmLabel="Cancelar descarga"
+          keepLabel="Seguir descargando"
+          onConfirm={() => jobs.filter(canCancel).forEach((job) => queue.cancel(job.id))}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog === 'choose' && game ? (
+        <InstallDialog
+          game={game}
+          jobs={jobs}
+          onInstall={(selection) => queue.add(profileId, game, selection)}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
       {viewing === null ? null : (
         <Viewer urls={urls} first={viewing} onClose={() => setViewing(null)} />
       )}

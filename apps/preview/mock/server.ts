@@ -7,10 +7,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   API_VERSION,
+  type ConsoleJob,
   type Discover,
   type GameDetail,
   type GameSummary,
   type GenreCount,
+  type InstallRequest,
   type Page,
   type StoreUpdate,
 } from '@vault5/contracts';
@@ -18,10 +20,12 @@ import { sceneSvg } from './art.ts';
 import { GAMES, SCREENSHOTS, hasInfo, type MockGame } from './games.ts';
 import {
   DEFAULT_SCENARIO,
-  MOCK_PAIRING_CODE,
+  MOCK_LOGIN_CODE,
+  MOCK_PASSWORD,
   MOCK_PORT,
   MOCK_TOKEN,
   MOCK_UPDATE_VERSION,
+  MOCK_USER,
   type Scenario,
 } from './scenario.ts';
 
@@ -101,6 +105,7 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     fileName: game.fileName,
     sha256: announcedHash(game.sizeBytes ?? 0, scenario),
     downloadPath: `/api/v1/games/${game.id}/download`,
+    addons: game.addons,
   };
 }
 
@@ -234,10 +239,22 @@ async function sendContent(
 export interface MockServer {
   server: Server;
   scenario: Scenario;
+  /** Estado de la última petición de acceso con código. */
+  login: 'pending' | 'approved' | 'denied';
+  /** Pedidas desde el panel y sin recoger por la consola. */
+  installs: InstallRequest[];
+  /** Lo último que contó la consola. */
+  jobs: ConsoleJob[];
 }
 
 export function createMockServer(): MockServer {
-  const mock = { scenario: { ...DEFAULT_SCENARIO } } as MockServer;
+  const mock = {
+    scenario: { ...DEFAULT_SCENARIO },
+    login: 'pending',
+    installs: [],
+    jobs: [],
+  } as unknown as MockServer;
+  const access = { token: MOCK_TOKEN, username: MOCK_USER };
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const { origin } = request.headers;
@@ -255,6 +272,21 @@ export function createMockServer(): MockServer {
       if (request.method === 'PUT') Object.assign(mock.scenario, await readJson(request));
       return json(response, 200, mock.scenario);
     }
+    if (pathname === '/__mock/login') {
+      mock.login = (await readJson(request)).approve === true ? 'approved' : 'denied';
+      return json(response, 200, { login: mock.login });
+    }
+    if (pathname === '/__mock/install') {
+      const game = GAMES.find(({ id }) => id === url.searchParams.get('game'));
+      if (!game) return fail(response, 404, 'NOT_FOUND', 'El juego no existe.');
+      mock.installs.push({
+        id: `pedido-${Date.now()}`,
+        gameId: game.id,
+        game: true,
+        addonIds: game.addons.slice(0, 1).map(({ id }) => id),
+      });
+      return json(response, 202, {});
+    }
 
     const { latencyMs, network } = mock.scenario;
     await sleep(latencyMs);
@@ -270,15 +302,25 @@ export function createMockServer(): MockServer {
         apiVersion: API_VERSION,
       });
     }
-    if (pathname === '/api/v1/pair' && request.method === 'POST') {
-      const body = await readJson(request);
-      const code = String(body.code ?? '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '');
-      if (code !== MOCK_PAIRING_CODE) {
-        return fail(response, 401, 'INVALID_CODE', 'El código no es válido o ha caducado.');
+    if (pathname === '/api/v1/console/login') {
+      const { username, password } = await readJson(request);
+      if (username !== MOCK_USER || password !== MOCK_PASSWORD) {
+        return fail(response, 401, 'INVALID_LOGIN', 'El usuario o la contraseña no son correctos.');
       }
-      return json(response, 200, { token: MOCK_TOKEN, deviceName: body.deviceName });
+      return json(response, 200, access);
+    }
+    if (pathname === '/api/v1/console/login-requests') {
+      mock.login = 'pending';
+      return json(response, 201, {
+        id: 'peticion-simulada',
+        code: MOCK_LOGIN_CODE,
+        path: `/admin/#entrar/${MOCK_LOGIN_CODE}`,
+        expiresIn: 600,
+      });
+    }
+    if (pathname === '/api/v1/console/login-requests/claim') {
+      const approved = mock.login === 'approved' ? access : {};
+      return json(response, 200, { status: mock.login, ...approved });
     }
 
     const [, id, resource, shot] =
@@ -300,6 +342,16 @@ export function createMockServer(): MockServer {
     if (pathname === '/api/v1/games') {
       return json(response, 200, list(url.searchParams, mock.scenario));
     }
+    if (pathname === '/api/v1/console/sync') {
+      const { jobs, received } = await readJson(request);
+      mock.jobs = jobs as ConsoleJob[];
+      mock.installs = mock.installs.filter(({ id }) => !(received as string[]).includes(id));
+      return json(response, 200, { installs: mock.installs });
+    }
+    const addon = GAMES.flatMap(({ addons }) => addons).find(
+      ({ downloadPath }) => downloadPath === pathname,
+    );
+    if (addon) return sendContent(request, response, addon.sizeBytes ?? 0, () => mock.scenario);
     if (pathname === '/api/v1/genres') return json(response, 200, genres());
     if (pathname === '/api/v1/discover') return json(response, 200, discover(mock.scenario));
     if (pathname === '/api/v1/store/update') {

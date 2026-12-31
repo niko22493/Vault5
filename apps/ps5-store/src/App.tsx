@@ -1,5 +1,5 @@
 import type { GameSummary } from '@vault5/contracts';
-import { FocusScope, View } from '@ps5-react/core';
+import { FocusScope, Text, View } from '@ps5-react/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiClient } from './domain/api-client.ts';
 import { Catalog } from './domain/catalog.ts';
@@ -11,21 +11,62 @@ import { QueueScreen } from './screens/QueueScreen.tsx';
 import { ServersScreen } from './screens/ServersScreen.tsx';
 import {
   ServicesProvider,
+  useNotice,
   useProfiles,
   useServices,
   useUpdater,
   type Services,
 } from './services.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
-import { color, screen } from './ui/theme.ts';
+import { SlideIn } from './ui/motion.tsx';
+import { color, radius, screen, type } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
 
+/** Lo que se desplaza una sección al entrar. */
+const SLIDE = 130;
+
+/** Aviso que no interrumpe: se va solo y no toma el foco. */
+function Toast() {
+  const notice = useNotice();
+  if (!notice) return null;
+  return (
+    <SlideIn
+      key={notice.id}
+      fade
+      axis="y"
+      from={30}
+      duration={300}
+      style={{ position: 'absolute', left: screen.margin, top: screen.height - 132 }}
+    >
+      <View
+        style={{
+          maxWidth: 1000,
+          paddingHorizontal: 30,
+          paddingVertical: 20,
+          borderRadius: radius.card,
+          borderWidth: 1,
+          borderColor: color.line,
+          backgroundColor: color.raised,
+        }}
+      >
+        <Text numberOfLines={2} style={type.label}>
+          {notice.text}
+        </Text>
+      </View>
+    </SlideIn>
+  );
+}
+
 function Store() {
-  const { request, profiles, updater } = useServices();
+  const { request, profiles, updater, link } = useServices();
   const { activeId } = useProfiles();
   const active = profiles.active;
   const token = activeId === null ? null : profiles.tokenOf(activeId);
-  const [chosen, setSection] = useState<Section>('discover');
+  /** `side` es por dónde entra: 1 por la derecha y -1 por la izquierda. */
+  const [{ chosen, side }, setPlace] = useState<{ chosen: Section; side: number }>({
+    chosen: 'discover',
+    side: 0,
+  });
   const [open, setOpen] = useState<GameSummary | null>(null);
   const { update, error } = useUpdater();
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
@@ -44,17 +85,33 @@ function Store() {
     if (client) void updater.check(client);
   }, [client, updater]);
 
+  useEffect(
+    () => (client && activeId !== null ? link.connect(client, activeId) : undefined),
+    [client, activeId, link],
+  );
+
   // Sin servidor solo tienen sentido la cola y los servidores.
   const section: Section = client || chosen === 'queue' ? chosen : 'servers';
   const turn = (step: number) => {
     const next = SECTIONS[(SECTIONS.indexOf(section) + step + SECTIONS.length) % SECTIONS.length];
-    if (next) setSection(next);
+    if (next) setPlace({ chosen: next, side: step });
+  };
+  const setSection = (next: Section) => {
+    const step = SECTIONS.indexOf(next) - SECTIONS.indexOf(section);
+    if (step !== 0) setPlace({ chosen: next, side: Math.sign(step) });
   };
 
   let content: ReactNode;
   if (section === 'queue') content = <QueueScreen client={client} />;
   else if (section === 'discover' && client && discover) {
-    content = <DiscoverScreen loader={discover} client={client} onOpen={setOpen} />;
+    content = (
+      <DiscoverScreen
+        loader={discover}
+        client={client}
+        active={open === null && !updating}
+        onOpen={setOpen}
+      />
+    );
   } else if (section === 'library' && client && catalog) {
     content = <LibraryScreen catalog={catalog} client={client} onOpen={setOpen} />;
   } else if (section === 'favorites' && client) {
@@ -93,7 +150,20 @@ function Store() {
           onSelect={setSection}
           onUpdate={() => setUpdating(true)}
         />
-        {content}
+        <SlideIn
+          key={section}
+          axis="x"
+          from={side * SLIDE}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: screen.width,
+            height: screen.height,
+          }}
+        >
+          {content}
+        </SlideIn>
         {open && client && activeId ? (
           <GameScreen
             summary={open}
@@ -102,6 +172,7 @@ function Store() {
             onClose={() => setOpen(null)}
           />
         ) : null}
+        <Toast />
         {updating ? <UpdateDialog client={client} onClose={() => setUpdating(false)} /> : null}
       </View>
     </FocusScope>

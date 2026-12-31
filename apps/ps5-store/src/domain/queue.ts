@@ -1,4 +1,4 @@
-import type { GameDetail } from '@vault5/contracts';
+import type { Addon, AddonKind, GameDetail } from '@vault5/contracts';
 import type { FpkgInstallerAdapter } from '../installer/types.ts';
 import { downloadFiles, type DownloadHandle, type Downloader } from './downloader.ts';
 import { AppError, toAppError, type AppErrorCode } from './errors.ts';
@@ -14,11 +14,18 @@ export type JobState =
   | 'failed'
   | 'cancelled';
 
+/** Un paquete: el juego, una actualización o un DLC. */
 export interface QueueJob {
   id: string;
+  kind: 'game' | AddonKind;
   gameId: string;
   profileId: string;
+  /** Título del juego. */
   title: string;
+  /** Qué es, si no es el propio juego. */
+  label: string | null;
+  /** Trabajo que debe terminar antes: no se puede actualizar un juego que no se instaló. */
+  needs: string | null;
   version: string | null;
   sizeBytes: number | null;
   sha256: string | null;
@@ -29,10 +36,21 @@ export interface QueueJob {
   bytesPerSecond: number;
   /** De 0 a 1; null si la consola no informa. */
   installFraction: number | null;
+  /** Ya se puede jugar, aunque la consola siga copiando el paquete. */
+  playable: boolean;
   /** Intentos automáticos consumidos en esta tanda. */
   retries: number;
   error: { code: AppErrorCode; message: string } | null;
 }
+
+/** Qué paquetes de un juego se instalan. */
+export interface Selection {
+  game: boolean;
+  addonIds: readonly string[];
+}
+
+export const addonLabel = ({ kind, title, version }: Addon): string =>
+  kind === 'dlc' ? title : version === null ? 'Actualización' : `Actualización ${version}`;
 
 export interface QueueDependencies {
   files: TextFiles;
@@ -66,30 +84,42 @@ export const canRetry = (job: QueueJob) => job.state === 'failed' || job.state =
 function parseJobs(value: unknown): QueueJob[] {
   const { jobs } = asRecord(value);
   if (!Array.isArray(jobs)) return [];
-  return (jobs as QueueJob[])
-    .filter(
-      (job) =>
-        [job?.id, job?.gameId, job?.profileId, job?.title, job?.downloadPath].every(
-          (field) => typeof field === 'string',
-        ) &&
-        // El destino se borra al terminar: no puede apuntar a otro sitio.
-        typeof job.destination === 'string' &&
-        job.destination.startsWith(`${PACKAGES_DIR}/`) &&
-        !job.destination.includes('..'),
-    )
-    .map((job) =>
-      isFinished(job)
-        ? job
-        : {
-            ...job,
-            state: 'failed',
-            bytesPerSecond: 0,
-            error: {
-              code: 'INTERRUPTED',
-              message: 'Se detuvo al cerrar la aplicación. Reintenta para continuar.',
+  return (
+    (jobs as QueueJob[])
+      .filter(
+        (job) =>
+          [job?.id, job?.gameId, job?.profileId, job?.title, job?.downloadPath].every(
+            (field) => typeof field === 'string',
+          ) &&
+          // El destino se borra al terminar: no puede apuntar a otro sitio.
+          typeof job.destination === 'string' &&
+          job.destination.startsWith(`${PACKAGES_DIR}/`) &&
+          !job.destination.includes('..'),
+      )
+      // Las colas de versiones anteriores solo tenían juegos.
+      .map((job) => ({
+        ...job,
+        kind: job.kind ?? 'game',
+        label: job.label ?? null,
+        needs: job.needs ?? null,
+        // Si solo faltaba que la consola terminara de copiar, lo ha hecho sin la tienda.
+        ...(job.state === 'installing' && job.playable ? { state: 'completed' as const } : {}),
+        playable: false,
+      }))
+      .map((job) =>
+        isFinished(job)
+          ? job
+          : {
+              ...job,
+              state: 'failed',
+              bytesPerSecond: 0,
+              error: {
+                code: 'INTERRUPTED',
+                message: 'Se detuvo al cerrar la aplicación. Reintenta para continuar.',
+              },
             },
-          },
-    );
+      )
+  );
 }
 
 /** Descarga e instala de uno en uno, en orden. No depende de React ni de la consola. */
@@ -116,43 +146,73 @@ export class InstallQueue {
     return () => this.listeners.delete(listener);
   }
 
-  find(profileId: string, gameId: string): QueueJob | null {
-    return this.jobs.find((job) => job.profileId === profileId && job.gameId === gameId) ?? null;
+  /** Pone en cola lo elegido de un juego: primero él, luego las actualizaciones y los DLC. */
+  add(profileId: string, game: GameDetail, selection?: Selection): void {
+    const { game: wanted, addonIds } = selection ?? { game: true, addonIds: [] };
+    const chosen = game.addons.filter(({ id }) => addonIds.includes(id));
+    // Llegan de la más nueva a la más antigua, y se instalan al revés.
+    const updates = chosen.filter(({ kind }) => kind === 'update').reverse();
+    const extras = chosen.filter(({ kind }) => kind === 'dlc');
+    const jobs = [
+      ...(wanted ? [this.create(profileId, game, game, null)] : []),
+      ...[...updates, ...extras].map((addon) => this.create(profileId, game, addon, wanted)),
+    ].filter(({ id }) => {
+      const existing = this.get(id);
+      return !existing || isFinished(existing);
+    });
+    const ids = jobs.map(({ id }) => id);
+    this.commit([...this.jobs.filter(({ id }) => !ids.includes(id)), ...jobs]);
+    void this.pump();
   }
 
-  add(profileId: string, game: GameDetail): void {
-    const existing = this.find(profileId, game.id);
-    if (existing && !isFinished(existing)) return;
+  private create(
+    profileId: string,
+    game: GameDetail,
+    file: GameDetail | Addon,
+    needsGame: boolean | null,
+  ): QueueJob {
+    const addon = 'kind' in file ? file : null;
     // Los identificadores vienen del servidor: solo caracteres seguros en la ruta.
     const safe = (text: string) => text.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
-    const job: QueueJob = {
-      id: `${profileId}:${game.id}`,
+    return {
+      id: `${profileId}:${file.id}`,
+      kind: addon?.kind ?? 'game',
       gameId: game.id,
       profileId,
       title: game.title,
-      version: game.version,
-      sizeBytes: game.sizeBytes,
-      sha256: game.sha256,
-      downloadPath: game.downloadPath,
-      destination: `${PACKAGES_DIR}/${safe(profileId)}-${safe(game.id)}.pkg`,
+      label: addon && addonLabel(addon),
+      needs: needsGame ? `${profileId}:${game.id}` : null,
+      version: file.version,
+      sizeBytes: file.sizeBytes,
+      sha256: addon ? null : game.sha256,
+      downloadPath: file.downloadPath,
+      destination: `${PACKAGES_DIR}/${safe(profileId)}-${safe(file.id)}.pkg`,
       state: 'queued',
       receivedBytes: 0,
       bytesPerSecond: 0,
       installFraction: null,
+      playable: false,
       retries: 0,
       error: null,
     };
-    this.commit([...this.jobs.filter((item) => item.id !== job.id), job]);
-    void this.pump();
   }
 
+  /** Repite el trabajo y los que no se pudieron hacer por su culpa. */
   retry(id: string): void {
-    const job = this.get(id);
-    if (!job || !canRetry(job) || this.running?.id === id) return;
+    const again = this.jobs.filter(
+      (job) => canRetry(job) && this.running?.id !== job.id && (job.id === id || job.needs === id),
+    );
+    if (!again.some((job) => job.id === id)) return;
     // Al final de la cola: reintentar no debe adelantar a los que ya esperaban.
     this.commit([
-      ...this.jobs.filter((item) => item.id !== id),
-      { ...job, state: 'queued', error: null, retries: 0, installFraction: null },
+      ...this.jobs.filter((job) => !again.includes(job)),
+      ...again.map((job) => ({
+        ...job,
+        state: 'queued' as const,
+        error: null,
+        retries: 0,
+        installFraction: null,
+      })),
     ]);
     void this.pump();
   }
@@ -162,6 +222,9 @@ export class InstallQueue {
     const job = this.get(id);
     if (!job || !canCancel(job)) return;
     this.patch(id, { state: 'cancelled', bytesPerSecond: 0, receivedBytes: 0, error: null });
+    for (const { id: next, needs, state } of this.jobs) {
+      if (needs === id && state === 'queued') this.cancel(next);
+    }
     if (this.running?.id === id) {
       this.running.cancelled = true;
       this.running.download?.cancel();
@@ -205,6 +268,10 @@ export class InstallQueue {
 
   private async process(job: QueueJob, run: Run): Promise<void> {
     const { installer, freeBytes } = this.deps;
+    const needed = job.needs === null ? undefined : this.get(job.needs);
+    if (needed && canRetry(needed)) {
+      throw new AppError('DEPENDENCY', 'Primero hay que instalar el juego. Reinténtalo desde él.');
+    }
     const availability = await installer.checkAvailability();
     if (!availability.available) {
       throw new AppError('INSTALLER_UNAVAILABLE', availability.reason);
@@ -212,18 +279,26 @@ export class InstallQueue {
     this.createPackagesDir();
     const missing = (job.sizeBytes ?? 0) - job.receivedBytes;
     if (freeBytes(PACKAGES_DIR) < missing + SPACE_MARGIN_BYTES) {
-      throw new AppError('NO_SPACE', 'No hay espacio suficiente en la consola para este juego.');
+      throw new AppError('NO_SPACE', 'No hay espacio suficiente en la consola.');
     }
 
     await this.download(job, run);
     if (run.cancelled) throw new Error('cancelado');
 
-    this.patch(job.id, { state: 'installing', bytesPerSecond: 0, installFraction: null });
+    this.patch(job.id, {
+      state: 'installing',
+      bytesPerSecond: 0,
+      installFraction: null,
+      playable: false,
+    });
     const { status } = await installer.install(
       { path: job.destination, name: job.title },
-      ({ fraction }) => this.patch(job.id, { installFraction: fraction }, false),
+      ({ fraction, playable = false }) => {
+        const persist = this.get(job.id)?.playable !== playable;
+        this.patch(job.id, { installFraction: fraction, playable }, persist);
+      },
     ).done;
-    this.patch(job.id, { state: 'completed', installFraction: 1 });
+    this.patch(job.id, { state: 'completed', installFraction: 1, playable: false });
     // Con `playable` la consola sigue leyendo el paquete.
     if (status === 'completed') this.removeFiles(job);
   }

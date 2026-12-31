@@ -45,6 +45,26 @@ export const Http = {
   },
 };
 
+// --- LocalNetwork ---
+
+export interface BroadcastReply {
+  address: string;
+  port: number;
+  text: string;
+}
+
+export const LocalNetwork = {
+  /** Un navegador no puede enviar UDP: responden los servidores que indique la simulación. */
+  async broadcast(options: {
+    port: number;
+    message: string;
+    timeoutMs?: number;
+  }): Promise<BroadcastReply[]> {
+    await new Promise((resolve) => setTimeout(resolve, options.timeoutMs ?? 1500));
+    return simulation.lanReplies;
+  },
+};
+
 // --- FileSystem ---
 
 const STORAGE_PREFIX = 'ps5fs:';

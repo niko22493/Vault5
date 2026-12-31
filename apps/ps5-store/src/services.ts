@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
-import { Downloads, FileSystem, Http } from '@ps5-react/core';
+import { Downloads, FileSystem, Http, LocalNetwork } from '@ps5-react/core';
 import type { HttpRequest } from './domain/api-client.ts';
+import { findServers, type FoundServer } from './domain/discovery.ts';
 import { SystemDownloader } from './domain/downloader.ts';
 import { FavoriteStore } from './domain/favorites.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, type QueueJob } from './domain/queue.ts';
+import { ServerLink, type ServerNotice } from './domain/server-link.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
 import type { FpkgInstallerAdapter } from './installer/types.ts';
 
@@ -14,6 +16,10 @@ export interface Services {
   queue: InstallQueue;
   favorites: FavoriteStore;
   updater: StoreUpdater;
+  link: ServerLink;
+  /** Servidores que responden en la red local. */
+  discover(): Promise<FoundServer[]>;
+  delay(ms: number): Promise<void>;
   /** Almacenamiento interno, o null si la consola no lo informa. */
   storage(): { total: number; free: number } | null;
   /** Nombre con el que la consola aparece en el panel del servidor. */
@@ -57,6 +63,9 @@ export function createServices(environment: Environment): Services {
     profiles,
     queue,
     favorites: new FavoriteStore(FileSystem),
+    link: new ServerLink(queue, delay),
+    discover: () => findServers((options) => LocalNetwork.broadcast(options)),
+    delay,
     updater: new StoreUpdater({
       version,
       titleId,
@@ -115,6 +124,11 @@ export function useFavorites(): { ids: readonly string[]; toggle: (gameId: strin
 export function useUpdater(): UpdaterState {
   const { updater } = useServices();
   return useSyncExternalStore(updater.subscribe, () => updater.state);
+}
+
+export function useNotice(): ServerNotice | null {
+  const { link } = useServices();
+  return useSyncExternalStore(link.subscribe, () => link.notice);
 }
 
 export function useJobs(): QueueJob[] {

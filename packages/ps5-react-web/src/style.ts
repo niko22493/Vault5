@@ -7,6 +7,12 @@ export interface GradientStop {
   offset: number;
 }
 
+/** El motor admite cuatro como mucho y descarta los demás sin avisar. */
+type GradientStops =
+  | [GradientStop, GradientStop]
+  | [GradientStop, GradientStop, GradientStop]
+  | [GradientStop, GradientStop, GradientStop, GradientStop];
+
 /** Subconjunto de estilos que documenta ps5-react. Las medidas son píxeles de la pantalla. */
 export interface Style {
   display?: 'flex' | 'none';
@@ -47,12 +53,19 @@ export interface Style {
   marginRight?: number;
   backgroundColor?: string;
   /** `angle` como en CSS: 90 va de izquierda a derecha y 180, de arriba abajo. */
-  backgroundGradient?: { type: 'linear'; angle: number; stops: GradientStop[] };
+  backgroundGradient?: { type: 'linear'; angle: number; stops: GradientStops };
   borderWidth?: number;
   borderColor?: string;
   borderRadius?: number;
+  borderTopLeftRadius?: number;
+  borderTopRightRadius?: number;
+  borderBottomLeftRadius?: number;
+  borderBottomRightRadius?: number;
+  /** Recorta el contenido con las esquinas redondeadas; `overflow` lo hace en rectángulo. */
+  roundedClip?: boolean;
+  transform?: ({ translateX: number } | { translateY: number })[];
   /** Degradado de `size` veces la caja que se ve solo a través del borde. */
-  borderGradient?: { type: 'radial'; width: number; size: number; stops: GradientStop[] };
+  borderGradient?: { type: 'radial'; width: number; size: number; stops: GradientStops };
   borderGradientAngle?: number;
   opacity?: number;
   zIndex?: number;
@@ -74,7 +87,8 @@ const SUPPORTED = new Set(
     'flex flexGrow flexShrink flexDirection flexWrap justifyContent alignItems alignSelf ' +
     'gap rowGap columnGap padding paddingTop paddingRight paddingBottom paddingLeft ' +
     'paddingHorizontal paddingVertical margin marginTop marginBottom marginLeft marginRight ' +
-    'backgroundColor borderWidth borderColor borderRadius opacity zIndex color fontFamily ' +
+    'backgroundColor borderWidth borderColor borderRadius borderTopLeftRadius borderTopRightRadius ' +
+    'borderBottomLeftRadius borderBottomRightRadius opacity zIndex color fontFamily ' +
     'fontSize fontWeight lineHeight letterSpacing textAlign'
   ).split(' '),
 );
@@ -116,6 +130,8 @@ export function toCss(style: StyleProp): CSSProperties {
     backgroundGradient,
     borderGradient,
     borderGradientAngle,
+    roundedClip,
+    transform,
     ...rest
   } = flatten(style);
   for (const key of Object.keys(rest)) {
@@ -139,6 +155,15 @@ export function toCss(style: StyleProp): CSSProperties {
       ? {}
       : {
           backgroundImage: `linear-gradient(${backgroundGradient.angle}deg, ${cssStops(backgroundGradient.stops)})`,
+        }),
+    ...(roundedClip ? { overflow: 'hidden' } : {}),
+    ...(transform === undefined
+      ? {}
+      : {
+          transform: transform
+            .flatMap((entry) => Object.entries(entry))
+            .map(([axis, value]) => `${axis}(${value}px)`)
+            .join(' '),
         }),
     ...(borderGradient === undefined ? {} : ringCss(borderGradient, borderGradientAngle)),
   };

@@ -68,16 +68,6 @@ describe('Catalog', () => {
     expect(catalog.state.items).toHaveLength(2);
   });
 
-  it('recorre los órdenes y vuelve al primero', async () => {
-    const { catalog } = setup(async () => []);
-    const seen: unknown[] = [];
-    for (let index = 0; index < 4; index += 1) {
-      await catalog.nextSort();
-      seen.push(catalog.state.filters.sort);
-    }
-    expect(seen).toEqual(['recent', 'score', 'size', 'title']);
-  });
-
   it('quitar filtros conserva el orden y la selección de juegos', async () => {
     const { catalog, queries } = setup(async () => []);
     await catalog.filter({ ids: ['a'], genre: 'Acción', platform: 'ps5', sort: 'size' });

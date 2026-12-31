@@ -12,7 +12,9 @@ export type IconName =
   | 'server'
   | 'search'
   | 'sliders'
-  | 'sort';
+  | 'sort'
+  | 'check'
+  | 'close';
 
 function shapes(name: IconName, tone: string): ReactNode {
   const line = {
@@ -70,6 +72,10 @@ function shapes(name: IconName, tone: string): ReactNode {
           <Circle cx={10} cy={16} r={2.6} {...line} />
         </>
       );
+    case 'check':
+      return <Path d="M5 12.5 L10 17.5 L19 7" {...line} />;
+    case 'close':
+      return <Path d="M6 6 L18 18 M18 6 L6 18" {...line} />;
     case 'sort':
       return <Path d="M4 6.5 L20 6.5 M4 12 L15 12 M4 17.5 L10 17.5" {...line} />;
   }

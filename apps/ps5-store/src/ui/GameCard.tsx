@@ -3,13 +3,10 @@ import { Pressable, Text, View } from '@ps5-react/core';
 import { memo } from 'react';
 import { formatBytes } from '../domain/format.ts';
 import { color, radius, type } from './theme.ts';
-import { Artwork, Ring, Score, useFocused } from './widgets.tsx';
-
-export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
+import { BoxArt, Ring, Score, coverHeight, useFocused } from './widgets.tsx';
 
 /** Alto de lo que va bajo la carátula: género, dos líneas de título y tamaño. */
 export const CARD_TEXT_HEIGHT = 148;
-export const coverHeight = (width: number) => Math.round((width * 4) / 3);
 
 export const GameCard = memo(function GameCard(props: {
   game: GameSummary;
@@ -33,17 +30,12 @@ export const GameCard = memo(function GameCard(props: {
       style={{ width }}
     >
       <View style={{ width, height: coverHeight(width) }}>
-        <Artwork
-          url={props.coverUrl}
-          title={game.title}
-          width={width}
-          height={coverHeight(width)}
-        />
+        <BoxArt url={props.coverUrl} title={game.title} platform={game.platform} width={width} />
         {focused ? <Ring corner={radius.cover} /> : null}
       </View>
       <View style={{ height: CARD_TEXT_HEIGHT, paddingTop: 14 }}>
         <Text numberOfLines={1} style={[type.small, { color: color.subtle }]}>
-          {game.genres[0] ?? PLATFORM_LABEL[game.platform]}
+          {game.genres[0] ?? 'Sin género'}
         </Text>
         <Text numberOfLines={2} style={[type.label, { color: focused ? color.text : color.soft }]}>
           {game.title}
