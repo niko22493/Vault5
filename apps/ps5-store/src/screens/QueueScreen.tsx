@@ -24,7 +24,7 @@ import {
 
 const LIST_WIDTH = 1230;
 const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
-const COVER = { width: 72, height: coverHeight(72) };
+const COVER = { width: 84, height: coverHeight(84) };
 const HEADING_HEIGHT = 84;
 
 /** Carátulas de los juegos de la cola. Las direcciones caducan, así que no se guardan con ella. */
@@ -51,9 +51,13 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
   return useMemo(
     () =>
       new Map(
-        games.map(({ id, coverPath, platform }): [string, Cover] => [
+        games.map(({ id, coverPath, coverRatio, platform }): [string, Cover] => [
           id,
-          { url: client && coverPath !== null ? client.url(coverPath) : null, platform },
+          {
+            url: client && coverPath !== null ? client.url(coverPath) : null,
+            ratio: coverRatio,
+            platform,
+          },
         ]),
       ),
     [games, client],
@@ -62,6 +66,7 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
 
 interface Cover {
   url: string | null;
+  ratio: number | null;
   platform: Platform;
 }
 

@@ -9,6 +9,7 @@ import type {
   Platform,
 } from '@vault5/contracts';
 import { hashToken, newToken, type SecretBox } from './crypto.ts';
+import { imageRatio } from './pkg-metadata.ts';
 import { providerFor, type SourceKind } from './providers/registry.ts';
 
 /**
@@ -107,6 +108,11 @@ export const MIGRATIONS = [
      UNIQUE (source_id, path)
    ) STRICT;
    CREATE INDEX addons_game ON addons (game_id);`,
+  // Las fichas con carátula de PlayStation Store se vuelven a pedir: ahora se usa la cuadrada.
+  `ALTER TABLE covers ADD COLUMN ratio REAL;
+   UPDATE covers SET ratio = image_ratio(data);
+   UPDATE games SET info_checked_at = NULL
+     WHERE id IN (SELECT game_id FROM covers WHERE origin = 'provider');`,
 ];
 
 export type UserRole = 'admin' | 'user';
@@ -185,6 +191,8 @@ export interface Game extends PackageFile {
   infoCheckedAt: string | null;
   coverUpdatedAt: number | null;
   coverOrigin: ImageOrigin | null;
+  /** Ancho entre alto. */
+  coverRatio: number | null;
   /** Fondo o, si no hay, la primera captura. */
   backdropId: string | null;
   /** Se ha mirado dentro del paquete que es un juego y no una actualización o un DLC. */
@@ -197,7 +205,14 @@ export type NewGame = Pick<Game, 'sourceId' | 'path' | 'title' | 'platform'> &
 export type GameChanges = Partial<
   Omit<
     Game,
-    'id' | 'sourceId' | 'addedAt' | 'coverUpdatedAt' | 'coverOrigin' | 'backdropId' | 'classified'
+    | 'id'
+    | 'sourceId'
+    | 'addedAt'
+    | 'coverUpdatedAt'
+    | 'coverOrigin'
+    | 'coverRatio'
+    | 'backdropId'
+    | 'classified'
   >
 >;
 
@@ -258,7 +273,7 @@ const GAME_ORDER: Record<GameSort, string> = {
 };
 
 const SELECT_GAME = `SELECT games.*, covers.updated_at AS cover_updated_at,
-    covers.origin AS cover_origin,
+    covers.origin AS cover_origin, covers.ratio AS cover_ratio,
     (SELECT id FROM media WHERE media.game_id = games.id
       ORDER BY kind = 'backdrop' DESC, position LIMIT 1) AS backdrop_id
   FROM games LEFT JOIN covers ON covers.game_id = games.id`;
@@ -286,6 +301,7 @@ function toGame(row: Row): Game {
     infoCheckedAt: row.info_checked_at as string | null,
     coverUpdatedAt: row.cover_updated_at as number | null,
     coverOrigin: row.cover_origin as ImageOrigin | null,
+    coverRatio: row.cover_ratio as number | null,
     backdropId: row.backdrop_id as string | null,
     classified: row.classified === 1,
   };
@@ -327,6 +343,8 @@ export class Store {
     this.db.exec(
       'PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;',
     );
+    // La usa una migración, para las carátulas que ya estaban guardadas.
+    this.db.function('image_ratio', (data) => imageRatio(data as Uint8Array));
     this.migrate();
   }
 
@@ -523,7 +541,7 @@ export class Store {
 
   /** Juegos sin información: los nunca buscados o, con `retry`, también los que no se encontraron. */
   gamesWithoutInfo(retry: boolean): string[] {
-    const filter = retry ? "description = ''" : 'info_checked_at IS NULL';
+    const filter = `info_checked_at IS NULL${retry ? " OR description = ''" : ''}`;
     return this.all(`SELECT id FROM games WHERE ${filter} ORDER BY added_at DESC`).map(
       (row) => row.id as string,
     );
@@ -667,14 +685,15 @@ export class Store {
 
   setCover(gameId: string, { mime, data }: ImageData, origin: ImageOrigin): void {
     this.run(
-      `INSERT INTO covers (game_id, mime, data, updated_at, origin) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO covers (game_id, mime, data, updated_at, origin, ratio) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (game_id) DO UPDATE SET mime = excluded.mime, data = excluded.data,
-         updated_at = excluded.updated_at, origin = excluded.origin`,
+         updated_at = excluded.updated_at, origin = excluded.origin, ratio = excluded.ratio`,
       gameId,
       mime,
       data,
       Date.now(),
       origin,
+      imageRatio(data),
     );
   }
 

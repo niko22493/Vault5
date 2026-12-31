@@ -68,7 +68,12 @@ function fakeStore(products: Record<string, FakeProduct>, status = 200) {
             descriptions: [{ type: 'LONG', value: 'Texto de la web.' }],
             localizedGenres: [{ value: 'Puzles' }],
             starRating: { averageRating: 4.5 },
-            personalizedMeta: { media: [{ role: 'PORTRAIT_BANNER', url: image('cover.png') }] },
+            personalizedMeta: {
+              media: [
+                { role: 'PORTRAIT_BANNER', url: image('vertical.png') },
+                { role: 'MASTER', url: image('cover.png') },
+              ],
+            },
           },
         },
       }),
@@ -270,9 +275,36 @@ describe('almacén', () => {
       description: '',
       genres: [],
       coverOrigin: 'package',
+      coverRatio: 1,
     });
     expect(store.getGame('subida')?.coverOrigin).toBe('user');
     expect(store.getCover('subida')?.data.equals(PNG)).toBe(true);
+  });
+
+  it('vuelve a pedir las fichas con carátula de PlayStation Store anteriores a la 0.7', () => {
+    const file = join(root, 'vault5.sqlite');
+    const old = new DatabaseSync(file);
+    for (const sql of MIGRATIONS.slice(0, 3)) old.exec(sql);
+    old.exec(`PRAGMA user_version = 3;
+      INSERT INTO sources (id, name, kind, config, created_at) VALUES ('s', 'D', 'local', '', '');`);
+    for (const origin of ['provider', 'user']) {
+      old
+        .prepare(
+          `INSERT INTO games (id, source_id, path, title, platform, added_at, description,
+             info_checked_at) VALUES (?, 's', ?, '', 'ps4', '', 'Texto', '2026-01-01')`,
+        )
+        .run(origin, origin);
+      old
+        .prepare(
+          'INSERT INTO covers (game_id, mime, data, updated_at, origin) VALUES (?, ?, ?, 0, ?)',
+        )
+        .run(origin, 'image/png', PNG, origin);
+    }
+    old.close();
+
+    store = new Store(file, box);
+    expect(store.gamesWithoutInfo(true)).toEqual(['provider']);
+    expect(store.getGame('provider')).toMatchObject({ description: 'Texto', coverRatio: 1 });
   });
 
   it('compone Descubrir con lo reciente, lo valorado y los géneros', () => {

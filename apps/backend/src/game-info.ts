@@ -295,7 +295,8 @@ export class PlayStationInfoProvider implements GameInfoProvider {
     const listed = product?.mediaList?.screenshots ?? [];
     const shots = listed.length > 0 ? listed : media.filter((item) => item.role === 'SCREENSHOT');
     const [cover, backdrop, ...screenshots] = await Promise.all([
-      this.image(role('PORTRAIT_BANNER') ?? role('MASTER') ?? image(10), COVER_WIDTH, signal),
+      // La cuadrada es la que más se parece a la portada de la caja.
+      this.image(role('MASTER') ?? image(10) ?? role('PORTRAIT_BANNER'), COVER_WIDTH, signal),
       this.image(
         image(12) ?? image(13) ?? role('GAMEHUB_COVER_ART') ?? role('BACKGROUND'),
         BACKDROP_WIDTH,

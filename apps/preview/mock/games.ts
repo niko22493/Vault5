@@ -104,7 +104,7 @@ function addonsOf(id: string, index: number): Addon[] {
 
 export type MockGame = Omit<
   GameDetail,
-  'coverPath' | 'backdropPath' | 'screenshots' | 'downloadPath' | 'sha256'
+  'coverPath' | 'coverRatio' | 'backdropPath' | 'screenshots' | 'downloadPath' | 'sha256'
 >;
 
 export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], index) => {

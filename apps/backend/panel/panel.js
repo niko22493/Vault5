@@ -175,6 +175,9 @@ const SORTS = [
 ];
 const platformName = (platform) => new Map(PLATFORMS).get(platform);
 
+/** Si la imagen encaja casi entera, llena el hueco; si no, se ve completa y con márgenes. */
+const fillsCover = (ratio) => ratio !== null && ratio > 0.83 && ratio < 1.03;
+
 /** Como la caja del juego: la franja de la consola arriba y la carátula debajo. */
 const cover = (game) =>
   h(
@@ -186,7 +189,12 @@ const cover = (game) =>
       h('img', { src: `/admin/${game.platform}.svg`, alt: platformName(game.platform) }),
     ),
     game.coverPath
-      ? h('img', { src: game.coverPath, alt: '', loading: 'lazy' })
+      ? h('img', {
+          class: fillsCover(game.coverRatio) ? 'fill' : '',
+          src: game.coverPath,
+          alt: '',
+          loading: 'lazy',
+        })
       : h('span', { class: 'untitled' }, game.title),
   );
 

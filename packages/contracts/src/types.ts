@@ -28,6 +28,8 @@ export interface GameSummary {
   sizeBytes: number | null;
   /** Ruta relativa al servidor, firmada y con caducidad: `<Image>` no admite cabeceras. */
   coverPath: string | null;
+  /** Ancho entre alto de la carátula. */
+  coverRatio: number | null;
   /** Imagen apaisada para los fondos, también firmada. */
   backdropPath: string | null;
   /** Texto breve; vacío si no se conoce. */

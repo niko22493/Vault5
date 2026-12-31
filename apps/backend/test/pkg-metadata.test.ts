@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_IMAGE_BYTES,
   consoleImageMime,
+  imageRatio,
   metadataFromFileName,
   readPackageMetadata,
 } from '../src/pkg-metadata.ts';
@@ -112,6 +113,9 @@ describe('consoleImageMime', () => {
 
   it('se guía por el contenido', () => {
     expect(consoleImageMime(PNG)).toBe('image/png');
+    expect(imageRatio(PNG)).toBe(1);
+    expect(imageRatio(jpeg(600, 900))).toBeCloseTo(2 / 3);
+    expect(imageRatio(Buffer.from('nada'))).toBeNull();
     expect(consoleImageMime(jpeg(1920, 1080))).toBe('image/jpeg');
     expect(consoleImageMime(Buffer.from('<svg onload="alert(1)"></svg>'))).toBeNull();
     expect(consoleImageMime(Buffer.from([0xff, 0xd8, 0xff]))).toBeNull();

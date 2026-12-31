@@ -59,6 +59,14 @@ function count(fields: Fields, key: string, path: string): number {
   return value;
 }
 
+function ratio(fields: Fields, key: string, path: string): number {
+  const value = fields[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new ContractError(`${path}.${key}`, 'una proporción');
+  }
+  return value;
+}
+
 function oneOf<T extends string>(
   fields: Fields,
   key: string,
@@ -122,6 +130,7 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
     platform: oneOf(fields, 'platform', PLATFORMS, path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
     coverPath: fields.coverPath === null ? null : serverPath(fields, 'coverPath', path),
+    coverRatio: optional(ratio, fields, 'coverRatio', path),
     backdropPath: optional(serverPath, fields, 'backdropPath', path),
     description: optional(string, fields, 'description', path) ?? '',
     genres: optional(strings, fields, 'genres', path) ?? [],

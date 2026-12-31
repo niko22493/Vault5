@@ -289,19 +289,26 @@ const BAND = { ps4: '#0b57b0', ps5: '#f5f5f6' } as const;
 
 const bandHeight = (width: number) => Math.round(width * 0.17);
 
-/** Alto de la franja más el de la imagen, que en PlayStation Store es de 2:3. */
-export const coverHeight = (width: number) => bandHeight(width) + Math.round(width * 1.5);
+/** Como la portada de la caja: 4:5 con la franja incluida. */
+export const coverHeight = (width: number) => Math.round(width * 1.25);
 
-/** La franja de la consola y, debajo, la carátula entera. Esquinas rectas, como la caja del juego. */
+/** Lo más que se recorta una carátula para llenar el hueco. Si haría falta más, se ve entera. */
+const MAX_CROP = 0.1;
+
+/** La franja de la consola y la carátula debajo. Esquinas rectas, como la caja del juego. */
 export function BoxArt(props: {
   url: string | null;
+  /** Ancho entre alto de la imagen; null si no se sabe. */
+  ratio: number | null;
   title: string;
   platform: Platform;
   width: number;
 }) {
-  const { url, title, platform, width } = props;
+  const { url, ratio, title, platform, width } = props;
   const height = coverHeight(width);
   const band = bandHeight(width);
+  const slot = width / (height - band);
+  const fits = ratio !== null && Math.min(ratio / slot, slot / ratio) >= 1 - MAX_CROP;
   // En una miniatura no cabe ninguno: basta el color.
   const logo = PLATFORM_LOGOS[platform].find((item) => item.height <= width * 0.1);
   return (
@@ -319,7 +326,14 @@ export function BoxArt(props: {
           <Image source={logo.source} style={{ width: logo.width, height: logo.height }} />
         )}
       </View>
-      <Artwork url={url} title={title} width={width} height={height - band} corner={0} whole />
+      <Artwork
+        url={url}
+        title={title}
+        width={width}
+        height={height - band}
+        corner={0}
+        whole={!fits}
+      />
     </View>
   );
 }

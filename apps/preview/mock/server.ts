@@ -56,6 +56,9 @@ export function hashOf(size: number): string {
   return digest;
 }
 
+/** Casi todas cuadradas, como en PlayStation Store; alguna vertical, para ver también ese caso. */
+const coverSize = (index: number) => ({ width: 800, height: index % 9 === 4 ? 1200 : 800 });
+
 const toSummary = (game: MockGame): GameSummary => ({
   id: game.id,
   title: game.title,
@@ -68,6 +71,7 @@ const toSummary = (game: MockGame): GameSummary => ({
   addedAt: game.addedAt,
   // Uno de cada nueve va sin carátula, para ver también ese caso.
   coverPath: GAMES.indexOf(game) % 9 === 8 ? null : `/api/v1/games/${game.id}/cover?exp=0&sig=mock`,
+  coverRatio: coverSize(GAMES.indexOf(game)).width / coverSize(GAMES.indexOf(game)).height,
   backdropPath: hasInfo(GAMES.indexOf(game)) ? mediaPath(game, 0) : null,
   description: game.description,
   genres: game.genres,
@@ -332,7 +336,7 @@ export function createMockServer(): MockServer {
         .writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' })
         .end(
           resource === 'cover'
-            ? sceneSvg(index, 0, 600, 900, game.title)
+            ? sceneSvg(index, 0, coverSize(index).width, coverSize(index).height, game.title)
             : sceneSvg(index, Number(shot), 1920, 1080),
         );
     }

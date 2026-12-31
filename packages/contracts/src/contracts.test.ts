@@ -47,6 +47,7 @@ describe('validadores', () => {
     platform: 'ps4',
     sizeBytes: 10,
     coverPath: null,
+    coverRatio: null,
     backdropPath: null,
     description: 'Una demo.',
     genres: ['Acción'],

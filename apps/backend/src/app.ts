@@ -287,6 +287,7 @@ export function createApp(options: AppOptions): App {
     platform: game.platform,
     sizeBytes: game.sizeBytes,
     coverPath: coverPath(game),
+    coverRatio: game.coverRatio,
     backdropPath: game.backdropId === null ? null : mediaPath(game, game.backdropId),
     description: game.description,
     genres: game.genres,

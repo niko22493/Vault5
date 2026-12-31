@@ -34,7 +34,7 @@ import {
   useFocused,
 } from '../ui/widgets.tsx';
 
-const COVER_WIDTH = 312;
+const COVER_WIDTH = 360;
 const COLUMN = 1060;
 const BACKDROP = { left: 320, width: screen.width - 320, height: 760 };
 const SHOT = { width: 480, height: 270 };
@@ -369,6 +369,7 @@ export function GameScreen(props: {
         >
           <BoxArt
             url={imageUrl(summary.coverPath)}
+            ratio={summary.coverRatio}
             title={summary.title}
             platform={summary.platform}
             width={COVER_WIDTH}

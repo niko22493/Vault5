@@ -24,6 +24,11 @@ export interface PackageMetadata {
   backdrop: Buffer | null;
 }
 
+interface ImageSize {
+  width: number;
+  height: number;
+}
+
 const HEADER_BYTES = 0x80;
 const ENTRY_BYTES = 32;
 const MAX_ENTRIES = 4096;
@@ -202,16 +207,32 @@ export async function readPackageMetadata(
   return result;
 }
 
-function jpegPixels(data: Buffer): number {
+function jpegSize(data: Buffer): ImageSize | null {
   for (let at = 2; at + 9 < data.length && data[at] === 0xff;) {
     const marker = data[at + 1] as number;
     // SOF0 a SOF15, salvo las tablas DHT, JPG y DAC, que comparten el rango.
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      return data.readUInt16BE(at + 5) * data.readUInt16BE(at + 7);
+      return { width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5) };
     }
     at += 2 + data.readUInt16BE(at + 2);
   }
-  return 0;
+  return null;
+}
+
+const isPng = (data: Buffer) => data.readUInt32BE(0) === 0x89504e47;
+
+/** Tamaño de un PNG o un JPEG de al menos 24 bytes, o null si no se encuentra. */
+function imageSize(data: Buffer): ImageSize | null {
+  return isPng(data)
+    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+    : jpegSize(data);
+}
+
+/** Ancho entre alto de una imagen guardada, o null si no se sabe. */
+export function imageRatio(image: Uint8Array): number | null {
+  const data = Buffer.from(image.buffer, image.byteOffset, image.byteLength);
+  const size = data.length < 24 ? null : imageSize(data);
+  return size && size.width > 0 && size.height > 0 ? size.width / size.height : null;
 }
 
 /**
@@ -220,9 +241,10 @@ function jpegPixels(data: Buffer): number {
  */
 export function consoleImageMime(data: Buffer): 'image/png' | 'image/jpeg' | null {
   if (data.length < 24 || data.length > MAX_IMAGE_BYTES) return null;
-  const png = data.readUInt32BE(0) === 0x89504e47;
+  const png = isPng(data);
   if (!png && data.readUInt32BE(0) >>> 8 !== 0xffd8ff) return null;
-  const pixels = png ? data.readUInt32BE(16) * data.readUInt32BE(20) : jpegPixels(data);
+  const { width, height } = imageSize(data) ?? { width: 0, height: 0 };
+  const pixels = width * height;
   if (pixels === 0 || pixels > MAX_IMAGE_PIXELS) return null;
   return png ? 'image/png' : 'image/jpeg';
 }

@@ -30,7 +30,13 @@ export const GameCard = memo(function GameCard(props: {
       style={{ width }}
     >
       <View style={{ width, height: coverHeight(width) }}>
-        <BoxArt url={props.coverUrl} title={game.title} platform={game.platform} width={width} />
+        <BoxArt
+          url={props.coverUrl}
+          ratio={game.coverRatio}
+          title={game.title}
+          platform={game.platform}
+          width={width}
+        />
         {focused ? <Ring corner={0} /> : null}
       </View>
       <View style={{ height: CARD_TEXT_HEIGHT, paddingTop: 14 }}>
