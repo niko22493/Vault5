@@ -2,6 +2,22 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.8.0](https://github.com/niko22493/Vault5/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Novedades
+
+* **backend:** avisa de los paquetes que ya no están en su origen, y deja de ofrecerlos a las consolas ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+* **backend:** escanea los orígenes cada cierto tiempo y conserva la ficha de los paquetes movidos ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+* **tienda:** marca los juegos instalados y avisa de los que tienen una versión más nueva ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+* **tienda:** modo directo en pruebas, que instala mientras descarga sin guardar antes el paquete ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+* **tienda:** pausa las descargas, las continúa al volver a abrirse, evita el reposo y avisa al terminar ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+
+
+### Correcciones
+
+* **backend:** un disco desconectado ya no vacía el catálogo al escanear ([34fc7fb](https://github.com/niko22493/Vault5/commit/34fc7fbcabfdf320e98215d181d6a087b5e75fd1))
+
 ## [0.7.0](https://github.com/niko22493/Vault5/compare/v0.6.1...v0.7.0) (2026-12-31)
 
 
