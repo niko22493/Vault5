@@ -9,7 +9,10 @@
 
    ```powershell
    New-NetFirewallRule -DisplayName 'Vault5' -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
+   New-NetFirewallRule -DisplayName 'Vault5 (búsqueda)' -Direction Inbound -Protocol UDP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
    ```
+
+   La segunda regla es para que la consola lo encuentre sola. Sin ella hay que escribir la dirección.
 
 4. Arranca como indica el README y abre `http://IP-DE-TU-PC:8787` desde el móvil. Si carga ahí, la
    consola también llegará.
@@ -58,6 +61,40 @@ volumes:
 Define `NAS_USER` y `NAS_PASSWORD` en `.env`, y crea una carpeta `nas` vacía dentro de tu biblioteca:
 al ser de solo lectura, Docker no puede crearla.
 
+## Actualizaciones y DLC
+
+Al escanear, los paquetes de PS4 que son una actualización o un DLC se asocian al juego que tiene su
+mismo ID. Los que no encuentran su juego aparecen en **Biblioteca** para que elijas de cuál son.
+
+En los de PS5 se decide por el nombre del fichero, si incluye palabras como «update» o «DLC». Si alguno
+entra como juego sin serlo, abre su página, pulsa **Es una actualización o un DLC** y elige el juego.
+También puedes añadirlos por su ruta desde la página del juego, con **Añadir actualización o DLC**.
+
+La consola ofrece todo lo asociado al pulsar **Instalar**, y lo instala en orden: primero el juego, luego
+la actualización y por último los DLC.
+
+## Cuentas
+
+| Tipo          | Consola                      | Panel web                               |
+| ------------- | ---------------------------- | --------------------------------------- |
+| Administrador | Ver la biblioteca e instalar | Todo                                    |
+| Usuario       | Ver la biblioteca e instalar | Solo aprobar el código QR de su consola |
+
+Todas las cuentas ven los mismos juegos. Se gestionan en **Cuentas**, y al borrar una se desconectan
+sus consolas.
+
+El primer administrador sale de `VAULT5_ADMIN_USER` y `VAULT5_ADMIN_PASSWORD`. Si cambias la contraseña en
+el panel, se respeta. Si la olvidas, escribe otra en `.env` y ejecuta `docker compose up -d`.
+
+## Consolas
+
+- **Búsqueda en la red.** El servidor responde en el puerto 8787 UDP con su nombre, versión y puerto. La
+  consola y el servidor deben estar en la misma red, porque los routers no reenvían esa búsqueda. Con
+  `VAULT5_DISCOVERY=off` no responde.
+- **Instalar a distancia.** En la página de un juego, **Instalar en la consola** lo envía a la PS5. La
+  consola lo recoge en unos segundos si Vault5 está abierto; si no, al abrirlo. El avance se ve en
+  **Consolas**.
+
 ## Fichas de los juegos
 
 La descripción, los géneros, la compañía, el año, la nota y las imágenes se pueden escribir a mano en la
@@ -87,7 +124,7 @@ página de cada juego o buscar en PlayStation Store, que no pide cuenta ni clave
 
 El servidor busca en GitHub si hay una versión nueva de la aplicación de la consola. Si la hay, descarga
 el `.pkg`, comprueba que su SHA-256 es el que publica GitHub, lo guarda y se lo ofrece a las consolas
-emparejadas. Así la PS5 no necesita salir a Internet.
+conectadas. Así la PS5 no necesita salir a Internet.
 
 - Consulta cuando se abre la tienda, como mucho una vez por hora. A GitHub no se le envía nada del
   catálogo; solo ve la dirección IP del servidor.
@@ -119,14 +156,15 @@ location / {
 
 - **Red local.** El tráfico va por HTTP, sin cifrar. Vale para una red de confianza. No abras el puerto
   8787 en el router: hacia Internet usa siempre un dominio con HTTPS.
-- **Panel.** `VAULT5_ADMIN_TOKEN` da control total. Si no necesitas administrar desde fuera, bloquea
-  `/admin` y `/api/v1/admin` en el proxy.
-- **Consolas.** Cada una recibe un token propio que solo permite leer el catálogo y descargar. El
-  código para obtenerlo sirve una vez y caduca a los 10 minutos.
+- **Panel.** Una cuenta de administrador da control total. Si no necesitas administrar desde fuera,
+  bloquea `/api/v1/admin` en el proxy. `/admin` hace falta para aprobar códigos QR.
+- **Contraseñas.** Se guardan con scrypt. Tras varios intentos fallidos hay que esperar.
+- **Consolas.** Cada una recibe un token propio que solo permite leer el catálogo, descargar e informar
+  de lo que instala. El código QR sirve una vez, caduca a los 10 minutos y solo vale cuando alguien lo aprueba.
 - **Credenciales de los orígenes.** Se guardan cifradas con `VAULT5_SECRET_KEY` y la API nunca las
   devuelve.
 - **En la PS5** el token se guarda en un fichero sin cifrar, porque `ps5-react` no documenta ningún
-  almacén seguro. Si pierdes la consola, revócala en el panel.
+  almacén seguro. Si pierdes la consola, desconéctala en el panel.
 
 ## Mantenimiento
 
@@ -137,7 +175,12 @@ git pull
 docker compose up -d --build
 ```
 
-Copiar los datos (catálogo, orígenes y consolas). Para el servidor un momento para que la copia sea
+Con la imagen de Docker Hub: `docker compose pull` y `docker compose up -d`.
+
+**De la 0.4.0 o anterior a la 0.5.0:** antes de actualizar, cambia en `.env` `VAULT5_ADMIN_TOKEN` por
+`VAULT5_ADMIN_USER` y `VAULT5_ADMIN_PASSWORD`. El catálogo se conserva y las consolas siguen conectadas.
+
+Copiar los datos (catálogo, orígenes, cuentas y consolas). Para el servidor un momento para que la copia sea
 coherente:
 
 ```sh
@@ -153,23 +196,31 @@ Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más
 ## API
 
 Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…" } }`. Las rutas de la
-consola piden `Authorization: Bearer <token de la consola>` y las de administración, el de
-`VAULT5_ADMIN_TOKEN`.
+consola piden `Authorization: Bearer <token de la consola>` y las de administración, el que devuelve
+`POST /api/v1/login` a un administrador.
 
 | Método y ruta                                | Acceso  | Uso                                                                   |
 | -------------------------------------------- | ------- | --------------------------------------------------------------------- |
 | `GET /api/v1/health`                         | Público | Estado, nombre y versión                                              |
-| `POST /api/v1/pair`                          | Código  | Cambia un código de emparejado por un token                           |
+| `POST /api/v1/login`                         | Público | Inicia sesión en el panel con usuario y contraseña                    |
+| `GET`, `DELETE /api/v1/session`              | Sesión  | Quién ha entrado, y salir                                             |
+| `POST /api/v1/console/login`                 | Público | Token para una consola, con usuario y contraseña                      |
+| `POST /api/v1/console/login-requests`        | Público | Pide un código QR. Con `/claim`, recoge el token cuando se aprueba    |
+| `GET`, `POST /api/v1/login-requests/:code`   | Sesión  | Qué consola lo pide, y aprobarla o rechazarla                         |
+| `POST /api/v1/console/sync`                  | Consola | Informa de sus instalaciones y recoge las pedidas en el panel         |
 | `GET /api/v1/discover`                       | Consola | Destacados y filas de Descubrir                                       |
 | `GET /api/v1/genres`                         | Consola | Géneros y cuántos juegos tiene cada uno                               |
 | `GET /api/v1/games`                          | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `sort`, `page`, `pageSize` |
 | `GET /api/v1/games/:id`                      | Consola | Ficha                                                                 |
 | `GET`, `HEAD /api/v1/games/:id/download`     | Consola | Paquete, con `Range`, `If-Range` y `ETag`                             |
+| `GET`, `HEAD /api/v1/addons/:id/download`    | Consola | Actualización o DLC                                                   |
 | `GET /api/v1/games/:id/cover`                | Firma   | Carátula, con la dirección firmada que da el catálogo                 |
 | `GET /api/v1/games/:id/media/:mediaId`       | Firma   | Fondo o captura                                                       |
 | `GET /api/v1/store/update`                   | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar        |
 | `GET`, `HEAD /api/v1/store/package/:version` | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                          |
-| `/api/v1/admin/sources`, `games`, `devices`  | Admin   | Orígenes, juegos y consolas                                           |
+| `/api/v1/admin/sources`, `games`, `addons`   | Admin   | Orígenes, juegos, actualizaciones y DLC                               |
+| `/api/v1/admin/devices`, `users`             | Admin   | Consolas y cuentas                                                    |
+| `POST /api/v1/admin/devices/:id/installs`    | Admin   | Instala un juego en una consola                                       |
 | `GET`, `POST /api/v1/admin/info`             | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                      |
 | `/api/v1/admin/jobs`, `events`               | Admin   | Trabajos y su progreso en directo (SSE)                               |
 

@@ -16,8 +16,12 @@ los descarga e instala con el mando.
 - **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
 - **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
 - **Favoritos y descargas:** cola con progreso, reanudación, comprobación del hash y espacio libre.
+- **Actualizaciones y DLC:** se asocian a cada juego y eliges cuáles instalar.
+- **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
+  QR o con usuario y contraseña.
+- **Panel web:** orígenes, cuentas, edición de fichas con búsqueda opcional en PlayStation Store, e
+  instalaciones a distancia en una consola conectada.
 - **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.
-- **Panel web:** orígenes, consolas y edición de fichas, con búsqueda opcional en PlayStation Store.
 
 ## Arquitectura
 
@@ -48,7 +52,11 @@ La consola nunca ve las credenciales de tus orígenes: siempre descarga a travé
 
 ## Arrancar el servidor con Docker
 
-Necesitas Docker con Compose.
+Necesitas Docker con Compose. La imagen está en
+[Docker Hub](https://hub.docker.com/r/niko22493/vault5): en [docs/docker-hub.md](docs/docker-hub.md) tienes
+el `docker-compose.yml` para usarla sin clonar nada y todas las variables.
+
+Para compilarla desde este repositorio:
 
 1. Copia la configuración de ejemplo:
 
@@ -56,8 +64,8 @@ Necesitas Docker con Compose.
    cp .env.example .env
    ```
 
-2. Genera dos valores aleatorios, ejecutando esto dos veces, y ponlos en `VAULT5_ADMIN_TOKEN` y
-   `VAULT5_SECRET_KEY` dentro de `.env`:
+2. En `.env`, escribe la contraseña del administrador en `VAULT5_ADMIN_PASSWORD` y, en
+   `VAULT5_SECRET_KEY`, un valor aleatorio como el que da este comando:
 
    ```sh
    docker run --rm node:26-slim node -p "crypto.randomBytes(32).toString('hex')"
@@ -69,15 +77,15 @@ Necesitas Docker con Compose.
    docker compose up -d --build
    ```
 
-4. Abre `http://IP-DEL-SERVIDOR:8787` y entra con `VAULT5_ADMIN_TOKEN`.
+4. Abre `http://IP-DEL-SERVIDOR:8787` y entra con el usuario `admin` y esa contraseña.
 5. En **Orígenes**, añade uno, pulsa **Probar** y luego **Escanear**. Los juegos aparecerán en
    **Biblioteca**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su
    ruta.
 6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, géneros y capturas. Envía los
    ID y títulos a PlayStation Store: [más detalles](docs/servidor.md#fichas-de-los-juegos).
 
-En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, copias de seguridad,
-actualizaciones y seguridad.
+En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, las cuentas, los DLC, copias de
+seguridad, actualizaciones y seguridad.
 
 ## Instalar la aplicación en la PS5
 
@@ -92,8 +100,13 @@ usabas la carpeta `PPSA99105` de la 0.3.0 o anterior, bórrala antes. Todo esto 
 
 ## Conectar la PS5
 
-En el panel web, abre **Consolas** y pulsa **Emparejar consola** para obtener un código. En la PS5, ve
-a **Servidores**, elige **Añadir servidor** y escribe la dirección y el código:
+Al abrir la tienda aparecen los servidores de tu red. Elige el tuyo y entra de una de estas dos formas:
+
+- **Código QR:** escanéalo con el móvil, inicia sesión y pulsa **Conectar**. También puedes escribir el
+  código a mano en **Consolas > Conectar consola**, en el panel web.
+- **Usuario y contraseña:** escríbelos con el mando.
+
+Si no aparece, o si está detrás de un dominio, elige **Escribir la dirección**:
 
 | Dónde está el servidor | Qué escribir          | Requisitos                                   |
 | ---------------------- | --------------------- | -------------------------------------------- |
@@ -101,7 +114,7 @@ a **Servidores**, elige **Añadir servidor** y escribe la dirección y el códig
 | Detrás de un dominio   | `vault.midominio.com` | HTTPS mediante un proxy inverso              |
 
 Fuera de la red local solo se admite HTTPS. Puedes guardar varios servidores y cambiar entre ellos.
-Si pierdes una consola, revócala en el mismo apartado del panel.
+Si pierdes una consola, desconéctala en el apartado **Consolas** del panel.
 
 Para usar un dominio, apunta su DNS al servidor, define `VAULT5_DOMAIN` en `.env` y arranca con Caddy,
 que obtiene el certificado:
@@ -134,7 +147,7 @@ del instalador.
 También puedes conectar un DualSense por USB o Bluetooth y pulsar cualquier botón.
 
 Para probar contra tu servidor en lugar del simulado, añade
-`VAULT5_CORS_ORIGINS=http://localhost:5173` a su `.env`, reinícialo y emparéjalo desde **Servidores**.
+`VAULT5_CORS_ORIGINS=http://localhost:5173` a su `.env`, reinícialo y conéctalo desde **Servidores**.
 
 Esta vista previa dibuja con el navegador, así que puede haber diferencias con la consola. La nativa
 de `ps5-react` usa el motor real y funciona en macOS, Linux y Windows con WSL 2:

@@ -2,7 +2,7 @@
 
 La tienda está escrita contra la API documentada de [ps5-react](https://github.com/JVK3R/ps5-react)
 0.2.0. La versión 0.1.0 se ha probado en una consola con **firmware 14.23, kstuff y ShadowMount+**:
-arranca, se empareja con el servidor, descarga e instala un paquete pequeño de PS4. En la misma consola
+arranca, se conecta al servidor, descarga e instala un paquete pequeño de PS4. En la misma consola
 también se ha probado como paquete instalable. Esta página explica cómo instalarla, cómo compilarla y qué
 falta por comprobar.
 
@@ -15,7 +15,7 @@ La consola necesita un entorno homebrew activo con dos cosas:
   disco, y después para instalar.
 
 1. Si tenías la tienda en una carpeta (0.3.0 o anterior), borra `/data/homebrew/PPSA99105` y quita su
-   icono. No deben convivir dos copias de la misma aplicación. Puede que tengas que emparejarla otra vez.
+   icono. No deben convivir dos copias de la misma aplicación. Puede que tengas que conectarla otra vez.
 2. Descarga el `.pkg` de la [última versión](https://github.com/niko22493/Vault5/releases/latest) e
    instálalo con el instalador de paquetes que uses.
 3. Abre **Vault5** y conéctala a tu servidor.
@@ -33,6 +33,14 @@ Por dentro, una aplicación no puede instalarse a sí misma: la tienda envía al
 [store_updater.c](../apps/ps5-store/payloads/store_updater.c), que espera a que se cierre, instala el
 paquete y la abre. Ese programa tiene todos los permisos, así que solo acepta un paquete con el ID de la
 tienda y en una ruta fija.
+
+### Seguir la instalación
+
+ps5-react deja de informar cuando el juego ya se puede abrir, aunque la consola siga copiando. Para
+mostrar el avance hasta el final, la tienda envía al cargador
+[install_monitor.c](../apps/ps5-store/payloads/install_monitor.c), que solo lee el estado del instalador
+y lo escribe en `/data/vault5/install`. Si no arranca, la instalación termina igual y la tienda muestra el
+avance que da ps5-react.
 
 ## Compilar
 
@@ -136,7 +144,7 @@ Avanza en este orden y para en el primer fallo, que así queda localizado:
 | --------------------------------------- | ------------------------------------ |
 | Se abre y se ven bien las tildes        | Compilación, fuentes y registro      |
 | Responden cruceta, botones, L1, R1 y L2 | Mando y foco                         |
-| Encuentra el servidor y lo empareja     | Red, teclado y permisos de disco     |
+| Encuentra el servidor y se conecta      | Red, teclado y permisos de disco     |
 | Descubrir muestra carátulas             | API e imágenes                       |
 | Descarga un paquete pequeño             | Escritura en `/data/vault5/packages` |
 | Cierra y abre: el servidor sigue ahí    | Datos guardados                      |
@@ -171,8 +179,12 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
       encima sin perder los ajustes (firmware 14.23, kstuff-ng 1.06).
 - [ ] La actualización desde la propia tienda (`store_updater.c`). Solo se ha probado en el ordenador, con
       una consola simulada.
-- [ ] El diseño nuevo (0.2.0): negrita, degradados, anillo de foco, carruseles y capturas a pantalla
-      completa.
+- [ ] El diseño (0.2.0 y 0.5.0): negrita, degradados, anillo de foco, carruseles, capturas a pantalla
+      completa y fluidez de las animaciones.
+- [ ] La búsqueda de servidores por la red (`LocalNetwork.broadcast`) y el código QR (0.5.0).
+- [ ] El avance de la instalación hasta el final (`install_monitor.c`). Solo se ha probado en el ordenador,
+      con una consola simulada.
+- [ ] Instalar una actualización y un DLC después de su juego.
 - [ ] Paquetes grandes, de varios GB.
 - [ ] HTTPS acepta el certificado de tu dominio.
 - [ ] Qué devuelve `Downloads` al fallar por red, por espacio o por hash (`downloader.ts`).

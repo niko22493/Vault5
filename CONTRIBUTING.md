@@ -14,7 +14,11 @@ Después, en la configuración del repositorio:
 
 1. **Actions > General > Workflow permissions**: activa _Allow GitHub Actions to create and approve
    pull requests_. Sin esto, release-please no puede preparar versiones.
-2. **Rules**: protege `main` exigiendo pull request y que pase la CI.
+2. **Secrets and variables > Actions**: añade `DOCKERHUB_TOKEN` con un token de Docker Hub (**Account
+   settings > Personal access tokens**, con permisos _Read, Write, Delete_). Sin él, la imagen no se
+   publica y todo lo demás funciona. La cuenta y el nombre de la imagen están en
+   [docker-hub.yml](.github/workflows/docker-hub.yml).
+3. **Rules**: protege `main` exigiendo pull request y que pase la CI.
 
 ## Trabajar en un cambio
 
@@ -52,6 +56,10 @@ El formato es `tipo(ámbito): descripción`. Un hook de git lo comprueba al conf
 2. Cuando quieras publicar, fusiónalo. Se crean el tag `vX.Y.Z` y la release de GitHub.
 3. A los pocos minutos, GitHub Actions adjunta a la release el `.pkg` de la aplicación de PS5. A
    partir de ahí, los servidores la ofrecen a sus consolas, como mucho una hora después.
+
+4. También se publica en Docker Hub la imagen del servidor para `amd64` y `arm64`, con la página de
+   [docs/docker-hub.md](docs/docker-hub.md) y los cambios de cada versión. Si falla, repítelo en
+   **Actions > Docker Hub > Run workflow**.
 
 GitHub no lanza la CI en los pull requests creados con el token por defecto. Si `main` la exige, cierra
 y vuelve a abrir ese pull request a mano para que se ejecute.
