@@ -66,6 +66,30 @@ compara con la más nueva de tu servidor. Sin ShadowMount+ mira los nombres de l
 qué está instalado, pero no puede avisar de actualizaciones. Nada de esto se envía fuera de la consola, salvo
 los ID de los juegos, que se consultan a tu servidor.
 
+### Desinstalar y ver el espacio
+
+En **Descargas > Almacenamiento** están los juegos instalados, de mayor a menor, y el espacio libre de cada
+disco. Al elegir uno se puede desinstalar, y también desde su ficha.
+
+Hace falta ShadowMount+ 1.7 o posterior. Si el juego es una imagen o una carpeta, también se borran sus
+ficheros, porque si no ShadowMount+ lo volvería a añadir; la tienda avisa antes de qué se borra.
+
+### Imágenes y carpetas
+
+Los juegos `.ffpkg`, `.exfat` y en carpeta se descargan enteros en `vault5/packages` y, al terminar, pasan a la
+carpeta `homebrew` del mismo disco. Ahí los encuentra ShadowMount+, que los añade a la consola. Si ShadowMount+ no está en marcha, la tienda lo dice antes de descargar nada.
+
+### Disco, velocidad y orden
+
+En **Descargas > Ajustes**:
+
+- **Disco.** El interno o uno USB. Los paquetes se guardan ahí solo hasta que se instalan, y la consola decide
+  dónde queda el juego. Las imágenes y carpetas se quedan en el disco elegido. Usa exFAT: FAT32 no admite
+  ficheros de más de 4 GB.
+- **Límite de velocidad.** De 2 a 50 MB/s, o sin límite. No afecta al modo directo.
+
+Para cambiar el orden, sitúate en una descarga en espera y pulsa Triángulo: pasa por delante de la anterior.
+
 ### Descargas largas
 
 Mientras hay algo en marcha, la tienda pide a la consola que no entre en reposo. Las descargas se detienen al
@@ -219,6 +243,11 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
       tienda.
 - [ ] Los juegos instalados (0.8.0): que ShadowMount+ responda con los campos de su documentación, y que se
       pueda leer `/user/app` (`console-games.ts`).
+- [ ] Desinstalar un juego y ver cuánto ocupa cada uno, con ShadowMount+ 1.7 (0.10.0).
+- [ ] Un juego en imagen y otro en carpeta (0.10.0): que ShadowMount+ los añada al dejarlos en `homebrew`.
+- [ ] Guardar en un disco USB (0.10.0): que la tienda lo encuentre en `/mnt/usb` o `/mnt/ext`, pueda escribir en
+      él e instale desde ahí (`disks.ts`).
+- [ ] El límite de velocidad en la consola (0.10.0).
 - [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
 - [ ] Instalar una actualización y un DLC después de su juego.
 - [ ] Paquetes grandes, de varios GB.

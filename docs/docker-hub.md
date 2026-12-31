@@ -7,6 +7,9 @@ PS5, con una aplicación para la consola que los descarga e instala con el mando
   carátulas, descripciones y capturas.
 - Escanea los orígenes cada cierto tiempo: los paquetes nuevos entran solos y avisa de los que ya no están.
 - Asocia las actualizaciones y los DLC a cada juego, para elegir qué instalar.
+- Admite paquetes `.pkg`, imágenes `.ffpkg` y `.exfat`, y juegos en carpeta.
+- Cada cuenta puede tener un límite de edad y juegos ocultos.
+- Hace copias de seguridad de sus datos y las restaura desde el panel.
 - La consola lo encuentra sola en la red local. Se entra con un código QR o con usuario y contraseña.
 - Desde el panel web también puedes instalar juegos en una consola conectada y ver cómo van.
 
@@ -92,7 +95,7 @@ contenedor con `docker compose up -d`.
 | ------------- | -------------------------------------------------------------------------------- |
 | `8787/tcp`    | Panel web, API y descargas                                                       |
 | `8787/udp`    | Que la consola encuentre el servidor. Tiene que ser el 8787 también en tu equipo |
-| `/data`       | Catálogo, cuentas, consolas e imágenes. Es lo que hay que copiar                 |
+| `/data`       | Catálogo, cuentas, consolas, imágenes y copias de seguridad                      |
 | `/library`    | Tus paquetes, para el origen **Carpeta del servidor**. Basta con solo lectura    |
 
 El proceso se ejecuta con el usuario 1000, sin privilegios. Si usas una carpeta para `/data` en lugar de
@@ -111,21 +114,22 @@ docker compose up -d
 Al pasar de la 0.4.0 o anterior a la 0.5.0, añade antes `VAULT5_ADMIN_PASSWORD` al `.env`:
 `VAULT5_ADMIN_TOKEN` ya no existe. Las consolas que ya estaban conectadas siguen funcionando.
 
-Para copiar los datos, con el servidor parado un momento:
+## Copias de seguridad
 
-```sh
-docker compose stop
-docker compose cp vault5:/data ./copia-vault5
-docker compose start
-```
+El servidor hace una cada semana y guarda las 7 últimas en `/data/backups`. En **Copias** puedes cambiar cada
+cuánto se hacen, hacer una al momento, descargarlas y restaurarlas. Incluyen el catálogo, las imágenes, las
+cuentas y los orígenes, pero no los juegos.
+
+Descarga alguna de vez en cuando y guarda aparte `VAULT5_SECRET_KEY`: sin ella, las credenciales de los
+orígenes no se pueden descifrar.
 
 ## Etiquetas
 
 | Etiqueta | Qué recibe                        |
 | -------- | --------------------------------- |
 | `latest` | La última versión publicada       |
-| `0.8`    | Los arreglos de esa versión menor |
-| `0.8.0`  | Siempre la misma versión          |
+| `0.10`   | Los arreglos de esa versión menor |
+| `0.10.0` | Siempre la misma versión          |
 
 Todas valen para `linux/amd64` y `linux/arm64`, incluida una Raspberry Pi de 64 bits.
 

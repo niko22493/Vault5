@@ -37,6 +37,19 @@
 - **SFTP.** La primera prueba muestra la huella del servidor. Cópiala en el origen para detectar
   suplantaciones.
 
+### Imágenes y carpetas
+
+Además de paquetes `.pkg`, el escaneo encuentra juegos en otros dos formatos. La consola no los instala: los
+monta ShadowMount+, así que hace falta tenerlo en marcha en la PS5.
+
+| Formato | Qué reconoce                                                  | De dónde salen los datos                                  |
+| ------- | ------------------------------------------------------------- | --------------------------------------------------------- |
+| Imagen  | `.ffpkg`, `.exfat`, `.ffpfs` y `.ffpfsc`                      | Del nombre, por ejemplo `PPSA01234 Mi juego v01.05.exfat` |
+| Carpeta | La que contiene `eboot.bin` y `sce_sys`, con cualquier nombre | De `param.json` o `param.sfo`                             |
+
+La consola descarga la carpeta fichero a fichero. En estos dos formatos no hay modo directo, y las carpetas no
+se pueden verificar con un hash.
+
 ### Escaneo automático
 
 Los orígenes que se pueden escanear se revisan solos cada 6 horas. En **Orígenes > Escanear solo** se puede
@@ -92,11 +105,27 @@ la actualización y por último los DLC.
 | Administrador | Ver la biblioteca e instalar | Todo                                    |
 | Usuario       | Ver la biblioteca e instalar | Solo aprobar el código QR de su consola |
 
-Todas las cuentas ven los mismos juegos. Se gestionan en **Cuentas**, y al borrar una se desconectan
-sus consolas.
+Se gestionan en **Cuentas**, y al borrar una se desconectan sus consolas.
+
+A cada usuario se le puede limitar lo que ve, en **Cuentas > Editar**. Los administradores siempre lo ven
+todo.
+
+- **Límite de edad.** Solo aparecen los juegos aptos para esa edad. Los que no la tienen indicada tampoco se
+  muestran.
+- **Juegos ocultos.** Los que marques no aparecen en ninguna parte de su consola, ni se pueden descargar.
+
+La edad se lee del paquete o de PlayStation Store, y se puede cambiar en la ficha de cada juego. Si el catálogo
+es anterior a la 0.10.0, escanea otra vez los orígenes para completarla. Las imágenes no la traen: escríbela a
+mano o búscala con **Buscar fichas**.
 
 El primer administrador sale de `VAULT5_ADMIN_USER` y `VAULT5_ADMIN_PASSWORD`. Si cambias la contraseña en
 el panel, se respeta. Si la olvidas, escribe otra en `.env` y ejecuta `docker compose up -d`.
+
+## Colecciones
+
+En **Colecciones** puedes agrupar juegos con el nombre que quieras, como «Para jugar en familia». Cada una es
+una fila de Descubrir, en el orden que elijas. Un juego puede estar en varias, y quien tenga un límite o juegos
+ocultos solo ve los que le corresponden.
 
 ## Consolas
 
@@ -194,18 +223,23 @@ Con la imagen de Docker Hub: `docker compose pull` y `docker compose up -d`.
 **De la 0.4.0 o anterior a la 0.5.0:** antes de actualizar, cambia en `.env` `VAULT5_ADMIN_TOKEN` por
 `VAULT5_ADMIN_USER` y `VAULT5_ADMIN_PASSWORD`. El catálogo se conserva y las consolas siguen conectadas.
 
-Copiar los datos (catálogo, orígenes, cuentas y consolas). Para el servidor un momento para que la copia sea
-coherente:
-
-```sh
-docker compose stop
-docker compose cp vault5:/data ./copia-vault5
-docker compose start
-```
-
-Guarda aparte `VAULT5_SECRET_KEY`: sin ella, las credenciales de la copia no se pueden descifrar.
-
 Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más detalle.
+
+### Copias de seguridad
+
+El servidor hace una copia cada semana y conserva las 7 últimas. En **Copias** puedes elegir otro intervalo,
+hacer una al momento, descargarla, subirla y restaurarla.
+
+- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, consolas, orígenes y ajustes. Los juegos no.
+- **Dónde están.** En `backups`, dentro de la carpeta de datos. Si se estropea ese disco se pierden con él, así
+  que descarga alguna de vez en cuando.
+- **Al restaurar.** Todo vuelve a estar como el día de la copia, también las contraseñas. Hay que entrar de
+  nuevo, y las consolas que se conectaron después tienen que volver a hacerlo. Antes se guarda una copia de lo
+  que había, por si quieres deshacerlo.
+- **En otro servidor.** Usa la misma `VAULT5_SECRET_KEY` y una versión de Vault5 igual o posterior. Con otra
+  clave habría que escribir de nuevo las credenciales de los orígenes.
+
+Trata el fichero como una contraseña: contiene las cuentas y las credenciales cifradas de los orígenes.
 
 ## API
 
@@ -226,7 +260,8 @@ consola piden `Authorization: Bearer <token de la consola>` y las de administrac
 | `GET /api/v1/genres`                         | Consola | Géneros y cuántos juegos tiene cada uno                                           |
 | `GET /api/v1/games`                          | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `titleIds`, `sort`, `page`, `pageSize` |
 | `GET /api/v1/games/:id`                      | Consola | Ficha                                                                             |
-| `GET`, `HEAD /api/v1/games/:id/download`     | Consola | Paquete, con `Range`, `If-Range` y `ETag`                                         |
+| `GET`, `HEAD /api/v1/games/:id/download`     | Consola | Paquete o imagen, con `Range`, `If-Range` y `ETag`                                |
+| `GET /api/v1/games/:id/files`                | Consola | Ficheros de un juego en carpeta. Con `/<ruta>`, descarga uno                      |
 | `GET`, `HEAD /api/v1/addons/:id/download`    | Consola | Actualización o DLC                                                               |
 | `GET`, `HEAD /api/v1/live/:exp/:sig/:file`   | Firma   | Paquete para el modo directo, con `Range`                                         |
 | `GET /api/v1/games/:id/cover`                | Firma   | Carátula, con la dirección firmada que da el catálogo                             |
@@ -235,7 +270,9 @@ consola piden `Authorization: Bearer <token de la consola>` y las de administrac
 | `GET`, `HEAD /api/v1/store/package/:version` | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                      |
 | `/api/v1/admin/sources`, `games`, `addons`   | Admin   | Orígenes, juegos, actualizaciones y DLC                                           |
 | `GET`, `DELETE /api/v1/admin/missing`        | Admin   | Paquetes que ya no están en su origen, y quitarlos                                |
-| `GET`, `PATCH /api/v1/admin/settings`        | Admin   | Cada cuánto se escanea                                                            |
+| `GET`, `PATCH /api/v1/admin/settings`        | Admin   | Cada cuánto se escanea y se hacen copias                                          |
+| `/api/v1/admin/collections`                  | Admin   | Colecciones y su orden                                                            |
+| `/api/v1/admin/backups`                      | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar      |
 | `/api/v1/admin/devices`, `users`             | Admin   | Consolas y cuentas                                                                |
 | `POST /api/v1/admin/devices/:id/installs`    | Admin   | Instala un juego en una consola                                                   |
 | `GET`, `POST /api/v1/admin/info`             | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                                  |

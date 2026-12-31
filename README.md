@@ -12,19 +12,24 @@ los descarga e instala con el mando.
 
 ## Qué ofrece
 
-- **Descubrir:** destacados, añadidos recientemente, mejor valorados y filas por género.
+- **Descubrir:** destacados, tus colecciones, añadidos recientemente, mejor valorados y filas por género.
 - **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
 - **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
 - **Favoritos y descargas:** cola con pausa, reanudación, comprobación del hash y espacio libre. Continúa
-  sola al volver a abrir la tienda y avisa al terminar.
+  sola al volver a abrir la tienda y avisa al terminar. Puedes cambiar el orden, limitar la velocidad y
+  elegir el disco, también uno USB.
+- **Paquetes, imágenes y carpetas:** además de `.pkg`, admite `.ffpkg`, `.exfat` y juegos en carpeta, que
+  monta ShadowMount+.
 - **Juegos instalados:** marca los que ya tienes en la consola y los que tienen una versión más nueva en tu
-  servidor.
+  servidor. Con ShadowMount+, muestra cuánto ocupan y los desinstala.
 - **Modo directo, en pruebas:** la consola instala mientras descarga, sin guardar antes el paquete.
 - **Actualizaciones y DLC:** se asocian a cada juego y eliges cuáles instalar.
 - **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
   QR o con usuario y contraseña.
-- **Panel web:** orígenes, cuentas, edición de fichas con búsqueda opcional en PlayStation Store, e
+- **Panel web:** orígenes, colecciones, edición de fichas con búsqueda opcional en PlayStation Store, e
   instalaciones a distancia en una consola conectada.
+- **Cuentas con permisos:** límite de edad y juegos ocultos en cada una.
+- **Copias de seguridad:** a mano o programadas, y se restauran desde el panel.
 - **Escaneo automático:** los paquetes nuevos entran solos en el catálogo, y avisa de los que ya no están.
 - **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.
 
