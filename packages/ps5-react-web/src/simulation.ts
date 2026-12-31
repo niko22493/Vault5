@@ -6,8 +6,13 @@ export const simulation: {
   /** Lo que contesta la red local a la búsqueda de servidores. */
   lanReplies: BroadcastReply[];
   keyboard: ((options: KeyboardOptions) => Promise<KeyboardResult>) | null;
+  /** Avisos del sistema y peticiones de no entrar en reposo. */
+  onNotification: ((message: string, subMessage: string) => void) | null;
+  onKeepAwake: ((enabled: boolean) => void) | null;
 } = {
   freeBytes: 512e9,
   lanReplies: [],
   keyboard: null,
+  onNotification: null,
+  onKeepAwake: null,
 };

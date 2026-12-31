@@ -9,6 +9,15 @@ export interface FpkgInstallerAdapter {
   /** Se consulta antes de descargar, para no bajar decenas de GB en balde. */
   checkAvailability(): Promise<InstallerAvailability>;
   install(request: InstallRequest, onProgress: (progress: InstallProgress) => void): InstallHandle;
+  /**
+   * La propia consola descarga el paquete y lo instala a la vez, sin guardarlo. No se puede detener.
+   * Rechaza con `LIVE_REFUSED` si no ha llegado a empezar. No existe si el adaptador no sabe hacerlo.
+   */
+  installLive?(
+    request: LiveRequest,
+    onStarted: (contentId: string) => void,
+    onProgress: (progress: InstallProgress) => void,
+  ): InstallHandle;
 }
 
 export type InstallerAvailability = { available: true } | { available: false; reason: string };
@@ -17,6 +26,15 @@ export interface InstallRequest {
   /** Ruta absoluta de un paquete completo y ya verificado. */
   path: string;
   name: string;
+}
+
+export interface LiveRequest {
+  /** Dirección firmada: el instalador de la consola no puede enviar el token. */
+  url: string;
+  name: string;
+  contentId: string | null;
+  /** Empezó antes de cerrar la tienda: solo hay que seguirla. */
+  started: boolean;
 }
 
 export interface InstallProgress {

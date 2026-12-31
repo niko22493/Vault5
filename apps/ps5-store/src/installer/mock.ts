@@ -6,9 +6,19 @@ import type {
   InstallRequest,
   InstallResult,
   InstallerAvailability,
+  LiveRequest,
 } from './types.ts';
 
-export type MockInstallerMode = 'ok' | 'copying' | 'playable' | 'unavailable' | 'fail';
+export type MockInstallerMode =
+  | 'ok'
+  | 'copying'
+  | 'playable'
+  | 'unavailable'
+  | 'fail'
+  /** No admite instalar mientras se descarga. */
+  | 'classic'
+  /** Deja de informar de lo que instala en directo. */
+  | 'lost';
 
 const STEPS = 20;
 
@@ -38,6 +48,22 @@ export class MockInstaller implements FpkgInstallerAdapter {
     _request: InstallRequest,
     onProgress: (progress: InstallProgress) => void,
   ): InstallHandle {
+    return { done: this.run(onProgress) };
+  }
+
+  installLive(
+    { contentId }: LiveRequest,
+    onStarted: (contentId: string) => void,
+    onProgress: (progress: InstallProgress) => void,
+  ): InstallHandle {
+    if (this.mode === 'classic') {
+      const message = 'La consola no admite instalar este paquete mientras se descarga (simulado).';
+      return { done: Promise.reject(new AppError('LIVE_REFUSED', message)) };
+    }
+    onStarted(contentId ?? 'EP0001-CUSA00001_00-VAULT5TESTGAME01');
+    if (this.mode === 'lost') {
+      return { done: Promise.reject(new AppError('LIVE_LOST', 'La consola ya no informa.')) };
+    }
     return { done: this.run(onProgress) };
   }
 

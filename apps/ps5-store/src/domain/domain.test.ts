@@ -3,7 +3,7 @@ import { NO_FILTERS } from './catalog.ts';
 import type { HttpResponse } from '@ps5-react/core';
 import { describe, expect, it, vi } from 'vitest';
 import { MockInstaller } from '../installer/mock.ts';
-import { MONITOR_STATUS, followCopy } from '../installer/copy-monitor.ts';
+import { MONITOR_STATUS, followCopy, installLive } from '../installer/copy-monitor.ts';
 import { ApiClient, checkServer, claimLogin, loginConsole } from './api-client.ts';
 import { findServers } from './discovery.ts';
 import type { DownloadProgress, DownloadRequest } from './downloader.ts';
@@ -148,6 +148,7 @@ const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
   titleId: null,
   contentId: null,
   version: null,
+  newestVersion: null,
   platform: 'ps4',
   sizeBytes: 100,
   coverPath: null,
@@ -165,6 +166,7 @@ const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
   fileName: 'x.pkg',
   sha256: null,
   downloadPath: `/api/v1/games/${id}/download`,
+  livePath: `/api/v1/live/1/f/${id}.pkg`,
   addons: [],
   ...changes,
 });
@@ -175,6 +177,7 @@ const addon = (id: string, kind: Addon['kind'], version: string | null = null): 
   version,
   sizeBytes: 10,
   downloadPath: `/api/v1/addons/${id}/download`,
+  livePath: `/api/v1/live/1/f/${id}.pkg`,
 });
 
 describe('InstallQueue', () => {
@@ -183,6 +186,8 @@ describe('InstallQueue', () => {
     const installer = new MockInstaller(0);
     const started: DownloadRequest[] = [];
     const delays: number[] = [];
+    const notices: string[] = [];
+    const awake: boolean[] = [];
     const deps: QueueDependencies = {
       files: memory.files,
       installer,
@@ -206,11 +211,14 @@ describe('InstallQueue', () => {
       connection: () => ({ baseUrl: 'http://nas:8787', headers: { Authorization: 'Bearer t' } }),
       freeBytes: () => 1e12,
       delay: async (ms) => void delays.push(ms),
+      live: () => false,
+      keepAwake: (enabled) => void awake.push(enabled),
+      notify: (title, message) => void notices.push(`${title}: ${message}`),
       ...overrides,
     };
     const queue = new InstallQueue(deps);
     const states = () => queue.snapshot.map((job) => job.state);
-    return { queue, deps, installer, started, delays, states, ...memory };
+    return { queue, deps, installer, started, delays, notices, awake, states, ...memory };
   }
   const network = () => new AppError('NETWORK', 'sin red');
 
@@ -304,18 +312,144 @@ describe('InstallQueue', () => {
     expect(queue.snapshot[0]?.error?.code).toBe('INSTALL_FAILED');
   });
 
-  it('tras reiniciar marca lo interrumpido y no guarda credenciales', async () => {
+  it('al volver a abrirse continúa sola, y no guarda credenciales', async () => {
     const { queue, deps, states, content } = setup(['hang']);
     queue.add('p', game('a'));
     await vi.waitFor(() => expect(states()).toEqual(['downloading']));
     expect(content.get('/d/vault5/queue.json')).not.toContain('Bearer');
-    const restarted = new InstallQueue(deps);
-    expect(restarted.snapshot[0]).toMatchObject({
-      state: 'failed',
-      error: { code: 'INTERRUPTED' },
+    const reopened = new InstallQueue(deps);
+    expect(reopened.snapshot[0]?.state).toBe('queued');
+    reopened.start();
+    await vi.waitFor(() => expect(reopened.snapshot[0]?.state).toBe('completed'));
+  });
+
+  it('al volver a abrirse no repite una instalación a medias ni quita una pausa', async () => {
+    const { queue, deps, content } = setup(['hang']);
+    queue.add('p', game('a'));
+    const [job] = queue.snapshot;
+    const reopen = (changes: object) => {
+      const jobs = [{ ...job, state: 'installing', ...changes }];
+      content.set('/d/vault5/queue.json', JSON.stringify({ jobs }));
+      return new InstallQueue(deps).snapshot[0];
+    };
+    expect(reopen({})).toMatchObject({ state: 'failed', error: { code: 'INTERRUPTED' } });
+    expect(reopen({ playable: true })?.state).toBe('completed');
+    expect(reopen({ state: 'paused' })?.state).toBe('paused');
+    // Esta la sigue haciendo la consola: solo hay que volver a mirarla.
+    expect(reopen({ live: true, liveStarted: true })?.state).toBe('queued');
+  });
+
+  it('en pausa conserva lo descargado y deja paso a los demás', async () => {
+    const { queue, states, content } = setup(['hang', 'ok', 'ok', 'ok']);
+    const part = `${PACKAGES_DIR}/p-a.pkg.part`;
+    queue.add('p', game('a', { addons: [addon('d', 'dlc')] }), { game: true, addonIds: ['d'] });
+    queue.add('p', game('b'));
+    await vi.waitFor(() => expect(states()).toEqual(['downloading', 'queued', 'queued']));
+    content.set(part, 'a medias');
+    queue.pause('p:a');
+    // El DLC espera a su juego; el otro juego, no.
+    await vi.waitFor(() => expect(states()).toEqual(['paused', 'queued', 'completed']));
+    expect(queue.snapshot[0]?.receivedBytes).toBe(40);
+    expect(content.has(part)).toBe(true);
+    queue.resume('p:a');
+    await vi.waitFor(() => expect(new Set(states())).toEqual(new Set(['completed'])));
+  });
+
+  it('cancelar algo en pausa borra lo descargado', async () => {
+    const { queue, states, content } = setup(['hang']);
+    queue.add('p', game('a'));
+    await vi.waitFor(() => expect(states()).toEqual(['downloading']));
+    content.set(`${PACKAGES_DIR}/p-a.pkg.part`, 'a medias');
+    queue.pause('p:a');
+    queue.cancel('p:a');
+    await vi.waitFor(() =>
+      expect([...content.keys()].filter((path) => path.startsWith(PACKAGES_DIR))).toEqual([]),
+    );
+    expect(states()).toEqual(['cancelled']);
+  });
+
+  it('evita el reposo mientras trabaja y avisa al acabar', async () => {
+    const { queue, awake, notices, states } = setup([
+      'ok',
+      new AppError('CHECKSUM', 'No coincide'),
+    ]);
+    queue.add('p', game('a'));
+    queue.add('p', game('b'));
+    await vi.waitFor(() => expect(states()).toEqual(['completed', 'failed']));
+    await vi.waitFor(() => expect(awake).toEqual([true, false]));
+    expect(notices).toEqual(['Juego a: Instalado', 'Juego b: No coincide']);
+  });
+
+  describe('instalar mientras se descarga', () => {
+    const live = { live: () => true };
+
+    it('no descarga nada en la tienda', async () => {
+      const { queue, installer, started, states } = setup([], live);
+      const install = vi.spyOn(installer, 'installLive');
+      queue.add('p', game('a', { contentId: 'ID' }));
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(started).toEqual([]);
+      expect(install.mock.calls[0]?.[0]).toEqual({
+        url: 'http://nas:8787/api/v1/live/1/f/a.pkg',
+        name: 'Juego a',
+        contentId: 'ID',
+        started: false,
+      });
     });
-    restarted.retry('p:a');
-    await vi.waitFor(() => expect(restarted.snapshot[0]?.state).toBe('completed'));
+
+    it('si la consola no lo admite, descarga primero', async () => {
+      const { queue, installer, started, notices, states } = setup([], live);
+      installer.mode = 'classic';
+      queue.add('p', game('a'));
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(started).toHaveLength(1);
+      expect(notices[0]).toContain('Se descargará primero');
+    });
+
+    it('si falla a mitad, al reintentar descarga primero', async () => {
+      const { queue, installer, started, states } = setup([], live);
+      installer.mode = 'fail';
+      queue.add('p', game('a'));
+      await vi.waitFor(() => expect(states()).toEqual(['failed']));
+      installer.mode = 'ok';
+      queue.retry('p:a');
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(started).toHaveLength(1);
+    });
+
+    it('si deja de saber cómo va, al reintentar vuelve a mirarla', async () => {
+      const { queue, installer, started, states } = setup([], live);
+      installer.mode = 'lost';
+      queue.add('p', game('a'));
+      await vi.waitFor(() => expect(states()).toEqual(['failed']));
+      installer.mode = 'ok';
+      const install = vi.spyOn(installer, 'installLive');
+      queue.retry('p:a');
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(install.mock.calls[0]?.[0].started).toBe(true);
+      expect(started).toEqual([]);
+    });
+
+    it('al reabrirse sigue la que hace la consola, aunque ya no quede espacio', async () => {
+      const { queue, deps, installer, started, content } = setup([], live);
+      queue.add('p', game('a', { sizeBytes: 90e9 }));
+      const jobs = [{ ...queue.snapshot[0], state: 'installing', live: true, liveStarted: true }];
+      content.set('/d/vault5/queue.json', JSON.stringify({ jobs }));
+      const install = vi.spyOn(installer, 'installLive');
+      install.mockClear();
+      const reopened = new InstallQueue({ ...deps, freeBytes: () => 0 });
+      reopened.start();
+      await vi.waitFor(() => expect(reopened.snapshot[0]?.state).toBe('completed'));
+      expect(install.mock.lastCall?.[0].started).toBe(true);
+      expect(started).toEqual([]);
+    });
+
+    it('un servidor anterior no lo ofrece', async () => {
+      const { queue, started, states } = setup([], live);
+      queue.add('p', game('a', { livePath: null }));
+      await vi.waitFor(() => expect(states()).toEqual(['completed']));
+      expect(started).toHaveLength(1);
+    });
   });
 
   const complete = game('a', {
@@ -357,12 +491,15 @@ describe('InstallQueue', () => {
   it('entiende la cola guardada por una versión anterior', () => {
     const { queue, deps } = setup(['hang']);
     queue.add('p', game('a'));
-    const jobs = queue.snapshot.map(({ kind, label, needs, playable, ...job }) => {
-      void [kind, label, needs, playable];
+    const jobs = queue.snapshot.map(({ kind, label, needs, playable, live, livePath, ...job }) => {
+      void [kind, label, needs, playable, live, livePath];
       return { ...job, state: 'completed' };
     });
     deps.files.writeFile('/d/vault5/queue.json', JSON.stringify({ jobs }));
-    expect(new InstallQueue(deps).snapshot[0]).toMatchObject({ kind: 'game', needs: null });
+    expect(new InstallQueue(deps).snapshot[0]).toMatchObject({
+      ...{ kind: 'game', needs: null },
+      ...{ live: false, livePath: null },
+    });
   });
 
   it('atiende lo que se pide desde el panel una sola vez y cuenta cómo va', async () => {
@@ -412,22 +549,28 @@ describe('InstallQueue', () => {
 });
 
 describe('seguimiento de la copia', () => {
-  function follow(lines: string[], answer: string | null = 'ready\n') {
+  const ID = 'EP0001-CUSA00001_00-VAULT5TESTGAME01';
+  /** Una consola que anota cada línea en una consulta distinta. */
+  function monitor(lines: string[], answer: string | null) {
     const { files, content } = memoryFiles({ [MONITOR_STATUS]: 'resto de otra vez' });
-    const seen: (number | null)[] = [];
-    const result = followCopy(
-      {
-        files,
-        launch: () => answer,
-        delay: async () => {
-          const line = lines.shift();
-          if (line !== undefined) content.set(MONITOR_STATUS, line);
-        },
-      },
-      'EP0001-CUSA00001_00-VAULT5TESTGAME01',
-      ({ fraction }) => seen.push(fraction),
+    const requests: string[] = [];
+    const launch = (request: string) => {
+      requests.push(request);
+      return answer;
+    };
+    const delay = async () => {
+      const line = lines.shift();
+      if (line !== undefined) content.set(MONITOR_STATUS, line);
+    };
+    return { deps: { files, launch, delay }, requests };
+  }
+  function follow(lines: string[], answer: string | null = 'ready\n') {
+    const { deps } = monitor(
+      lines.map((line) => `${line} ${ID}`),
+      answer,
     );
-    return { result, seen };
+    const seen: (number | null)[] = [];
+    return { result: followCopy(deps, ID, ({ fraction }) => seen.push(fraction)), seen };
   }
 
   it('llega hasta el final', async () => {
@@ -443,6 +586,71 @@ describe('seguimiento de la copia', () => {
     await expect(follow(['1 5 100 failed']).result).rejects.toMatchObject({
       code: 'INSTALL_FAILED',
     });
+  });
+});
+
+describe('instalación en directo', () => {
+  const ID = 'EP0001-CUSA00001_00-VAULT5TESTGAME01';
+  function live(lines: string[], { answer = 'ready\n' as string | null, started = false } = {}) {
+    const { files, content } = memoryFiles();
+    const events: unknown[] = [];
+    const deps = {
+      files,
+      launch: (request: string) => {
+        events.push(request);
+        return answer;
+      },
+      delay: async () => {
+        const line = lines.shift();
+        if (line !== undefined) content.set(MONITOR_STATUS, line);
+      },
+    };
+    const request = { url: 'http://nas/a.pkg', name: 'Uno\nDos', contentId: ID, started };
+    const result = installLive(
+      deps,
+      request,
+      (contentId) => events.push(contentId),
+      ({ fraction, playable }) => events.push([fraction, playable]),
+    );
+    return { result, events };
+  }
+
+  it('empieza, dice cuándo se puede jugar y termina', async () => {
+    const { result, events } = live([
+      '0 0 0 starting -',
+      `0 0 0 copying ${ID}`,
+      `1 40 100 copying ${ID}`,
+      `2 60 100 playable ${ID}`,
+      `3 100 100 done ${ID}`,
+    ]);
+    expect(await result).toBe('completed');
+    expect(events).toEqual([
+      `VLI1\nhttp://nas/a.pkg\nUno Dos\n${ID}\n`,
+      ID,
+      [null, false],
+      [0.4, false],
+      [0.6, true],
+      [1, true],
+    ]);
+  });
+
+  it('distingue lo que no empezó de lo que se perdió de vista', async () => {
+    const code = (options: Parameters<typeof live>[1], ...lines: string[]) =>
+      live(lines, options).result.catch((error: AppError) => error.code);
+    expect(await code({}, '0 0 0 refused 80b2116f')).toBe('LIVE_REFUSED');
+    expect(await code({ answer: null })).toBe('LIVE_REFUSED');
+    expect(await code({ answer: 'busy' })).toBe('LIVE_REFUSED');
+    expect(await code({}, `1 5 100 copying ${ID}`)).toBe('LIVE_LOST');
+    expect(await code({}, `1 5 100 failed ${ID}`)).toBe('INSTALL_FAILED');
+    await expect(live(['0 0 0 refused 80b2116f']).result).rejects.toThrow('0x80B2116F');
+  });
+
+  it('al reabrir la tienda sigue la que ya estaba en marcha', async () => {
+    const { result, events } = live([`90 100 100 done ${ID}`], { answer: 'busy', started: true });
+    expect(await result).toBe('completed');
+    expect(events).toEqual([`VIM1\n${ID}\n`, [1, true]]);
+    const other = live(['9 1 100 copying OTRO'], { answer: 'busy', started: true });
+    await expect(other.result).rejects.toMatchObject({ code: 'LIVE_LOST' });
   });
 });
 

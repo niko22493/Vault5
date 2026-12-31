@@ -1,4 +1,4 @@
-import type { StoreUpdate } from '@vault5/contracts';
+import { compareVersions, type StoreUpdate } from '@vault5/contracts';
 import type { ApiClient } from './api-client.ts';
 import { downloadFiles, type DownloadHandle, type Downloader } from './downloader.ts';
 import { AppError, toAppError } from './errors.ts';
@@ -36,16 +36,6 @@ export interface UpdaterDependencies {
   installer: StoreInstaller;
   freeBytes(path: string): number;
   delay(ms: number): Promise<void>;
-}
-
-/** Negativo si `a` es anterior a `b`. */
-export function compareVersions(a: string, b: string): number {
-  const [left, right] = [a, b].map((version) => version.split('.').map(Number));
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (left?.[index] ?? 0) - (right?.[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
 }
 
 /** Explica lo que anotó `store_updater.c`: el paso que falló y el código de la consola. */

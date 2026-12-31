@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { App } from '../../ps5-store/src/App.tsx';
 import type { MockInstaller } from '../../ps5-store/src/installer/mock.ts';
 import type { Services } from '../../ps5-store/src/services.ts';
+import type { MockConsole } from '../mock/console.ts';
 import { Panel } from './Panel.tsx';
 
 const WIDTH = 1920;
@@ -49,7 +50,12 @@ function KeyboardOverlay({ options, close }: OpenKeyboard) {
   );
 }
 
-export function Preview({ services, installer }: { services: Services; installer: MockInstaller }) {
+export function Preview(props: {
+  services: Services;
+  installer: MockInstaller;
+  mockConsole: MockConsole;
+}) {
+  const { services } = props;
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
   const [gamepad, setGamepad] = useState<string | null>(null);
@@ -99,7 +105,7 @@ export function Preview({ services, installer }: { services: Services; installer
           {keyboard ? <KeyboardOverlay {...keyboard} /> : null}
         </div>
       </main>
-      <Panel installer={installer} gamepad={gamepad} />
+      <Panel {...props} gamepad={gamepad} />
     </div>
   );
 }

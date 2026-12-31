@@ -331,6 +331,8 @@ describe('almacén', () => {
       platform: null,
       genre: null,
       ids: null,
+      titleIds: null,
+      missing: true,
       sort: 'title',
       page: 1,
       pageSize: 1,

@@ -1,12 +1,13 @@
 import { FileSystem, Packages, Payloads, type PackageSnapshot } from '@ps5-react/core';
 import { AppError } from '../domain/errors.ts';
-import { followCopy } from './copy-monitor.ts';
+import { followCopy, installLive } from './copy-monitor.ts';
 import type {
   FpkgInstallerAdapter,
   InstallHandle,
   InstallProgress,
   InstallRequest,
   InstallerAvailability,
+  LiveRequest,
 } from './types.ts';
 
 const LOADER_PORT = '9021';
@@ -47,6 +48,19 @@ export class NativePackageInstaller implements FpkgInstallerAdapter {
 
   install(request: InstallRequest, onProgress: (progress: InstallProgress) => void): InstallHandle {
     return { done: this.run(request, onProgress) };
+  }
+
+  /**
+   * TODO(ps5): sin probar en una consola. Que el instalador acepta una dirección se sabe por otros
+   * proyectos (ezRemote DPI, etaHEN, ShadowMount+), en otros firmwares.
+   */
+  installLive(
+    request: LiveRequest,
+    onStarted: (contentId: string) => void,
+    onProgress: (progress: InstallProgress) => void,
+  ): InstallHandle {
+    const done = installLive(this.monitor, request, onStarted, onProgress);
+    return { done: done.then((status) => ({ status })) };
   }
 
   private async run(request: InstallRequest, onProgress: (progress: InstallProgress) => void) {

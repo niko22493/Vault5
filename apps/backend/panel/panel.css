@@ -407,6 +407,16 @@ button.danger {
 .narrow {
   max-width: 32rem;
 }
+.scan {
+  max-width: 28rem;
+  margin-top: 2rem;
+}
+.notice.row {
+  display: flex;
+}
+.notice.row p {
+  flex: 1 1 20rem;
+}
 .notice {
   display: block;
   margin-bottom: 1.75rem;

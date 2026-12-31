@@ -36,12 +36,14 @@ interface Content {
   size: number | null;
   rangeable: boolean;
   etag: string;
+  /** Solo para el instalador de la consola, que pide una respuesta que se pueda guardar en caché. */
+  lastModified?: string;
   open(range: ByteRange | null): Readable | Promise<Readable>;
 }
 
 /** Envía un fichero grande, entero o por partes, para que la consola pueda reanudar. */
 export async function sendContent(
-  { fileName, size, rangeable, etag, open }: Content,
+  { fileName, size, rangeable, etag, lastModified, open }: Content,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<FastifyReply> {
@@ -51,7 +53,9 @@ export async function sendContent(
     'content-disposition': `attachment; filename="${fileName.replace(/[^\w.-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     'accept-ranges': rangeable && size !== null ? 'bytes' : 'none',
     // Un proxy inverso no debe guardar en disco paquetes de decenas de GB.
-    'cache-control': 'private, no-store',
+    ...(lastModified === undefined
+      ? { 'cache-control': 'private, no-store' }
+      : { 'cache-control': 'private', 'last-modified': lastModified }),
     'x-accel-buffering': 'no',
   });
 
@@ -59,7 +63,7 @@ export async function sendContent(
   if (rangeable && size !== null) {
     const ifRange = request.headers['if-range'];
     // Si el fichero cambió desde la primera parte, reanudar mezclaría dos versiones.
-    if (ifRange === undefined || ifRange === etag) {
+    if (ifRange === undefined || ifRange === etag || ifRange === lastModified) {
       const parsed = parseRange(request.headers.range, size);
       if (parsed === 'invalid') {
         reply.header('content-range', `bytes */${size}`);
@@ -95,6 +99,34 @@ export async function sendPackage(
       size: stat.size,
       rangeable: stat.rangeable,
       etag: etagOf(file, stat),
+      open: (range) => library.providerOf(file).open(file.path, range ?? undefined),
+    },
+    request,
+    reply,
+  );
+}
+
+/** Fecha fija para los orígenes que no informan de ella: solo importa que no cambie. */
+const UNKNOWN_DATE = Date.UTC(2025, 0, 1);
+
+/** Como `sendPackage`, para el instalador de la consola: descarga por trozos y solo así funciona. */
+export async function sendLivePackage(
+  library: Library,
+  file: PackageFile,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
+  const stat = await library.stat(file);
+  if (!stat.rangeable || stat.size === null) {
+    throw new ApiError(409, 'NOT_RANGEABLE', 'El origen no permite instalar mientras se descarga.');
+  }
+  return sendContent(
+    {
+      fileName: posix.basename(file.path),
+      size: stat.size,
+      rangeable: true,
+      etag: etagOf(file, stat),
+      lastModified: new Date(stat.modifiedAt ?? UNKNOWN_DATE).toUTCString(),
       open: (range) => library.providerOf(file).open(file.path, range ?? undefined),
     },
     request,

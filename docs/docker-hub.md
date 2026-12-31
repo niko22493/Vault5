@@ -5,6 +5,7 @@ PS5, con una aplicación para la consola que los descarga e instala con el mando
 
 - Reúne los ficheros de tu NAS (SMB, FTP, SFTP), de una carpeta o de la web, y los muestra con
   carátulas, descripciones y capturas.
+- Escanea los orígenes cada cierto tiempo: los paquetes nuevos entran solos y avisa de los que ya no están.
 - Asocia las actualizaciones y los DLC a cada juego, para elegir qué instalar.
 - La consola lo encuentra sola en la red local. Se entra con un código QR o con usuario y contraseña.
 - Desde el panel web también puedes instalar juegos en una consola conectada y ver cómo van.
@@ -123,8 +124,8 @@ docker compose start
 | Etiqueta | Qué recibe                        |
 | -------- | --------------------------------- |
 | `latest` | La última versión publicada       |
-| `0.5`    | Los arreglos de esa versión menor |
-| `0.5.0`  | Siempre la misma versión          |
+| `0.8`    | Los arreglos de esa versión menor |
+| `0.8.0`  | Siempre la misma versión          |
 
 Todas valen para `linux/amd64` y `linux/arm64`, incluida una Raspberry Pi de 64 bits.
 

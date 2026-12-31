@@ -13,6 +13,7 @@ export function jobFraction(job: QueueJob): number | null {
   switch (job.state) {
     case 'downloading':
     case 'waiting':
+    case 'paused':
       return job.sizeBytes ? job.receivedBytes / job.sizeBytes : null;
     case 'installing':
       return job.installFraction;
@@ -27,6 +28,10 @@ export function jobText(job: QueueJob): string {
   switch (job.state) {
     case 'queued':
       return 'En cola';
+    case 'paused':
+      return job.receivedBytes === 0
+        ? 'En pausa'
+        : `En pausa: ${formatBytes(job.receivedBytes)} de ${formatBytes(job.sizeBytes)}`;
     case 'downloading': {
       const total = job.sizeBytes ?? 0;
       const remaining = formatRemaining(total - job.receivedBytes, job.bytesPerSecond);
@@ -41,6 +46,11 @@ export function jobText(job: QueueJob): string {
     case 'installing':
       if (job.playable) {
         return `Ya puedes jugar. La consola termina de copiar: ${formatPercent(fraction ?? 0)}`;
+      }
+      if (job.live) {
+        return fraction === null
+          ? 'Esperando a que la consola empiece'
+          : `Descargando e instalando: ${formatPercent(fraction)}`;
       }
       return fraction === null ? 'Instalando' : `Instalando: ${formatPercent(fraction)}`;
     case 'completed':

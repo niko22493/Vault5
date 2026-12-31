@@ -93,6 +93,7 @@ function addonsOf(id: string, index: number): Addon[] {
     version,
     sizeBytes: 9_000_000 + ((index * 3_111_113 + number * 5_000_011) % 20_000_000),
     downloadPath: `/api/v1/addons/${id}-${kind}-${number}/download`,
+    livePath: `/api/v1/live/0/mock/${id}-${kind}-${number}.pkg`,
   });
   return [
     addon('update', 2, 'Actualización', '02.10'),
@@ -104,7 +105,14 @@ function addonsOf(id: string, index: number): Addon[] {
 
 export type MockGame = Omit<
   GameDetail,
-  'coverPath' | 'coverRatio' | 'backdropPath' | 'screenshots' | 'downloadPath' | 'sha256'
+  | 'coverPath'
+  | 'coverRatio'
+  | 'backdropPath'
+  | 'screenshots'
+  | 'downloadPath'
+  | 'livePath'
+  | 'newestVersion'
+  | 'sha256'
 >;
 
 export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], index) => {

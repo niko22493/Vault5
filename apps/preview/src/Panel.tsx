@@ -1,5 +1,7 @@
 import { dispatchAction, simulation, type Action } from '@ps5-react/core/preview';
 import { useEffect, useState, type ReactNode } from 'react';
+import type { Services } from '../../ps5-store/src/services.ts';
+import type { MockConsole } from '../mock/console.ts';
 import type { MockInstaller, MockInstallerMode } from '../../ps5-store/src/installer/mock.ts';
 import {
   DEFAULT_SCENARIO,
@@ -68,15 +70,31 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => (
 
 export function Panel({
   installer,
+  mockConsole,
+  services,
   gamepad,
 }: {
   installer: MockInstaller;
+  mockConsole: MockConsole;
+  services: Services;
   gamepad: string | null;
 }) {
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [installerMode, setInstallerMode] = useState<MockInstallerMode>(installer.mode);
   const [freeBytes, setFreeBytes] = useState(simulation.freeBytes);
   const [found, setFound] = useState(simulation.lanReplies.length);
+  const [hasGames, setHasGames] = useState(mockConsole.installed);
+  const [awake, setAwake] = useState(false);
+  const [notices, setNotices] = useState<string[]>([]);
+  useEffect(() => {
+    simulation.onKeepAwake = setAwake;
+    simulation.onNotification = (message, subMessage) =>
+      setNotices((all) => [`${message}. ${subMessage}`, ...all].slice(0, 4));
+    return () => {
+      simulation.onKeepAwake = null;
+      simulation.onNotification = null;
+    };
+  }, []);
 
   const send = async (changes: Partial<Scenario> | null) => {
     try {
@@ -198,6 +216,21 @@ export function Panel({
             ['playable', 'Jugable, sin saber el resto'],
             ['unavailable', 'Sin cargador de payloads'],
             ['fail', 'Falla a mitad'],
+            ['classic', 'No admite el modo directo'],
+            ['lost', 'Deja de informar en directo'],
+          ]}
+        />
+        <Choice
+          label="Juegos instalados"
+          value={hasGames ? 1 : 0}
+          onChange={(value) => {
+            mockConsole.setInstalled(value === 1);
+            setHasGames(value === 1);
+            void services.installed.refresh();
+          }}
+          options={[
+            [1, 'Tres, uno sin actualizar'],
+            [0, 'Ninguno'],
           ]}
         />
         <Choice
@@ -224,6 +257,10 @@ export function Panel({
             [500e6, '500 MB'],
           ]}
         />
+        <p>{awake ? 'La tienda evita el reposo.' : 'La consola puede entrar en reposo.'}</p>
+        {notices.map((notice, index) => (
+          <p key={notices.length - index}>Aviso del sistema: {notice}</p>
+        ))}
       </Group>
 
       <Group title="Mando">

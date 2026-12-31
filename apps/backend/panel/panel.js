@@ -210,18 +210,48 @@ const gameCard = (game) =>
       {},
       game.score === null ? null : h('span', { class: 'score' }, game.score),
       size(game.sizeBytes),
-      game.integrity === 'mismatch' ? h('span', { class: 'bad' }, INTEGRITY.mismatch[0]) : null,
+      game.missing
+        ? h('span', { class: 'bad' }, 'No está en el origen')
+        : game.integrity === 'mismatch'
+          ? h('span', { class: 'bad' }, INTEGRITY.mismatch[0])
+          : null,
     ),
   );
+
+/** Las consolas dejan de verlos, pero su ficha se conserva por si el fichero vuelve. */
+function missingNotice(titles) {
+  if (titles.length === 0) return null;
+  const one = titles.length === 1;
+  return h(
+    'div',
+    { class: 'notice row' },
+    h(
+      'p',
+      {},
+      one
+        ? `«${titles[0]}» ya no está en su origen. Las consolas no lo ven, y volverá solo si el fichero reaparece.`
+        : `${titles.length} paquetes ya no están en su origen. Las consolas no los ven, y volverán solos si los ficheros reaparecen.`,
+    ),
+    button(one ? 'Quitar' : 'Quitar todos', async () => {
+      const shown = titles.slice(0, 10).join('\n');
+      const rest = titles.length > 10 ? `\ny ${titles.length - 10} más` : '';
+      const question = 'Se borrarán del catálogo su ficha y sus imágenes. ¿Quitar?';
+      if (!confirm(`${question}\n\n${shown}${rest}`)) return;
+      await api('DELETE', '/missing');
+      await render();
+    }),
+  );
+}
 
 async function gamesView() {
   const query = new URLSearchParams(Object.entries(catalog).filter(([, value]) => value !== ''));
   query.set('pageSize', 48);
-  const [page, genres, info, loose] = await Promise.all([
+  const [page, genres, info, loose, missing] = await Promise.all([
     api('GET', `/games?${query}`),
     api('GET', '/genres'),
     api('GET', '/info'),
     api('GET', '/addons'),
+    api('GET', '/missing'),
     loadSources(),
   ]);
   const change = (event) => {
@@ -283,6 +313,7 @@ async function gamesView() {
         : null,
       sources.length > 0 ? button('Añadir juego', addGame, 'primary') : null,
     ),
+    missingNotice(missing),
     loose.length === 0
       ? null
       : h(
@@ -421,7 +452,9 @@ async function gameView(id) {
           game.score === null ? null : h('span', { class: 'score' }, game.score),
           h('span', {}, platformName(game.platform)),
           h('span', {}, size(game.sizeBytes)),
-          h('span', { class: tone }, integrity),
+          game.missing
+            ? h('span', { class: 'bad' }, 'No está en el origen')
+            : h('span', { class: tone }, integrity),
         ),
         h(
           'p',
@@ -509,7 +542,12 @@ const addonName = (addon) =>
 const addonCard = (addon) =>
   card(
     addonName(addon),
-    [h('p', {}, size(addon.sizeBytes)), h('p', { class: 'path' }, addon.path)],
+    [
+      addon.missing
+        ? h('p', { class: 'bad' }, 'No está en el origen')
+        : h('p', {}, size(addon.sizeBytes)),
+      h('p', { class: 'path' }, addon.path),
+    ],
     button('Editar', () => editAddon(addon)),
     button(
       'Quitar',
@@ -903,8 +941,26 @@ const KINDS = {
 
 const loadSources = async () => (sources = await api('GET', '/sources'));
 
+const SCAN_TIMES = [
+  ['0', 'Solo a mano'],
+  ['15', 'Cada 15 minutos'],
+  ['60', 'Cada hora'],
+  ['360', 'Cada 6 horas'],
+  ['1440', 'Cada día'],
+];
+
 async function sourcesView() {
-  await loadSources();
+  const [settings] = await Promise.all([api('GET', '/settings'), loadSources()]);
+  const scanTime = select('Escanear solo', 'scan', SCAN_TIMES, String(settings.scanMinutes));
+  $('select', scanTime).addEventListener('change', async (event) => {
+    try {
+      await api('PATCH', '/settings', { scanMinutes: Number(event.target.value) });
+      toast('Cambios guardados');
+    } catch (error) {
+      toast(error.message);
+      await render();
+    }
+  });
   return [
     h(
       'div',
@@ -922,16 +978,21 @@ async function sourcesView() {
           sources.map((source) =>
             card(
               source.name,
-              h(
-                'p',
-                {},
-                `${KINDS[source.kind].label}: `,
-                source.config.baseUrl ||
-                  [source.config.host, source.config.share, source.config.path]
-                    .filter(Boolean)
-                    .join('/') ||
-                  'toda la biblioteca',
-              ),
+              [
+                h(
+                  'p',
+                  {},
+                  `${KINDS[source.kind].label}: `,
+                  source.config.baseUrl ||
+                    [source.config.host, source.config.share, source.config.path]
+                      .filter(Boolean)
+                      .join('/') ||
+                    'toda la biblioteca',
+                ),
+                source.kind === 'http'
+                  ? null
+                  : h('p', {}, `Último escaneo: ${date(source.scannedAt).toLowerCase()}`),
+              ],
               button('Probar', async () =>
                 toast((await api('POST', `/sources/${source.id}/test`)).message),
               ),
@@ -945,6 +1006,18 @@ async function sourcesView() {
             ),
           ),
         ),
+    sources.some(({ kind }) => kind !== 'http')
+      ? h(
+          'div',
+          { class: 'section scan' },
+          scanTime,
+          h(
+            'p',
+            { class: 'hint' },
+            'Al escanear entran los paquetes nuevos y se avisa de los que ya no están.',
+          ),
+        )
+      : null,
   ];
 }
 

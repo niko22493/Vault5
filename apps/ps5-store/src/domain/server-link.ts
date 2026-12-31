@@ -67,7 +67,10 @@ export class ServerLink {
           await this.start(client, profileId, install);
           received.push(install.id);
         }
-        const busy = received.length > 0 || this.queue.snapshot.some((job) => !isFinished(job));
+        const active = this.queue.snapshot.some(
+          (job) => !isFinished(job) && job.state !== 'paused',
+        );
+        const busy = received.length > 0 || active;
         wait = busy ? BUSY_MS : IDLE_MS;
       } catch (error) {
         const { code } = toAppError(error);
@@ -89,7 +92,8 @@ export class ServerLink {
           id: job.id,
           gameId: job.gameId,
           title: jobName(job).slice(0, 200),
-          state: job.state,
+          // El panel no conoce la pausa, y un servidor anterior la rechazaría. El texto sí lo dice.
+          state: job.state === 'paused' ? 'queued' : job.state,
           fraction: fraction === null ? null : Math.min(1, Math.max(0, fraction)),
           message: jobText(job).slice(0, 500),
         };
@@ -108,7 +112,7 @@ export class ServerLink {
     }
   }
 
-  private show(notice: ServerNotice | null): void {
+  show(notice: ServerNotice | null): void {
     this.current = notice;
     for (const listener of this.listeners) listener();
     if (!notice) return;

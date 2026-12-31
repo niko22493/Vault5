@@ -502,6 +502,75 @@ describe('catálogo', () => {
     });
   });
 
+  const rescan = async (sourceId: string, state = 'completed') => {
+    const { id } = (await call('POST', `/admin/sources/${sourceId}/scan`)).json<{ id: string }>();
+    const job = () => app.jobs.list().find((item) => item.id === id);
+    await vi.waitFor(() => expect(job()?.state).toBe(state));
+    return job()?.message;
+  };
+  const total = async (path = '/games') => parseGamePage((await call('GET', path)).json()).total;
+
+  it('aparta lo que ya no está en el origen y lo recupera si vuelve', async () => {
+    const sourceId = await scanLibrary();
+    const game = await firstGame();
+    await call('PATCH', `/admin/games/${game.id}`, { body: { title: 'Mi prueba' } });
+    await rm(join(root, 'library/uno.pkg'));
+    expect(await rescan(sourceId)).toBe('1 paquetes en el catálogo; 1 ya no están en el origen');
+    expect(await total()).toBe(1);
+    expect(await total('/admin/games')).toBe(2);
+    expect((await call('GET', '/admin/missing')).json()).toEqual(['Mi prueba']);
+
+    // En otra carpeta y con otro nombre sigue siendo el mismo juego.
+    await writeFile(join(root, 'library/sub/movido.pkg'), pkg);
+    expect(await rescan(sourceId)).toBe('2 paquetes en el catálogo');
+    expect(await firstGame()).toMatchObject({ id: game.id, title: 'Mi prueba' });
+
+    await rm(join(root, 'library/sub/movido.pkg'));
+    await rescan(sourceId);
+    expect((await call('DELETE', '/admin/missing')).statusCode).toBe(204);
+    expect(await total('/admin/games')).toBe(1);
+  });
+
+  it('un disco desmontado no vacía el catálogo', async () => {
+    const sourceId = await scanLibrary();
+    await rm(join(root, 'library'), { recursive: true });
+    await mkdir(join(root, 'library'));
+    expect(await rescan(sourceId, 'failed')).toContain('Comprueba que el disco está conectado');
+    expect(await total()).toBe(2);
+  });
+
+  it('escanea solo cuando toca, y nunca si se desactiva', async () => {
+    const sourceId = await scanLibrary();
+    const later = new Date(Date.now() + 7 * 60 * 60_000);
+    const jobs = () => app.jobs.list().map(({ id }) => id);
+    const [first] = jobs();
+    app.schedule.check(new Date());
+    expect(jobs()).toEqual([first]);
+    expect((await call('GET', '/admin/settings')).json()).toEqual({ scanMinutes: 360 });
+    await call('PATCH', '/admin/settings', { body: { scanMinutes: 0 } });
+    app.schedule.check(later);
+    expect(jobs()).toEqual([first]);
+    const wrong = await call('PATCH', '/admin/settings', { body: { scanMinutes: 1 } });
+    expect(wrong.statusCode).toBe(400);
+    await call('PATCH', '/admin/settings', { body: { scanMinutes: 60 } });
+    app.schedule.check(later);
+    app.schedule.check(later);
+    // El automático sustituye al anterior en la lista, y no se repite si aún no ha terminado.
+    expect(jobs()).toHaveLength(1);
+    expect(jobs()).not.toEqual([first]);
+    const [source] = (await call('GET', '/admin/sources')).json<{ scannedAt: string }[]>();
+    expect(source).toMatchObject({ id: sourceId, scannedAt: expect.any(String) as string });
+  });
+
+  it('dice a la consola qué hay de lo que tiene instalado y su versión más nueva', async () => {
+    const patch = fakePackage({ TITLE: 'x', APP_VER: '01.10', CATEGORY: 'gp' });
+    await writeFile(join(root, 'library/parche.pkg'), patch);
+    await scanLibrary();
+    const installed = parseGamePage((await call('GET', '/games?titleIds=CUSA00001,X')).json());
+    expect(installed.items).toMatchObject([{ version: '01.00', newestVersion: '01.10' }]);
+    expect(await total('/games?titleIds=')).toBe(0);
+  });
+
   it('pagina, filtra y trata los comodines como texto', async () => {
     await scanLibrary();
     const query = async (params: string) =>
@@ -694,6 +763,34 @@ describe('descarga', () => {
 
     expect((await get({ range: 'bytes=1000-', 'if-range': '"viejo"' })).statusCode).toBe(200);
     expect((await get({ range: 'bytes=99999999-' })).statusCode).toBe(416);
+  });
+
+  it('sirve el paquete al instalador de la consola con una dirección firmada', async () => {
+    await scanLibrary();
+    const { livePath } = await firstGame();
+    if (livePath === null) throw new Error('Falta la dirección');
+    expect(livePath).toMatch(/\.pkg$/);
+    const get = (path: string, headers = {}, method: Method = 'GET') =>
+      call(method, path.slice(7), { token: null, headers });
+
+    // El instalador añade parámetros propios y pregunta antes con HEAD.
+    const head = await get(`${livePath}?product=0&serverIpAddr=10.0.0.2`, {}, 'HEAD');
+    expect(head.headers).toMatchObject({
+      'content-length': String(pkg.length),
+      'accept-ranges': 'bytes',
+      'cache-control': 'private',
+    });
+    const modified = String(head.headers['last-modified']);
+    expect(modified).toMatch(/GMT$/);
+    const part = await get(livePath, { range: 'bytes=10-19', 'if-range': modified });
+    expect(part.statusCode).toBe(206);
+    expect(part.rawPayload.equals(pkg.subarray(10, 20))).toBe(true);
+
+    expect((await get(livePath.replace(/pkg$/, 'crc'))).statusCode).toBe(404);
+    expect((await get(livePath.replace(/live\/\d/, 'live/9'))).statusCode).toBe(403);
+    const { livePath: other } = await firstGame('Otro');
+    const swapped = livePath.replace(/[^/]+$/, String(other?.split('/').at(-1)));
+    expect((await get(swapped)).statusCode).toBe(403);
   });
 
   it('explica que el fichero ya no está en el origen', async () => {

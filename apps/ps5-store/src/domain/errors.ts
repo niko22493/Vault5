@@ -13,6 +13,10 @@ export type AppErrorCode =
   | 'INTERRUPTED'
   | 'INSTALLER_UNAVAILABLE'
   | 'INSTALL_FAILED'
+  /** La consola no quiere instalar mientras descarga. No ha empezado nada. */
+  | 'LIVE_REFUSED'
+  /** La consola ha empezado, pero la tienda ya no sabe cómo va. */
+  | 'LIVE_LOST'
   | 'UNKNOWN';
 
 /** Fallos que suelen resolverse solos: la cola los reintenta sin preguntar. */

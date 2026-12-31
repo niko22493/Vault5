@@ -1,9 +1,10 @@
 /** Punto de entrada en la consola. `build.mjs` lo convierte en el index.jsx que espera ps5-react. */
-import { AppRegistry } from '@ps5-react/core';
+import { AppRegistry, FileSystem, Http } from '@ps5-react/core';
 import app from '../app.json';
 // Importar un TTF hace que ps5-react lo incluya con el nombre del fichero.
 import inter from './assets/Inter-Regular.ttf';
 import { App } from './App.tsx';
+import { ConsoleGames } from './installer/console-games.ts';
 import { NativePackageInstaller } from './installer/native.ts';
 import { PayloadStoreInstaller } from './installer/self.ts';
 import { createServices } from './services.ts';
@@ -14,6 +15,7 @@ console.log(`Vault5 ${VERSION}, fuente ${inter}`);
 const services = createServices({
   installer: new NativePackageInstaller(),
   storeInstaller: new PayloadStoreInstaller(app.titleId),
+  installedSource: new ConsoleGames((url, options) => Http.request(url, options), FileSystem),
   deviceName: 'PS5',
   version: VERSION,
   titleId: app.titleId,

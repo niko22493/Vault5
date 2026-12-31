@@ -1,6 +1,7 @@
 import type { GameSort, GameSummary, Platform } from '@vault5/contracts';
 import type { ApiClient } from './api-client.ts';
 import { toAppError, type AppError } from './errors.ts';
+import type { InstalledStatus } from './installed.ts';
 
 export interface Filters {
   search: string;
@@ -8,6 +9,10 @@ export interface Filters {
   genre: string | null;
   /** Limita el catálogo a estos juegos; null para todos. */
   ids: string[] | null;
+  /** Solo lo instalado en la consola, o lo que tiene una versión más nueva. */
+  installed: InstalledStatus | null;
+  /** Los ID de consola que corresponden a `installed`. */
+  titleIds: string[] | null;
   sort: GameSort;
 }
 
@@ -16,6 +21,8 @@ export const NO_FILTERS: Filters = {
   platform: null,
   genre: null,
   ids: null,
+  installed: null,
+  titleIds: null,
   sort: 'title',
 };
 
@@ -78,13 +85,17 @@ export class Catalog {
 
   /** Hay algún filtro que el usuario puede quitar. */
   get filtered(): boolean {
-    const { search, platform, genre } = this.current.filters;
-    return search !== '' || platform !== null || genre !== null;
+    const { search, platform, genre, installed } = this.current.filters;
+    return search !== '' || platform !== null || genre !== null || installed !== null;
   }
 
   clearFilters(): Promise<void> {
-    return this.filter({ search: '', platform: null, genre: null });
+    return this.filter({
+      ...{ search: '', platform: null, genre: null },
+      ...{ installed: null, titleIds: null },
+    });
   }
+
   filter(changes: Partial<Filters>): Promise<void> {
     this.update({ filters: { ...this.current.filters, ...changes } });
     return this.reload();
@@ -101,7 +112,14 @@ export class Catalog {
       this.totalPages = result.totalPages;
       // Si el catálogo cambió entre páginas, un juego puede venir repetido.
       const known = new Set(this.current.items.map((game) => game.id));
-      const items = [...this.current.items, ...result.items.filter((game) => !known.has(game.id))];
+      const { titleIds } = this.current.filters;
+      const items = [
+        ...this.current.items,
+        // Un servidor anterior a la 0.8 no entiende `titleIds` y los envía todos.
+        ...result.items.filter(
+          (game) => !known.has(game.id) && (titleIds?.includes(game.titleId ?? '') ?? true),
+        ),
+      ];
       this.update({ status: 'ready', items, total: result.total, error: null });
     } catch (error) {
       if (generation !== this.generation) return;

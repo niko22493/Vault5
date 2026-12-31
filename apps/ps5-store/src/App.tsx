@@ -1,6 +1,6 @@
 import type { GameSummary } from '@vault5/contracts';
 import { FocusScope, Text, View } from '@ps5-react/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiClient } from './domain/api-client.ts';
 import { Catalog } from './domain/catalog.ts';
 import { Loader } from './domain/loader.ts';
@@ -11,6 +11,7 @@ import { QueueScreen } from './screens/QueueScreen.tsx';
 import { ServersScreen } from './screens/ServersScreen.tsx';
 import {
   ServicesProvider,
+  useInstalled,
   useNotice,
   useProfiles,
   useServices,
@@ -58,8 +59,25 @@ function Toast() {
   );
 }
 
+/** Una vez por sesión: en la biblioteca se pueden ver todas con el filtro. */
+function useUpdatesNotice(ready: boolean): void {
+  const { link } = useServices();
+  const { updates } = useInstalled();
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!ready || shown.current || updates.size === 0) return;
+    shown.current = true;
+    const [first] = updates.values();
+    const text =
+      updates.size === 1
+        ? `Hay una actualización de ${first}`
+        : `Hay actualizaciones de ${updates.size} juegos instalados. Míralas en Biblioteca`;
+    link.show({ id: 'updates', text });
+  }, [ready, updates, link]);
+}
+
 function Store() {
-  const { request, profiles, updater, link } = useServices();
+  const { request, profiles, updater, link, installed, queue } = useServices();
   const { activeId } = useProfiles();
   const active = profiles.active;
   const token = activeId === null ? null : profiles.tokenOf(activeId);
@@ -88,6 +106,10 @@ function Store() {
   useEffect(() => {
     if (client) void updater.check(client);
   }, [client, updater]);
+
+  useEffect(() => void installed.connect(client), [client, installed]);
+  useEffect(() => queue.start(), [queue]);
+  useUpdatesNotice(started);
 
   useEffect(
     () => (client && activeId !== null ? link.connect(client, activeId) : undefined),

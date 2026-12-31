@@ -226,6 +226,26 @@ export function Pill(props: {
   );
 }
 
+/** Casilla de una opción. La fila que la contiene es la que recibe el foco. */
+export function CheckBox({ checked }: { checked: boolean }) {
+  return (
+    <View
+      style={{
+        width: 34,
+        height: 34,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 8,
+        borderWidth: 2,
+        borderColor: checked ? color.text : color.subtle,
+        backgroundColor: checked ? color.text : color.raised,
+      }}
+    >
+      {checked ? <Icon name="check" size={26} tone={color.canvas} /> : null}
+    </View>
+  );
+}
+
 /** Nota de la crítica. */
 export function Score({ value }: { value: number }) {
   return (

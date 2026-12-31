@@ -4,9 +4,9 @@ Catálogo self-hosted para tus paquetes de PS4 y PS5, con una aplicación homebr
 El servidor corre en Docker, reúne los ficheros que tienes en tu NAS, en un FTP o en la web, y la PS5
 los descarga e instala con el mando.
 
-> **Estado: en desarrollo.** La versión 0.1.0 se ha probado en una PS5 con firmware 14.23, kstuff y
-> ShadowMount+: conecta con el servidor, descarga e instala un paquete pequeño de PS4. Lo que falta por
-> comprobar está en [docs/integracion-ps5.md](docs/integracion-ps5.md).
+> **Estado: en desarrollo.** Se ha probado en una PS5 con firmware 14.23, kstuff-ng y ShadowMount+: se
+> instala como paquete, conecta con el servidor, y descarga e instala juegos. Las funciones más nuevas aún
+> no se han probado en la consola: la lista está en [docs/integracion-ps5.md](docs/integracion-ps5.md).
 
 Úsalo con copias de juegos que tengas derecho a usar. Vault5 no incluye contenido ni enlaces a él.
 
@@ -15,12 +15,17 @@ los descarga e instala con el mando.
 - **Descubrir:** destacados, añadidos recientemente, mejor valorados y filas por género.
 - **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
 - **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
-- **Favoritos y descargas:** cola con progreso, reanudación, comprobación del hash y espacio libre.
+- **Favoritos y descargas:** cola con pausa, reanudación, comprobación del hash y espacio libre. Continúa
+  sola al volver a abrir la tienda y avisa al terminar.
+- **Juegos instalados:** marca los que ya tienes en la consola y los que tienen una versión más nueva en tu
+  servidor.
+- **Modo directo, en pruebas:** la consola instala mientras descarga, sin guardar antes el paquete.
 - **Actualizaciones y DLC:** se asocian a cada juego y eliges cuáles instalar.
 - **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
   QR o con usuario y contraseña.
 - **Panel web:** orígenes, cuentas, edición de fichas con búsqueda opcional en PlayStation Store, e
   instalaciones a distancia en una consola conectada.
+- **Escaneo automático:** los paquetes nuevos entran solos en el catálogo, y avisa de los que ya no están.
 - **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.
 
 ## Arquitectura
@@ -134,8 +139,8 @@ npm run preview
 ```
 
 Abre <http://localhost:5173>. Los cambios en el código se ven al guardar. A la derecha tienes un panel
-para simular cortes de red, latencia, errores de descarga, hash incorrecto, falta de espacio y fallos
-del instalador.
+para simular cortes de red, latencia, errores de descarga, hash incorrecto, falta de espacio, juegos ya
+instalados y fallos del instalador.
 
 | Mando    | Teclado   | Mando     | Teclado |
 | -------- | --------- | --------- | ------- |

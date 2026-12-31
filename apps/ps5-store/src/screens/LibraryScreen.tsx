@@ -12,7 +12,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { ApiClient } from '../domain/api-client.ts';
 import { Catalog, SORTS, type Filters } from '../domain/catalog.ts';
 import { plural } from '../domain/format.ts';
-import { useFavorites } from '../services.ts';
+import type { InstalledState, InstalledStatus } from '../domain/installed.ts';
+import { useFavorites, useInstalled } from '../services.ts';
 import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
@@ -47,12 +48,13 @@ const SORT_LABEL: Record<GameSort, string> = {
 };
 
 /** Ejemplo: «juegos de PS5 de Aventura con «noche»». */
-function describeFilters({ platform, genre, search }: Filters): string {
+function describeFilters({ platform, genre, search, installed }: Filters): string {
   return [
-    'juegos',
+    installed === 'installed' ? 'juegos instalados' : 'juegos',
     platform === null ? '' : ` de ${PLATFORM_LABEL[platform]}`,
     genre === null ? '' : ` de ${genre}`,
     search === '' ? '' : ` con «${search}»`,
+    installed === 'update' ? ' con una versión más nueva' : '',
   ].join('');
 }
 
@@ -143,6 +145,20 @@ function ChoiceMenu<T extends string | null>(props: {
   );
 }
 
+const INSTALLED_LABEL: Record<InstalledStatus, string> = {
+  installed: 'Instalados',
+  update: 'Con actualización',
+};
+
+/** El servidor admite 5000 caracteres: unos 450 juegos. */
+const MAX_TITLE_IDS = 450;
+
+function installedFilter(installed: InstalledStatus | null, state: InstalledState) {
+  if (installed === null) return { installed, titleIds: null };
+  const titleIds = installed === 'update' ? state.updates.keys() : state.titleIds;
+  return { installed, titleIds: [...titleIds].slice(0, MAX_TITLE_IDS) };
+}
+
 /** Sin géneros se puede filtrar igual por lo demás. */
 function useGenres(client: ApiClient): GenreCount[] {
   const [genres, setGenres] = useState<GenreCount[]>([]);
@@ -159,17 +175,18 @@ function useGenres(client: ApiClient): GenreCount[] {
   return genres;
 }
 
-type Menu = 'platform' | 'genre' | 'sort';
+type Menu = 'platform' | 'genre' | 'installed' | 'sort';
 
 /** Buscar, filtrar y ordenar. Lo que está puesto se ve en blanco. */
 function Toolbar(props: {
   catalog: Catalog;
   hasGenres: boolean;
+  hasInstalled: boolean;
   onSearch: () => void;
   onOpen: (menu: Menu) => void;
 }) {
   const { catalog, onOpen } = props;
-  const { search, platform, genre, sort } = catalog.state.filters;
+  const { search, platform, genre, installed, sort } = catalog.state.filters;
   return (
     <FocusScope row>
       <Pill
@@ -192,6 +209,13 @@ function Toolbar(props: {
           onPress={() => onOpen('genre')}
         />
       ) : null}
+      {props.hasInstalled || installed !== null ? (
+        <Pill
+          label={installed === null ? 'En la consola' : INSTALLED_LABEL[installed]}
+          selected={installed !== null}
+          onPress={() => onOpen('installed')}
+        />
+      ) : null}
       <Pill icon="sort" label={SORT_LABEL[sort]} onPress={() => onOpen('sort')} />
       {catalog.filtered ? (
         <Pill icon="close" label="Quitar" onPress={() => void catalog.clearFilters()} />
@@ -207,7 +231,8 @@ function FilterMenu(props: {
   onClose: () => void;
 }) {
   const { menu, catalog, genres, onClose: close } = props;
-  const { platform, genre, sort } = catalog.state.filters;
+  const { platform, genre, installed, sort } = catalog.state.filters;
+  const state = useInstalled();
   return (
     <>
       {menu === 'platform' ? (
@@ -237,6 +262,18 @@ function FilterMenu(props: {
           onChoose={(value) => void catalog.filter({ genre: value })}
           onClose={close}
         />
+      ) : menu === 'installed' ? (
+        <ChoiceMenu<InstalledStatus | null>
+          title="En la consola"
+          current={installed}
+          choices={[
+            { value: null, label: 'Todos' },
+            { value: 'installed', label: INSTALLED_LABEL.installed },
+            { value: 'update', label: INSTALLED_LABEL.update, detail: String(state.updates.size) },
+          ]}
+          onChoose={(value) => void catalog.filter(installedFilter(value, state))}
+          onClose={close}
+        />
       ) : (
         <ChoiceMenu
           title="Ordenar por"
@@ -263,6 +300,7 @@ function GameGrid(props: {
   const favorites = useFavorites();
   const [focusedGame, setFocusedGame] = useState<GameSummary | null>(null);
   const genres = useGenres(client);
+  const hasInstalled = useInstalled().titleIds.size > 0;
   const [menu, setMenu] = useState<Menu | null>(null);
   const { filters, status } = state;
   const { filtered } = catalog;
@@ -331,6 +369,7 @@ function GameGrid(props: {
         <Toolbar
           catalog={catalog}
           hasGenres={genres.length > 0}
+          hasInstalled={hasInstalled}
           onSearch={() => void search()}
           onOpen={setMenu}
         />

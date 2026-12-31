@@ -70,6 +70,9 @@ export const LocalNetwork = {
 const STORAGE_PREFIX = 'ps5fs:';
 /** Ficheros demasiado grandes para guardarlos de verdad: solo se recuerda su tamaño. */
 const virtualFiles = new Map<string, number>();
+/** Descargas a medias, por destino. En la consola son ficheros `.part`. */
+const partials = new Map<string, { identity: string; chunks: Uint8Array[]; received: number }>();
+const partialOf = (path: string) => (path.endsWith('.part') ? path.slice(0, -5) : '');
 
 function failure(call: string, path: string, reason: string): Error {
   return new Error(`fs.${call} ${path}: ${reason}`);
@@ -80,7 +83,11 @@ export const FileSystem = {
   dataDir: '/download0',
   tempDir: '/temp0',
   exists(path: string): boolean {
-    return virtualFiles.has(path) || localStorage.getItem(STORAGE_PREFIX + path) !== null;
+    return (
+      virtualFiles.has(path) ||
+      partials.has(partialOf(path)) ||
+      localStorage.getItem(STORAGE_PREFIX + path) !== null
+    );
   },
   readFile(path: string): string {
     const text = localStorage.getItem(STORAGE_PREFIX + path);
@@ -96,7 +103,11 @@ export const FileSystem = {
   remove(path: string): void {
     if (!FileSystem.exists(path)) throw failure('remove', path, 'No such file or directory');
     virtualFiles.delete(path);
+    partials.delete(partialOf(path));
     localStorage.removeItem(STORAGE_PREFIX + path);
+  },
+  readDir(path: string): { name: string }[] {
+    throw failure('readDir', path, 'No such file or directory');
   },
   chmod(_path: string, _mode: number): void {
     // Sin permisos en el navegador.
@@ -146,7 +157,6 @@ const SAMPLE_MS = 250;
 /** Por encima de esto el navegador no guarda el contenido, así que tampoco comprueba el hash. */
 const MAX_KEPT_BYTES = 512 * 1024 * 1024;
 
-const partials = new Map<string, { identity: string; chunks: Uint8Array[]; received: number }>();
 let downloadTail: Promise<unknown> = Promise.resolve();
 let nextId = 1;
 
@@ -242,8 +252,8 @@ export const Downloads = {
 
     const done = downloadTail.then(run).catch((error: unknown) => {
       if (controller.signal.aborted) {
+        // Como en la consola, lo descargado se queda para poder continuar.
         update({ state: 'cancelled', bytesPerSecond: 0 });
-        partials.delete(destination);
         throw Object.assign(new Error('Cancelada'), { name: 'AbortError' });
       }
       const message = error instanceof Error ? error.message : String(error);
@@ -291,6 +301,21 @@ export const Packages = {
     );
     done.catch(() => undefined);
     return { subscribe: () => () => undefined, cancel: () => undefined, done };
+  },
+};
+
+// --- Notifications y Power ---
+
+export const Notifications = {
+  show(message: string, subMessage = ''): boolean {
+    simulation.onNotification?.(message, subMessage);
+    return true;
+  },
+};
+
+export const Power = {
+  keepAwake(enabled: boolean): void {
+    simulation.onKeepAwake?.(enabled);
   },
 };
 

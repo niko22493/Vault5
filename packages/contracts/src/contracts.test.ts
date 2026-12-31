@@ -5,6 +5,7 @@ import {
   parseGameDetail,
   parseGamePage,
   parseServerAddress,
+  compareVersions,
 } from './index.ts';
 
 describe('parseServerAddress', () => {
@@ -37,6 +38,16 @@ describe('parseServerAddress', () => {
   });
 });
 
+it.each([
+  ['1.10', '1.9', 1],
+  ['01.05', '1.5', 0],
+  ['01.000.000', '01.00', 0],
+  ['01.002.000', '01.010.000', -1],
+  ['', '1.0', -1],
+])('compareVersions(%s, %s)', (a, b, sign) => {
+  expect(Math.sign(compareVersions(a, b))).toBe(sign);
+});
+
 describe('validadores', () => {
   const detail = {
     id: 'g1',
@@ -44,6 +55,7 @@ describe('validadores', () => {
     titleId: 'CUSA00001',
     contentId: null,
     version: '1.00',
+    newestVersion: '1.04',
     platform: 'ps4',
     sizeBytes: 10,
     coverPath: null,
@@ -61,6 +73,7 @@ describe('validadores', () => {
     fileName: 'demo.pkg',
     sha256: null,
     downloadPath: '/api/v1/games/g1/download',
+    livePath: '/api/v1/live/1/firma/g1.pkg',
     addons: [
       {
         id: 'a1',
@@ -69,6 +82,7 @@ describe('validadores', () => {
         version: '1.04',
         sizeBytes: 5,
         downloadPath: '/api/v1/addons/a1/download',
+        livePath: null,
       },
     ],
   };

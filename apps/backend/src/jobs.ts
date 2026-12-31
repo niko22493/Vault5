@@ -41,7 +41,19 @@ export class JobQueue {
     return [...this.jobs];
   }
 
-  add(kind: Job['kind'], label: string, work: (context: JobContext) => Promise<string>): Job {
+  /** Con `replace`, el anterior igual ya terminado desaparece del historial. */
+  add(
+    kind: Job['kind'],
+    label: string,
+    work: (context: JobContext) => Promise<string>,
+    { replace = false } = {},
+  ): Job {
+    if (replace) {
+      const same = (job: Job) =>
+        job.kind === kind && job.label === label && job.finishedAt !== null;
+      const index = this.jobs.findIndex(same);
+      if (index >= 0) this.jobs.splice(index, 1);
+    }
     const job: Job = {
       id: randomUUID(),
       kind,

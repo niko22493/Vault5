@@ -65,6 +65,7 @@ const toSummary = (game: MockGame): GameSummary => ({
   titleId: game.titleId,
   contentId: game.contentId,
   version: game.version,
+  newestVersion: game.addons.find(({ kind }) => kind === 'update')?.version ?? game.version,
   platform: game.platform,
   sizeBytes: game.sizeBytes,
   integrity: game.integrity,
@@ -109,6 +110,7 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     fileName: game.fileName,
     sha256: announcedHash(game.sizeBytes ?? 0, scenario),
     downloadPath: `/api/v1/games/${game.id}/download`,
+    livePath: `/api/v1/live/0/mock/${game.id}.pkg`,
     addons: game.addons,
   };
 }
@@ -118,6 +120,7 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
   const platform = params.get('platform');
   const genre = params.get('genre');
   const ids = params.get('ids')?.split(',');
+  const titleIds = params.get('titleIds')?.split(',');
   const sort = params.get('sort') ?? 'title';
   const page = Number(params.get('page') ?? 1);
   const pageSize = Number(params.get('pageSize') ?? 30);
@@ -129,6 +132,7 @@ function list(params: URLSearchParams, scenario: Scenario): Page<GameSummary> {
             (platform === null || game.platform === platform) &&
             (genre === null || game.genres.includes(genre)) &&
             (ids === undefined || ids.includes(game.id)) &&
+            (titleIds === undefined || titleIds.includes(game.titleId ?? '')) &&
             `${game.title} ${game.titleId}`.toLowerCase().includes(search),
         );
   matches.sort((a, b) =>

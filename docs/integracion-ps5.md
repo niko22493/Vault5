@@ -38,9 +38,38 @@ tienda y en una ruta fija.
 
 ps5-react deja de informar cuando el juego ya se puede abrir, aunque la consola siga copiando. Para
 mostrar el avance hasta el final, la tienda envía al cargador
-[install_monitor.c](../apps/ps5-store/payloads/install_monitor.c), que solo lee el estado del instalador
-y lo escribe en `/data/vault5/install`. Si no arranca, la instalación termina igual y la tienda muestra el
+[install_monitor.c](../apps/ps5-store/payloads/install_monitor.c), que lee el estado del instalador y lo
+escribe en `/data/vault5/install`. Si no arranca, la instalación termina igual y la tienda muestra el
 avance que da ps5-react.
+
+### Modo directo (en pruebas)
+
+En **Descargas** se puede activar **Modo directo**: la consola descarga el paquete de tu servidor y lo instala
+a la vez, sin guardarlo antes en `/data/vault5/packages` ni borrarlo después. No hace falta sitio para dos
+copias. Afecta a lo que añadas desde ese momento, y necesita un servidor 0.8.0 o posterior.
+
+Está desactivado porque aún no se ha probado en una consola, y tiene límites:
+
+- La descarga la hace el sistema: desde la tienda no se puede pausar ni cancelar.
+- No se comprueba el hash del paquete.
+- Si la consola rechaza la dirección, la tienda lo dice y descarga primero el paquete, como siempre.
+- Si falla a mitad, **Reintentar** usa el modo normal.
+- Al cerrar la tienda la instalación sigue, y al abrirla se vuelve a mostrar su avance.
+
+Por dentro, el mismo `install_monitor.c` entrega al instalador del sistema una dirección en lugar de un
+fichero. Solo acepta direcciones HTTP o HTTPS que acaben en `.pkg`.
+
+### Juegos instalados
+
+La tienda pregunta a la API local de ShadowMount+ (`127.0.0.1:10101`) qué juegos hay y en qué versión, y la
+compara con la más nueva de tu servidor. Sin ShadowMount+ mira los nombres de las carpetas de `/user/app`: sabe
+qué está instalado, pero no puede avisar de actualizaciones. Nada de esto se envía fuera de la consola, salvo
+los ID de los juegos, que se consultan a tu servidor.
+
+### Descargas largas
+
+Mientras hay algo en marcha, la tienda pide a la consola que no entre en reposo. Las descargas se detienen al
+cerrar la tienda y continúan solas al abrirla. Una descarga en pausa sigue en pausa.
 
 ## Compilar
 
@@ -159,14 +188,15 @@ conectar.
 La cola solo conoce `FpkgInstallerAdapter`
 ([types.ts](../apps/ps5-store/src/installer/types.ts)):
 
-| Adaptador                | Dónde se usa | Qué hace                                         |
-| ------------------------ | ------------ | ------------------------------------------------ |
-| `NativePackageInstaller` | Consola      | Llama a `Packages.install` de ps5-react          |
-| `MockInstaller`          | Preview      | Simula éxito, fallo, falta de cargador o jugable |
+| Adaptador                | Dónde se usa | Qué hace                                                              |
+| ------------------------ | ------------ | --------------------------------------------------------------------- |
+| `NativePackageInstaller` | Consola      | Llama a `Packages.install` de ps5-react, o al payload en modo directo |
+| `MockInstaller`          | Preview      | Simula éxito, fallo, falta de cargador o jugable                      |
 
 Para usar otro payload, escribe una clase que implemente la interfaz y elígela en
 [main.tsx](../apps/ps5-store/src/main.tsx). El adaptador recibe un paquete completo y ya verificado.
-Debe devolver `completed` solo cuando el fichero se pueda borrar; ante la duda, `playable`.
+Debe devolver `completed` solo cuando el fichero se pueda borrar; ante la duda, `playable`. El método
+`installLive`, el del modo directo, es opcional: sin él no se ofrece.
 
 ## Pendiente de comprobar en hardware
 
@@ -184,6 +214,11 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] La búsqueda de servidores por la red (`LocalNetwork.broadcast`) y el código QR (0.5.0).
 - [ ] El avance de la instalación hasta el final (`install_monitor.c`). Solo se ha probado en el ordenador,
       con una consola simulada.
+- [ ] El modo directo (0.8.0): que el instalador acepte la dirección, y que la instalación siga al cerrar la
+      tienda.
+- [ ] Los juegos instalados (0.8.0): que ShadowMount+ responda con los campos de su documentación, y que se
+      pueda leer `/user/app` (`console-games.ts`).
+- [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
 - [ ] Instalar una actualización y un DLC después de su juego.
 - [ ] Paquetes grandes, de varios GB.
 - [ ] HTTPS acepta el certificado de tu dominio.
@@ -194,5 +229,5 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] Qué paquetes acepta cada firmware. Según ps5-react, los falsos de PS5 se instalan pero no
       arrancan por encima de 11.60.
 
-Una instalación que la consola ya ha aceptado no se puede cancelar: por eso la cola solo ofrece
+Una instalación que la consola ya ha aceptado no se puede cancelar: por eso la cola solo ofrece **Pausar** y
 **Cancelar** durante la descarga.

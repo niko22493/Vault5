@@ -5,13 +5,14 @@ import type { ApiClient } from '../domain/api-client.ts';
 import { NO_FILTERS } from '../domain/catalog.ts';
 import { formatBytes, formatRemaining, plural } from '../domain/format.ts';
 import { isBusy, jobFraction, jobName, jobText } from '../domain/job-text.ts';
-import { canCancel, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
-import { useJobs, useProfiles, useServices } from '../services.ts';
+import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
+import { useJobs, useProfiles, useServices, useSettings } from '../services.ts';
 import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
   BoxArt,
+  CheckBox,
   coverHeight,
   ConfirmDialog,
   Hints,
@@ -121,7 +122,7 @@ function JobRow(props: {
             </Text>
           )}
         </View>
-        {isBusy(job) || job.state === 'waiting' ? (
+        {isBusy(job) || job.state === 'waiting' || job.state === 'paused' ? (
           <ProgressBar width={LIST_WIDTH - 158} fraction={fraction} busy={isBusy(job)} />
         ) : null}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
@@ -169,8 +170,39 @@ const STATE_LABEL: Partial<Record<QueueJob['state'], string>> = {
   installing: 'Instalando',
 };
 
-function Activity({ jobs }: { jobs: QueueJob[] }) {
-  const { storage } = useServices();
+/** Con el foco en el ajuste no hay ninguna descarga elegida. */
+const SETTING = 'ajuste';
+
+/** Afecta a lo que se añada a partir de ahora. */
+function LiveSetting({ onFocus }: { onFocus: () => void }) {
+  const { settings } = useServices();
+  const { live } = useSettings();
+  const [focused, focusProps] = useFocused();
+  return (
+    <Pressable
+      onFocus={() => {
+        focusProps.onFocus();
+        onFocus();
+      }}
+      onBlur={focusProps.onBlur}
+      onPress={() => settings.change({ live: !live })}
+    >
+      <Card title="Modo directo (en pruebas)">
+        <View style={{ flexDirection: 'row', gap: 20 }}>
+          <CheckBox checked={live} />
+          <Text style={[type.small, { flex: 1 }]}>
+            Instalar mientras se descarga, sin guardar antes el paquete. No se puede pausar ni
+            cancelar desde aquí.
+          </Text>
+        </View>
+      </Card>
+      {focused ? <Ring corner={radius.card} /> : null}
+    </Pressable>
+  );
+}
+
+function Activity({ jobs, onFocus }: { jobs: QueueJob[]; onFocus: () => void }) {
+  const { storage, canInstallLive } = useServices();
   const finished = jobs.filter(isFinished).length;
   // Se vuelve a medir cuando termina algo, no en cada avance.
   const disk = useMemo(() => {
@@ -204,6 +236,7 @@ function Activity({ jobs }: { jobs: QueueJob[] }) {
           </Text>
         </Card>
       )}
+      {canInstallLive ? <LiveSetting onFocus={onFocus} /> : null}
     </View>
   );
 }
@@ -222,12 +255,15 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
   ].filter(({ items }) => items.length > 0);
 
   const press = (job: QueueJob) => {
-    if (canCancel(job)) setCancelling(job);
+    if (canPause(job)) queue.pause(job.id);
+    else if (job.state === 'paused') queue.resume(job.id);
     else if (canRetry(job)) queue.retry(job.id);
   };
 
-  const hints: Hint[] = [];
-  if (focused && canCancel(focused)) hints.push(['cross', 'Cancelar']);
+  const hints: Hint[] = focusedId === SETTING ? [['cross', 'Cambiar']] : [];
+  if (focused && canPause(focused)) hints.push(['cross', 'Pausar']);
+  if (focused?.state === 'paused') hints.push(['cross', 'Continuar']);
+  if (focused && canCancel(focused)) hints.push(['square', 'Cancelar']);
   if (focused && canRetry(focused)) hints.push(['cross', 'Reintentar']);
   if (focused && isFinished(focused)) hints.push(['square', 'Quitar de la lista']);
   hints.push(...SECTION_HINT);
@@ -235,8 +271,9 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
   return (
     <FocusScope
       onAction={(action) => {
-        if (action !== 'square' || !focused || !isFinished(focused)) return false;
-        queue.remove(focused.id);
+        if (action !== 'square' || !focused) return false;
+        if (isFinished(focused)) queue.remove(focused.id);
+        else if (canCancel(focused)) setCancelling(focused);
         return true;
       }}
     >
@@ -303,7 +340,8 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
           top: screen.header + HEADING_HEIGHT + BLEED,
         }}
       >
-        <Activity jobs={jobs} />
+        {/* Los botones dejan de referirse a la última descarga por la que se pasó. */}
+        <Activity jobs={jobs} onFocus={() => setFocusedId(SETTING)} />
       </View>
       <Hints hints={hints} />
       {cancelling === null ? null : (

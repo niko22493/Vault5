@@ -9,7 +9,6 @@ import {
   StoreUpdater,
   UPDATE_PACKAGE,
   UPDATE_RESULT,
-  compareVersions,
   type UpdaterDependencies,
 } from './updater.ts';
 
@@ -84,12 +83,6 @@ function setup(
 const saved = (version: string, installing: boolean) => JSON.stringify({ version, installing });
 
 describe('StoreUpdater', () => {
-  it('compara versiones por números', () => {
-    expect(compareVersions('0.10.0', '0.9.9')).toBeGreaterThan(0);
-    expect(compareVersions('0.4.0', '1.0.0')).toBeLessThan(0);
-    expect(compareVersions('1.2.3', '1.2.3')).toBe(0);
-  });
-
   it('solo ofrece una versión más nueva', async () => {
     const newer = setup();
     await newer.updater.check(newer.client);

@@ -3,10 +3,15 @@ import { posix } from 'node:path';
 import type { AddonKind } from '@vault5/contracts';
 import { ApiError } from './errors.ts';
 import type { GameInfo, GameInfoProvider } from './game-info.ts';
-import type { Job, JobQueue } from './jobs.ts';
+import type { Job, JobContext, JobQueue } from './jobs.ts';
 import { readPackageMetadata, type PackageMetadata, type ReadAt } from './pkg-metadata.ts';
 import { providerFor } from './providers/registry.ts';
-import { normalizePath, type SourceProvider, type SourceStat } from './providers/types.ts';
+import {
+  SourceError,
+  normalizePath,
+  type SourceProvider,
+  type SourceStat,
+} from './providers/types.ts';
 import type {
   Game,
   GameChanges,
@@ -69,6 +74,8 @@ export class Library {
   private readonly createProvider: ProviderFactory;
   private readonly info: InfoOptions;
   private readonly stats = new Map<string, { expires: number; stat: Promise<SourceStat> }>();
+  /** El último de cada origen. */
+  private readonly scans = new Map<string, Job>();
 
   constructor(store: Store, jobs: JobQueue, createProvider: ProviderFactory, info: InfoOptions) {
     this.store = store;
@@ -120,30 +127,77 @@ export class Library {
     };
   }
 
-  /** Lo que encuentra un escaneo: decide si es un juego o algo que se instala encima de uno. */
-  private async importPackage(source: Source, rawPath: string): Promise<void> {
-    const path = normalizePath(rawPath);
-    const { size, read } = await this.inspect(source, path);
+  /**
+   * Lo que encuentra un escaneo: decide si es un juego o algo que se instala encima de uno. Devuelve
+   * si es nuevo en el catálogo. `listed` es el tamaño que ya dio la lista de la carpeta: si no ha
+   * cambiado, no hace falta abrir el fichero.
+   */
+  private async importPackage(
+    source: Source,
+    path: string,
+    listed: number | null,
+  ): Promise<boolean> {
     const addon = this.store.findAddon(source.id, path);
+    let game = this.store.findGame(source.id, path);
+    const known = addon ?? (game?.classified ? game : null);
+    if (known && listed !== null && known.sizeBytes === listed) return false;
+    const { size, read } = await this.inspect(source, path);
     if (addon) {
-      if (addon.sizeBytes === size) return;
+      if (addon.sizeBytes === size) return false;
       const { version } = await read();
       this.store.updateAddon(addon.id, { sizeBytes: size, version });
       this.invalidate();
-      return;
+      return false;
     }
-    const game = this.store.findGame(source.id, path);
-    if (game?.classified && game.sizeBytes === size) return;
+    if (game?.classified && game.sizeBytes === size) return false;
     const metadata = await read();
     if (metadata.kind === 'game' || game?.classified) {
+      const moved = game ? null : this.store.findMoved(source.id, size, metadata.contentId);
+      if (moved) {
+        // Mismo contenido en otra ruta: conserva su ficha, y las consolas, sus favoritos.
+        game = this.store.updateGame(moved.id, { path });
+        this.store.setMissing(moved.id, false);
+      }
       this.saveGame(source, path, size, metadata, {});
-      return;
+      return game === null;
     }
     this.store.transaction(() => {
       // Una versión anterior de Vault5 lo tomó por un juego.
       if (game) this.store.deleteGame(game.id);
       this.saveAddon(source, path, size, metadata, metadata.kind as AddonKind, null);
     });
+    return true;
+  }
+
+  /**
+   * Compara el catálogo de un origen con los ficheros encontrados y anota los que faltan. Antes de
+   * dar uno por perdido se pregunta por él: pudo añadirse a mano fuera de lo que recorre el escaneo.
+   */
+  private async updateMissing(
+    source: Source,
+    provider: SourceProvider,
+    found: ReadonlySet<string>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const files = this.store.listFiles(source.id);
+    // Un disco desmontado se ve como una carpeta vacía: no es motivo para dar todo por perdido.
+    if (found.size === 0 && files.some(({ missing }) => !missing)) {
+      throw new Error(
+        'No hay ningún paquete en el origen. Comprueba que el disco está conectado; el catálogo no ha cambiado.',
+      );
+    }
+    for (const file of files) {
+      signal.throwIfAborted();
+      const lost =
+        !found.has(file.path) &&
+        (await provider.stat(file.path).then(
+          () => false,
+          // Con cualquier otro fallo no se sabe, así que se deja como estaba.
+          (error: unknown) =>
+            error instanceof SourceError && error.code === 'NOT_FOUND' ? true : file.missing,
+        ));
+      if (lost !== file.missing) this.store.setMissing(file.id, lost);
+    }
   }
 
   /** Añade un juego por su ruta. Lo que el usuario indique prevalece sobre lo detectado. */
@@ -291,38 +345,63 @@ export class Library {
     return this.store.getGame(game.id) as Game;
   }
 
-  scan(source: Source): Job {
-    return this.jobs.add('scan', `Escanear ${source.name}`, async ({ signal, report }) => {
+  /** Si ya hay uno de ese origen sin terminar, devuelve ese. */
+  scan(source: Source, automatic = false): Job {
+    const current = this.scans.get(source.id);
+    if (current && current.finishedAt === null) return current;
+    this.store.markScanned(source.id);
+    const work = this.scanWork(source);
+    const job = this.jobs.add('scan', `Escanear ${source.name}`, work, { replace: automatic });
+    this.scans.set(source.id, job);
+    return job;
+  }
+
+  private scanWork(source: Source) {
+    return async ({ signal, report }: JobContext): Promise<string> => {
       const provider = this.createProvider(source);
-      const files: string[] = [];
+      const files = new Map<string, number | null>();
       const pending = [{ path: '', depth: 0 }];
       for (let folder = pending.pop(); folder; folder = pending.pop()) {
         signal.throwIfAborted();
-        report(null, `Buscando paquetes: ${files.length} encontrados`);
+        report(null, `Buscando paquetes: ${files.size} encontrados`);
         for (const entry of await provider.list(folder.path)) {
           if (entry.type === 'directory') {
             if (folder.depth < MAX_SCAN_DEPTH) {
               pending.push({ path: entry.path, depth: folder.depth + 1 });
             }
-          } else if (/\.f?pkg$/i.test(entry.name) && files.length < MAX_SCAN_FILES) {
-            files.push(entry.path);
+          } else if (/\.f?pkg$/i.test(entry.name) && files.size < MAX_SCAN_FILES) {
+            files.set(normalizePath(entry.path), entry.size);
           }
         }
       }
 
+      // Antes de importar, para reconocer los que solo han cambiado de sitio.
+      await this.updateMissing(source, provider, new Set(files.keys()), signal);
       let failed = 0;
-      for (const [index, path] of files.entries()) {
+      let added = 0;
+      for (const [index, [path, size]] of [...files].entries()) {
         signal.throwIfAborted();
-        report(index / files.length, `Leyendo ${posix.basename(path)}`);
-        // Un paquete ilegible no debe impedir importar los demás.
-        await this.importPackage(source, path).catch(() => (failed += 1));
+        report(index / files.size, `Leyendo ${posix.basename(path)}`);
+        try {
+          if (await this.importPackage(source, path, size)) added += 1;
+        } catch {
+          // Un paquete ilegible no debe impedir importar los demás.
+          failed += 1;
+        }
       }
+      const missing = this.store.listFiles(source.id).filter((file) => file.missing).length;
       if (this.info.automatic && this.store.gamesWithoutInfo(false).length > 0) {
         this.findMissingInfo(false);
       }
-      const summary = `${files.length - failed} paquetes en el catálogo`;
-      return failed > 0 ? `${summary}; ${failed} no se pudieron leer` : summary;
-    });
+      return [
+        `${files.size - failed} paquetes en el catálogo`,
+        added > 0 ? `${added} nuevos` : '',
+        missing > 0 ? `${missing} ya no están en el origen` : '',
+        failed > 0 ? `${failed} no se pudieron leer` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+    };
   }
 
   /** Busca la ficha de un juego. Con `query` manda el usuario y se sustituye lo que hubiera. */

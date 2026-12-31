@@ -36,6 +36,8 @@ export interface CatalogQuery {
   genre: string | null;
   /** Solo estos juegos; null para todos. */
   ids: string[] | null;
+  /** Solo los de estos ID de consola; null para todos. */
+  titleIds: string[] | null;
   sort: GameSort;
   page: number;
 }
@@ -151,6 +153,7 @@ export class ApiClient {
       ...(query.platform === null ? [] : [`platform=${query.platform}`]),
       ...(query.genre === null ? [] : [`genre=${encodeURIComponent(query.genre)}`]),
       ...(query.ids === null ? [] : [`ids=${query.ids.map(encodeURIComponent).join(',')}`]),
+      ...(query.titleIds === null ? [] : [`titleIds=${query.titleIds.join(',')}`]),
     ];
     return this.get(`/api/v1/games?${params.join('&')}`, parseGamePage);
   }

@@ -15,8 +15,10 @@ export interface DiscoverRows {
 /** Portada de la consola. La selección del día es la misma hasta medianoche UTC. */
 export function buildDiscover(store: Store, now: Date): DiscoverRows {
   const list = (sort: 'recent' | 'score', genre: string | null, pageSize = ROW_SIZE) =>
-    store.listGames({ search: '', platform: null, genre, ids: null, sort, page: 1, pageSize })
-      .items;
+    store.listGames({
+      ...{ search: '', platform: null, genre, ids: null, titleIds: null, missing: false },
+      ...{ sort, page: 1, pageSize },
+    }).items;
   const recent = list('recent', null, 60);
   // Primero los que lucen a pantalla completa; el orden por fecha se conserva dentro de cada grupo.
   const appeal = (game: Game) => (game.backdropId === null ? 0 : game.description === '' ? 1 : 2);

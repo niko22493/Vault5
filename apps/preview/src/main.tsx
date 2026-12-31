@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { MOCK_PORT, MOCK_REPLY, MOCK_TOKEN, MOCK_UPDATE_VERSION } from '../mock/scenario.ts';
+import { MockConsole } from '../mock/console.ts';
 import { Preview } from './Preview.tsx';
 import './preview.css';
 import { FileSystem } from '@ps5-react/core';
@@ -14,6 +15,7 @@ import { MockInstaller } from '../../ps5-store/src/installer/mock.ts';
 const SEEDED = 'vault5-preview:iniciada';
 
 const installer = new MockInstaller();
+const mockConsole = new MockConsole();
 const INSTALLED = 'vault5-preview:version';
 const services = createServices({
   installer,
@@ -30,6 +32,7 @@ const services = createServices({
       }, 2500);
     },
   },
+  installedSource: mockConsole,
   deviceName: 'Vista previa',
   version: localStorage.getItem(INSTALLED) ?? VERSION,
   titleId: app.titleId,
@@ -45,4 +48,6 @@ if (localStorage.getItem(SEEDED) === null) {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Falta #root en index.html');
-createRoot(root).render(<Preview services={services} installer={installer} />);
+createRoot(root).render(
+  <Preview services={services} installer={installer} mockConsole={mockConsole} />,
+);

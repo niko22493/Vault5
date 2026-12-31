@@ -1,12 +1,20 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
-import { Downloads, FileSystem, Http, LocalNetwork } from '@ps5-react/core';
+import { Downloads, FileSystem, Http, LocalNetwork, Notifications, Power } from '@ps5-react/core';
 import type { HttpRequest } from './domain/api-client.ts';
 import { findServers, type FoundServer } from './domain/discovery.ts';
 import { SystemDownloader } from './domain/downloader.ts';
 import { FavoriteStore } from './domain/favorites.ts';
+import {
+  InstalledGames,
+  statusOf,
+  type InstalledSource,
+  type InstalledState,
+  type InstalledStatus,
+} from './domain/installed.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, type QueueJob } from './domain/queue.ts';
 import { ServerLink, type ServerNotice } from './domain/server-link.ts';
+import { SettingsStore, type Settings } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
 import type { FpkgInstallerAdapter } from './installer/types.ts';
 
@@ -15,6 +23,11 @@ export interface Services {
   profiles: ProfileStore;
   queue: InstallQueue;
   favorites: FavoriteStore;
+  /** Lo que ya hay en la consola. */
+  installed: InstalledGames;
+  settings: SettingsStore;
+  /** El instalador sabe instalar mientras se descarga. */
+  canInstallLive: boolean;
   updater: StoreUpdater;
   link: ServerLink;
   /** Servidores que responden en la red local. */
@@ -31,14 +44,29 @@ export interface Services {
 export interface Environment {
   installer: FpkgInstallerAdapter;
   storeInstaller: StoreInstaller;
+  installedSource: InstalledSource;
   deviceName: string;
   version: string;
   titleId: string;
 }
 
+/** Tras instalar, la consola y ShadowMount+ pueden tardar un poco en contarlo. */
+const SETTLE_MS = 10_000;
+
+/** Los avisos y el reposo son una ayuda: si la consola no los admite, la descarga sigue igual. */
+function attempt(work: () => unknown): void {
+  try {
+    work();
+  } catch {
+    // Sin permiso o sin la biblioteca del sistema.
+  }
+}
+
 /** Une la lógica con las API de ps5-react. Lo que varía entre entornos llega de fuera. */
 export function createServices(environment: Environment): Services {
-  const { installer, storeInstaller, deviceName, version, titleId } = environment;
+  const { installer, storeInstaller, installedSource, deviceName, version, titleId } = environment;
+  const settings = new SettingsStore(FileSystem);
+  const installed = new InstalledGames(installedSource);
   const profiles = new ProfileStore(FileSystem);
   const downloader = new SystemDownloader((options) => Downloads.enqueue(options));
   const freeBytes = (path: string) => FileSystem.diskUsage(path).free;
@@ -57,12 +85,28 @@ export function createServices(environment: Environment): Services {
     },
     freeBytes,
     delay,
+    live: () => settings.state.live,
+    keepAwake: (enabled) => attempt(() => Power.keepAwake(enabled)),
+    notify: (title, message) => attempt(() => Notifications.show(title, message)),
+  });
+  const countInstalled = () => queue.snapshot.filter(({ state }) => state === 'completed').length;
+  let known = countInstalled();
+  queue.subscribe(() => {
+    const now = countInstalled();
+    if (now > known) {
+      void installed.refresh();
+      void delay(SETTLE_MS).then(() => installed.refresh());
+    }
+    known = now;
   });
   return {
     request: (url, options) => Http.request(url, options),
     profiles,
     queue,
     favorites: new FavoriteStore(FileSystem),
+    installed,
+    settings,
+    canInstallLive: installer.installLive !== undefined,
     link: new ServerLink(queue, delay),
     discover: () => findServers((options) => LocalNetwork.broadcast(options)),
     delay,
@@ -119,6 +163,22 @@ export function useFavorites(): { ids: readonly string[]; toggle: (gameId: strin
     [favorites, activeId],
   );
   return { ids: (activeId === null ? null : all[activeId]) ?? NONE, toggle };
+}
+
+export function useInstalled(): InstalledState {
+  const { installed } = useServices();
+  return useSyncExternalStore(installed.subscribe, () => installed.state);
+}
+
+/** Solo vuelve a dibujar cuando cambia el de este juego. */
+export function useInstalledStatus(titleId: string | null): InstalledStatus | null {
+  const { installed } = useServices();
+  return useSyncExternalStore(installed.subscribe, () => statusOf(installed.state, titleId));
+}
+
+export function useSettings(): Settings {
+  const { settings } = useServices();
+  return useSyncExternalStore(settings.subscribe, () => settings.state);
 }
 
 export function useUpdater(): UpdaterState {

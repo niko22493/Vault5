@@ -24,6 +24,8 @@ export interface GameSummary {
   titleId: string | null;
   contentId: string | null;
   version: string | null;
+  /** La más alta entre el juego y sus actualizaciones. */
+  newestVersion: string | null;
   platform: Platform;
   sizeBytes: number | null;
   /** Ruta relativa al servidor, firmada y con caducidad: `<Image>` no admite cabeceras. */
@@ -54,6 +56,7 @@ export interface Addon {
   version: string | null;
   sizeBytes: number | null;
   downloadPath: string;
+  livePath: string | null;
 }
 
 export interface GameDetail extends GameSummary {
@@ -64,6 +67,11 @@ export interface GameDetail extends GameSummary {
   fileName: string;
   sha256: string | null;
   downloadPath: string;
+  /**
+   * Dirección firmada con la que la propia consola descarga e instala a la vez: su instalador no puede
+   * enviar el token. null si no se puede servir así.
+   */
+  livePath: string | null;
   /** Primero las actualizaciones, de la más nueva a la más antigua. */
   addons: Addon[];
 }

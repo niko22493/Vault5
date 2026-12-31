@@ -127,6 +127,7 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
     titleId: nullableString(fields, 'titleId', path),
     contentId: nullableString(fields, 'contentId', path),
     version: nullableString(fields, 'version', path),
+    newestVersion: optional(string, fields, 'newestVersion', path),
     platform: oneOf(fields, 'platform', PLATFORMS, path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
     coverPath: fields.coverPath === null ? null : serverPath(fields, 'coverPath', path),
@@ -158,6 +159,7 @@ function parseAddon(value: unknown, path: string): Addon {
     version: nullableString(fields, 'version', path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
     downloadPath: serverPath(fields, 'downloadPath', path),
+    livePath: optional(serverPath, fields, 'livePath', path),
   };
 }
 
@@ -171,6 +173,7 @@ export function parseGameDetail(value: unknown): GameDetail {
     fileName: string(fields, 'fileName', 'game'),
     sha256: fields.sha256 === null ? null : sha256Of(fields, 'game'),
     downloadPath: serverPath(fields, 'downloadPath', 'game'),
+    livePath: optional(serverPath, fields, 'livePath', 'game'),
     // Un servidor anterior a la 0.5 no los envía.
     addons: fields.addons === undefined ? [] : list(fields.addons, 'game.addons', parseAddon),
   };

@@ -6,6 +6,7 @@ import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 
 export type JobState =
   | 'queued'
+  | 'paused'
   | 'downloading'
   | 'verifying'
   | 'waiting'
@@ -30,6 +31,13 @@ export interface QueueJob {
   sizeBytes: number | null;
   sha256: string | null;
   downloadPath: string;
+  /** Dirección para que la consola instale mientras descarga, si el servidor la ofrece. */
+  livePath: string | null;
+  /** Se instala mientras se descarga. */
+  live: boolean;
+  /** La consola ya ha aceptado la instalación en directo, y seguirá con ella pase lo que pase. */
+  liveStarted: boolean;
+  contentId: string | null;
   destination: string;
   state: JobState;
   receivedBytes: number;
@@ -60,12 +68,19 @@ export interface QueueDependencies {
   connection(profileId: string): { baseUrl: string; headers: Record<string, string> } | null;
   freeBytes(path: string): number;
   delay(ms: number): Promise<void>;
+  /** Si lo nuevo se instala mientras se descarga. */
+  live(): boolean;
+  /** Evita que la consola entre en reposo. */
+  keepAwake(enabled: boolean): void;
+  /** Aviso del sistema, visible también con la tienda en segundo plano. */
+  notify(title: string, message: string): void;
 }
 
 interface Run {
   id: string;
   download: DownloadHandle | null;
-  cancelled: boolean;
+  /** Por qué debe parar. En pausa, lo descargado se conserva. */
+  stopped: 'cancel' | 'pause' | null;
   /** Interrumpe la espera entre reintentos. */
   wake: (() => void) | null;
 }
@@ -75,11 +90,39 @@ export const PACKAGES_DIR = '/data/vault5/packages';
 export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000];
 /** Margen para que la consola no se quede sin espacio al instalar. */
 const SPACE_MARGIN_BYTES = 1_000_000_000;
+/** Cada cuánto se guarda lo descargado, por si la tienda se cierra a mitad. */
+const SAVE_EVERY_BYTES = 1_000_000_000;
 
 const FINISHED: JobState[] = ['completed', 'failed', 'cancelled'];
 export const isFinished = (job: QueueJob) => FINISHED.includes(job.state);
 export const canCancel = (job: QueueJob) => !isFinished(job) && job.state !== 'installing';
+export const canPause = (job: QueueJob) => canCancel(job) && job.state !== 'paused';
 export const canRetry = (job: QueueJob) => job.state === 'failed' || job.state === 'cancelled';
+
+/**
+ * Si la instalación en directo falló, al reintentar se descarga primero. Si la consola la aceptó y solo se
+ * dejó de saber cómo iba, se vuelve a mirar: empezar otra la repetiría.
+ */
+const liveFailed = ({ error, liveStarted }: QueueJob) =>
+  error?.code === 'INSTALL_FAILED' || (error?.code === 'LIVE_LOST' && !liveStarted);
+
+/** Lo que se estaba haciendo al cerrar la tienda sigue solo, salvo lo que ya no depende de ella. */
+function reopen(job: QueueJob): QueueJob {
+  if (isFinished(job) || job.state === 'paused') return job;
+  const next = { ...job, bytesPerSecond: 0, retries: 0, playable: false };
+  if (job.state !== 'installing') return { ...next, state: 'queued' };
+  // Si solo faltaba que la consola terminara de copiar, lo ha hecho sin la tienda.
+  if (job.playable && !job.live) return { ...next, state: 'completed' };
+  if (job.liveStarted) return { ...next, state: 'queued' };
+  return {
+    ...next,
+    state: 'failed',
+    error: {
+      code: 'INTERRUPTED',
+      message: 'La tienda se cerró mientras se instalaba. Si el juego no aparece, reintenta.',
+    },
+  };
+}
 
 function parseJobs(value: unknown): QueueJob[] {
   const { jobs } = asRecord(value);
@@ -96,29 +139,18 @@ function parseJobs(value: unknown): QueueJob[] {
           job.destination.startsWith(`${PACKAGES_DIR}/`) &&
           !job.destination.includes('..'),
       )
-      // Las colas de versiones anteriores solo tenían juegos.
+      // Lo que no guardaban las versiones anteriores.
       .map((job) => ({
         ...job,
         kind: job.kind ?? 'game',
         label: job.label ?? null,
         needs: job.needs ?? null,
-        // Si solo faltaba que la consola terminara de copiar, lo ha hecho sin la tienda.
-        ...(job.state === 'installing' && job.playable ? { state: 'completed' as const } : {}),
-        playable: false,
+        livePath: job.livePath ?? null,
+        live: job.live ?? false,
+        liveStarted: job.liveStarted ?? false,
+        contentId: job.contentId ?? null,
       }))
-      .map((job) =>
-        isFinished(job)
-          ? job
-          : {
-              ...job,
-              state: 'failed',
-              bytesPerSecond: 0,
-              error: {
-                code: 'INTERRUPTED',
-                message: 'Se detuvo al cerrar la aplicación. Reintenta para continuar.',
-              },
-            },
-      )
+      .map(reopen)
   );
 }
 
@@ -129,6 +161,7 @@ export class InstallQueue {
   private readonly listeners = new Set<() => void>();
   private jobs: QueueJob[];
   private running: Run | null = null;
+  private awake = false;
 
   constructor(deps: QueueDependencies) {
     this.deps = deps;
@@ -144,6 +177,11 @@ export class InstallQueue {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Al abrir la tienda: continúa con lo que quedó pendiente. */
+  start(): void {
+    void this.pump();
   }
 
   /** Pone en cola lo elegido de un juego: primero él, luego las actualizaciones y los DLC. */
@@ -186,6 +224,11 @@ export class InstallQueue {
       sizeBytes: file.sizeBytes,
       sha256: addon ? null : game.sha256,
       downloadPath: file.downloadPath,
+      livePath: file.livePath,
+      live:
+        file.livePath !== null && this.deps.live() && this.deps.installer.installLive !== undefined,
+      liveStarted: false,
+      contentId: addon ? null : game.contentId,
       destination: `${PACKAGES_DIR}/${safe(profileId)}-${safe(file.id)}.pkg`,
       state: 'queued',
       receivedBytes: 0,
@@ -212,9 +255,34 @@ export class InstallQueue {
         error: null,
         retries: 0,
         installFraction: null,
+        ...(liveFailed(job) ? { live: false, liveStarted: false } : {}),
       })),
     ]);
     void this.pump();
+  }
+
+  /** Lo descargado se conserva y la cola sigue con lo demás. */
+  pause(id: string): void {
+    const job = this.get(id);
+    if (!job || !canPause(job)) return;
+    this.patch(id, { state: 'paused', bytesPerSecond: 0, retries: 0 });
+    this.stop(id, 'pause');
+  }
+
+  resume(id: string): void {
+    if (this.get(id)?.state !== 'paused') return;
+    this.patch(id, { state: 'queued' });
+    void this.pump();
+  }
+
+  /** Devuelve si había algo en marcha que detener. */
+  private stop(id: string, reason: 'cancel' | 'pause'): boolean {
+    const run = this.running;
+    if (run?.id !== id) return false;
+    run.stopped = reason;
+    run.download?.cancel();
+    run.wake?.();
+    return true;
   }
 
   /** La instalación no se puede cancelar: la consola la termina aunque se deje de mirar. */
@@ -223,15 +291,11 @@ export class InstallQueue {
     if (!job || !canCancel(job)) return;
     this.patch(id, { state: 'cancelled', bytesPerSecond: 0, receivedBytes: 0, error: null });
     for (const { id: next, needs, state } of this.jobs) {
-      if (needs === id && state === 'queued') this.cancel(next);
+      if (needs === id && (state === 'queued' || state === 'paused')) this.cancel(next);
     }
-    if (this.running?.id === id) {
-      this.running.cancelled = true;
-      this.running.download?.cancel();
-      this.running.wake?.();
-    } else {
-      this.removeFiles(job);
-    }
+    if (!this.stop(id, 'cancel')) this.removeFiles(job);
+    // Lo que no esperaba al juego puede seguir.
+    void this.pump();
   }
 
   /** Quita un trabajo terminado y borra lo que hubiera descargado. */
@@ -246,20 +310,37 @@ export class InstallQueue {
     return this.jobs.find((job) => job.id === id);
   }
 
+  /** Lo que espera a un juego en pausa no puede empezar todavía. */
+  private ready(job: QueueJob): boolean {
+    const needed = job.needs === null ? undefined : this.get(job.needs);
+    return job.state === 'queued' && (needed === undefined || isFinished(needed));
+  }
+
+  private setAwake(awake: boolean): void {
+    if (this.awake === awake) return;
+    this.awake = awake;
+    this.deps.keepAwake(awake);
+  }
+
   private async pump(): Promise<void> {
     if (this.running) return;
-    const next = this.jobs.find((job) => job.state === 'queued');
+    const next = this.jobs.find((job) => this.ready(job));
+    this.setAwake(next !== undefined);
     if (!next) return;
-    const run: Run = { id: next.id, download: null, cancelled: false, wake: null };
+    const run: Run = { id: next.id, download: null, stopped: null, wake: null };
     this.running = run;
+    const name = next.label === null ? next.title : `${next.title}: ${next.label}`;
     try {
       await this.process(next, run);
+      this.deps.notify(name, 'Instalado');
     } catch (error) {
-      if (run.cancelled) {
+      if (run.stopped === 'cancel') {
         this.removeFiles(next);
-      } else {
+      } else if (run.stopped === null) {
         const { code, message } = toAppError(error);
         this.patch(next.id, { state: 'failed', bytesPerSecond: 0, error: { code, message } });
+        // Lo que dependía de un juego que falló ya se entiende con el primer aviso.
+        if (code !== 'DEPENDENCY') this.deps.notify(name, message);
       }
     }
     this.running = null;
@@ -278,12 +359,25 @@ export class InstallQueue {
     }
     this.createPackagesDir();
     const missing = (job.sizeBytes ?? 0) - job.receivedBytes;
-    if (freeBytes(PACKAGES_DIR) < missing + SPACE_MARGIN_BYTES) {
+    // Lo que la consola ya está instalando por su cuenta tiene su sitio reservado.
+    if (!job.liveStarted && freeBytes(PACKAGES_DIR) < missing + SPACE_MARGIN_BYTES) {
       throw new AppError('NO_SPACE', 'No hay espacio suficiente en la consola.');
     }
 
+    if (run.stopped) throw new Error('detenido');
+    if (job.live) {
+      try {
+        return await this.installLive(job);
+      } catch (error) {
+        const failure = toAppError(error);
+        if (failure.code !== 'LIVE_REFUSED') throw failure;
+        this.patch(job.id, { live: false, state: 'queued' });
+        this.deps.notify(job.title, `${failure.message} Se descargará primero.`);
+      }
+    }
+
     await this.download(job, run);
-    if (run.cancelled) throw new Error('cancelado');
+    if (run.stopped) throw new Error('detenido');
 
     this.patch(job.id, {
       state: 'installing',
@@ -303,13 +397,40 @@ export class InstallQueue {
     if (status === 'completed') this.removeFiles(job);
   }
 
+  private connect(job: QueueJob) {
+    const connection = this.deps.connection(job.profileId);
+    if (connection) return connection;
+    throw new AppError('NO_PROFILE', 'El servidor de este juego ya no está guardado.');
+  }
+
+  /** La consola descarga e instala por su cuenta: la tienda solo mira cómo va. */
+  private async installLive(job: QueueJob): Promise<void> {
+    const { installer } = this.deps;
+    if (!installer.installLive || job.livePath === null) {
+      throw new AppError('LIVE_REFUSED', 'Este paquete no se puede instalar mientras se descarga.');
+    }
+    const { baseUrl } = this.connect(job);
+    this.patch(job.id, { state: 'installing', installFraction: null, playable: false });
+    await installer.installLive(
+      {
+        url: baseUrl + job.livePath,
+        name: job.title,
+        contentId: job.contentId,
+        started: job.liveStarted,
+      },
+      (contentId) => this.patch(job.id, { contentId, liveStarted: true }),
+      ({ fraction, playable = false }) => {
+        const persist = this.get(job.id)?.playable !== playable;
+        this.patch(job.id, { installFraction: fraction, playable }, persist);
+      },
+    ).done;
+    this.patch(job.id, { state: 'completed', installFraction: 1, playable: false });
+  }
+
   private async download(job: QueueJob, run: Run): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
-      if (run.cancelled) throw new Error('cancelado');
-      const connection = this.deps.connection(job.profileId);
-      if (!connection) {
-        throw new AppError('NO_PROFILE', 'El servidor de este juego ya no está guardado.');
-      }
+      if (run.stopped) throw new Error('detenido');
+      const connection = this.connect(job);
       this.patch(job.id, { state: 'downloading', retries: attempt });
       try {
         run.download = this.deps.downloader.start(
@@ -321,8 +442,12 @@ export class InstallQueue {
             sha256: job.sha256,
           },
           ({ phase, receivedBytes, bytesPerSecond }) => {
-            if (run.cancelled) return;
-            const persist = this.get(job.id)?.state !== phase;
+            if (run.stopped) return;
+            const before = this.get(job.id);
+            const steps = [before?.receivedBytes ?? 0, receivedBytes].map((bytes) =>
+              Math.floor(bytes / SAVE_EVERY_BYTES),
+            );
+            const persist = before?.state !== phase || steps[0] !== steps[1];
             this.patch(job.id, { state: phase, receivedBytes, bytesPerSecond }, persist);
           },
         );
@@ -331,7 +456,7 @@ export class InstallQueue {
       } catch (error) {
         const failure = toAppError(error);
         const wait = RETRY_DELAYS_MS[attempt];
-        if (run.cancelled || !failure.transient || wait === undefined) throw failure;
+        if (run.stopped || !failure.transient || wait === undefined) throw failure;
         this.patch(job.id, { state: 'waiting', bytesPerSecond: 0 });
         await Promise.race([
           this.deps.delay(wait),

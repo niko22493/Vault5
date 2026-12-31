@@ -13,9 +13,10 @@ import type { ApiClient } from '../domain/api-client.ts';
 import { toAppError, type AppError } from '../domain/errors.ts';
 import { formatBytes, formatDate, plural } from '../domain/format.ts';
 import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
-import { canCancel, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
+import type { InstalledStatus } from '../domain/installed.ts';
+import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
 import { excerpt, paragraphs } from '../domain/text.ts';
-import { useFavorites, useJobs, useServices } from '../services.ts';
+import { useFavorites, useInstalledStatus, useJobs, useServices } from '../services.ts';
 import { InstallDialog } from '../ui/InstallDialog.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentWidth, radius, screen, type } from '../ui/theme.ts';
@@ -49,6 +50,7 @@ const INTEGRITY: Record<IntegrityState, string> = {
 /** Aparece antes que los datos completos (`game`) para tener el foco desde el principio. */
 function InstallButton(props: {
   game: GameSummary | GameDetail;
+  status: InstalledStatus | null;
   /** Los de este juego. */
   jobs: QueueJob[];
   /** Se ha pulsado y se espera a que lleguen los datos. */
@@ -56,12 +58,26 @@ function InstallButton(props: {
   onInstall: () => void;
   onCancel: () => void;
 }) {
-  const { game, jobs, waiting } = props;
+  const { game, status, jobs, waiting } = props;
   const { queue } = useServices();
   if (game.integrity === 'mismatch') return null;
   const failed = jobs.filter(canRetry);
   if (jobs.some(canCancel)) {
-    return <Button autoFocus label="Cancelar descarga" onPress={props.onCancel} />;
+    const active = jobs.filter(canPause);
+    return (
+      <>
+        <Button
+          primary
+          autoFocus
+          label={active.length > 0 ? 'Pausar' : 'Continuar'}
+          onPress={() => {
+            if (active.length > 0) active.forEach((job) => queue.pause(job.id));
+            else jobs.forEach((job) => queue.resume(job.id));
+          }}
+        />
+        <Button label="Cancelar descarga" onPress={props.onCancel} />
+      </>
+    );
   }
   if (jobs.some((job) => job.state === 'installing')) return null;
   if (failed.length > 0) {
@@ -74,13 +90,22 @@ function InstallButton(props: {
       />
     );
   }
+  const fresh = jobs.length === 0 && status === null;
   const again = 'addons' in game && game.addons.length > 0 ? 'Instalar más' : 'Instalar de nuevo';
   return (
     <Button
       primary
       autoFocus
       icon="download"
-      label={waiting ? 'Preparando' : jobs.length === 0 ? 'Descargar e instalar' : again}
+      label={
+        waiting
+          ? 'Preparando'
+          : status === 'update'
+            ? 'Actualizar'
+            : fresh
+              ? 'Descargar e instalar'
+              : again
+      }
       onPress={props.onInstall}
     />
   );
@@ -103,7 +128,7 @@ function Progress({ jobs }: { jobs: QueueJob[] }) {
           >
             {job.label === null ? jobText(job) : `${job.label}. ${jobText(job)}`}
           </Text>
-          {isBusy(job) || job.state === 'waiting' ? (
+          {isBusy(job) || job.state === 'waiting' || job.state === 'paused' ? (
             <ProgressBar width={COLUMN} fraction={jobFraction(job)} busy={isBusy(job)} />
           ) : null}
         </View>
@@ -303,6 +328,7 @@ export function GameScreen(props: {
   const { queue } = useServices();
   const favorites = useFavorites();
   const favorite = favorites.ids.includes(summary.id);
+  const status = useInstalledStatus(summary.titleId);
   const jobs = useJobs().filter((job) => job.gameId === summary.id && job.profileId === profileId);
 
   const start = useCallback(
@@ -394,6 +420,13 @@ export function GameScreen(props: {
               {summary.version === null ? null : (
                 <Text style={type.label}>{`Versión ${summary.version}`}</Text>
               )}
+              {status === null ? null : (
+                <Text style={[type.label, { color: color.ok }]}>
+                  {status === 'installed'
+                    ? 'Instalado'
+                    : `Actualización ${summary.newestVersion ?? ''} disponible`}
+                </Text>
+              )}
             </View>
             {summary.description === '' ? null : (
               <Text numberOfLines={5} style={[type.body, { color: color.soft }]}>
@@ -417,6 +450,7 @@ export function GameScreen(props: {
               <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
                 <InstallButton
                   game={game ?? summary}
+                  status={status}
                   jobs={jobs}
                   waiting={wanted && !game}
                   onCancel={() => setDialog('cancel')}
@@ -461,6 +495,7 @@ export function GameScreen(props: {
       {dialog === 'choose' && game ? (
         <InstallDialog
           game={game}
+          status={status}
           jobs={jobs}
           onInstall={(selection) => queue.add(profileId, game, selection)}
           onClose={() => setDialog(null)}

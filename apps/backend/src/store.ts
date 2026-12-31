@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type {
-  AddonKind,
-  GameSort,
-  GenreCount,
-  IntegrityState,
-  Page,
-  Platform,
+import {
+  compareVersions,
+  type AddonKind,
+  type GameSort,
+  type GenreCount,
+  type IntegrityState,
+  type Page,
+  type Platform,
 } from '@vault5/contracts';
 import { hashToken, newToken, type SecretBox } from './crypto.ts';
 import { imageRatio } from './pkg-metadata.ts';
@@ -113,6 +114,9 @@ export const MIGRATIONS = [
    UPDATE covers SET ratio = image_ratio(data);
    UPDATE games SET info_checked_at = NULL
      WHERE id IN (SELECT game_id FROM covers WHERE origin = 'provider');`,
+  `ALTER TABLE games ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE addons ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE sources ADD COLUMN scanned_at TEXT;`,
 ];
 
 export type UserRole = 'admin' | 'user';
@@ -146,6 +150,8 @@ export interface Source {
   /** Configuración completa, con los secretos ya descifrados. No debe salir de la API. */
   config: Record<string, unknown>;
   createdAt: string;
+  /** Último escaneo, haya terminado bien o no. */
+  scannedAt: string | null;
 }
 
 /** Fichero de un origen que se puede descargar: un juego o algo que se instala encima. */
@@ -153,6 +159,8 @@ export interface PackageFile {
   id: string;
   sourceId: string;
   path: string;
+  /** El último escaneo no encontró el fichero en su origen. */
+  missing: boolean;
 }
 
 export interface StoredAddon extends PackageFile {
@@ -166,7 +174,7 @@ export interface StoredAddon extends PackageFile {
   addedAt: string;
 }
 
-export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt'>;
+export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt' | 'missing'>;
 export type AddonChanges = Partial<
   Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes'>
 >;
@@ -213,6 +221,7 @@ export type GameChanges = Partial<
     | 'coverRatio'
     | 'backdropId'
     | 'classified'
+    | 'missing'
   >
 >;
 
@@ -222,6 +231,10 @@ export interface GameQuery {
   genre: string | null;
   /** Solo estos juegos; null para todos. */
   ids: string[] | null;
+  /** Solo los que tengan estos ID de consola (CUSA o PPSA); null para todos. */
+  titleIds: string[] | null;
+  /** Si entran también los que ya no están en su origen. */
+  missing: boolean;
   sort: GameSort;
   page: number;
   pageSize: number;
@@ -304,6 +317,7 @@ function toGame(row: Row): Game {
     coverRatio: row.cover_ratio as number | null,
     backdropId: row.backdrop_id as string | null,
     classified: row.classified === 1,
+    missing: row.missing === 1,
   };
 }
 
@@ -319,6 +333,7 @@ function toAddon(row: Row): StoredAddon {
     version: row.version as string | null,
     sizeBytes: row.size_bytes as number | null,
     addedAt: row.added_at as string,
+    missing: row.missing === 1,
   };
 }
 
@@ -329,9 +344,7 @@ const toUser = (row: Row): User => ({
   createdAt: row.created_at as string,
 });
 
-/** «1.10» va después de «1.9». */
-const byVersion = (a: string | null, b: string | null) =>
-  (a ?? '').localeCompare(b ?? '', 'en', { numeric: true });
+const byVersion = (a: string | null, b: string | null) => compareVersions(a ?? '', b ?? '');
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -453,6 +466,7 @@ export class Store {
       kind,
       config,
       createdAt: new Date().toISOString(),
+      scannedAt: null,
     };
     const { open, sealed } = this.splitSecrets(kind, config);
     this.run(
@@ -476,6 +490,10 @@ export class Store {
       sealed,
       source.id,
     );
+  }
+
+  markScanned(id: string): void {
+    this.run('UPDATE sources SET scanned_at = ? WHERE id = ?', new Date().toISOString(), id);
   }
 
   deleteSource(id: string): boolean {
@@ -504,6 +522,11 @@ export class Store {
       where.push('games.id IN (SELECT value FROM json_each(?))');
       params.push(JSON.stringify(query.ids));
     }
+    if (query.titleIds !== null) {
+      where.push('title_id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(query.titleIds));
+    }
+    if (!query.missing) where.push('missing = 0');
     const filter = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number(this.get(`SELECT COUNT(*) AS n FROM games ${filter}`, ...params)?.n ?? 0);
     const rows = this.all(
@@ -525,14 +548,15 @@ export class Store {
   listGenres(): GenreCount[] {
     return this.all(
       `SELECT value AS name, COUNT(*) AS n FROM games, json_each(games.genres)
-       GROUP BY value ORDER BY n DESC, value COLLATE NOCASE`,
+       WHERE missing = 0 GROUP BY value ORDER BY n DESC, value COLLATE NOCASE`,
     ).map((row) => ({ name: row.name as string, count: Number(row.n) }));
   }
 
   /** Selección que cambia con la semilla y se mantiene mientras no cambie. */
   sampleGames(seed: number, limit: number): Game[] {
     return this.all(
-      `${SELECT_GAME} ORDER BY (games.rowid * 7919 + ?) * (games.rowid + ?) % 10007 LIMIT ?`,
+      `${SELECT_GAME} WHERE missing = 0
+       ORDER BY (games.rowid * 7919 + ?) * (games.rowid + ?) % 10007 LIMIT ?`,
       seed,
       seed,
       limit,
@@ -555,6 +579,53 @@ export class Store {
   findGame(sourceId: string, path: string): Game | null {
     const row = this.get(`${SELECT_GAME} WHERE source_id = ? AND path = ?`, sourceId, path);
     return row ? toGame(row) : null;
+  }
+
+  /** El juego perdido que coincide con un fichero nuevo del mismo origen: se movió o se renombró. */
+  findMoved(sourceId: string, sizeBytes: number | null, contentId: string | null): Game | null {
+    if (sizeBytes === null || contentId === null) return null;
+    const row = this.get(
+      `${SELECT_GAME} WHERE missing = 1 AND source_id = ? AND size_bytes = ? AND content_id = ?`,
+      sourceId,
+      sizeBytes,
+      contentId,
+    );
+    return row ? toGame(row) : null;
+  }
+
+  /** Lo que hay en el catálogo de un origen: juegos, actualizaciones y DLC. */
+  listFiles(sourceId: string): PackageFile[] {
+    return this.all(
+      `SELECT id, source_id, path, missing FROM games WHERE source_id = ?
+       UNION ALL SELECT id, source_id, path, missing FROM addons WHERE source_id = ?`,
+      sourceId,
+      sourceId,
+    ).map((row) => ({
+      id: row.id as string,
+      sourceId: row.source_id as string,
+      path: row.path as string,
+      missing: row.missing === 1,
+    }));
+  }
+
+  /** Los identificadores no se repiten entre tablas: solo cambia una fila. */
+  setMissing(id: string, missing: boolean): void {
+    for (const table of ['games', 'addons']) {
+      this.run(`UPDATE ${table} SET missing = ? WHERE id = ?`, missing ? 1 : 0, id);
+    }
+  }
+
+  /** Títulos de lo que ya no está en su origen. */
+  listMissing(): string[] {
+    return this.all(
+      `SELECT title FROM games WHERE missing = 1
+       UNION ALL SELECT title FROM addons WHERE missing = 1 ORDER BY title COLLATE NOCASE`,
+    ).map((row) => row.title as string);
+  }
+
+  deleteMissing(): void {
+    this.run('DELETE FROM games WHERE missing = 1');
+    this.run('DELETE FROM addons WHERE missing = 1');
   }
 
   createGame(game: NewGame): Game {
@@ -618,6 +689,16 @@ export class Store {
       .sort(
         (a, b) => rank(a) - rank(b) || (a.kind === 'update' ? byVersion(b.version, a.version) : 0),
       );
+  }
+
+  /** La más alta entre la del juego y las de sus actualizaciones. */
+  newestVersion(game: Game): string | null {
+    const update = this.listAddons(game.id).find(
+      ({ kind, missing }) => kind === 'update' && !missing,
+    );
+    return byVersion(update?.version ?? null, game.version) > 0
+      ? (update?.version ?? null)
+      : game.version;
   }
 
   getAddon(id: string): StoredAddon | null {
@@ -854,6 +935,7 @@ export class Store {
       kind: row.kind as SourceKind,
       config: { ...(JSON.parse(row.config as string) as Record<string, unknown>), ...secrets },
       createdAt: row.created_at as string,
+      scannedAt: row.scanned_at as string | null,
     };
   }
 

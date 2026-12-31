@@ -1,11 +1,11 @@
-import type { GameDetail } from '@vault5/contracts';
+import { compareVersions, type GameDetail } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useState } from 'react';
 import { formatBytes } from '../domain/format.ts';
+import type { InstalledStatus } from '../domain/installed.ts';
 import { addonLabel, isFinished, type QueueJob, type Selection } from '../domain/queue.ts';
-import { Icon } from './icons.tsx';
 import { BLEED, color, radius, type } from './theme.ts';
-import { Button, Dialog, Ring, useFocused } from './widgets.tsx';
+import { Button, CheckBox, Dialog, Ring, useFocused } from './widgets.tsx';
 
 const WIDTH = 980;
 const ROW_WIDTH = WIDTH - 104 - 2;
@@ -38,20 +38,7 @@ function Option(props: {
         backgroundColor: color.raised,
       }}
     >
-      <View
-        style={{
-          width: 34,
-          height: 34,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: 8,
-          borderWidth: 2,
-          borderColor: checked ? color.text : color.subtle,
-          backgroundColor: checked ? color.text : color.raised,
-        }}
-      >
-        {checked ? <Icon name="check" size={26} tone={color.canvas} /> : null}
-      </View>
+      <CheckBox checked={checked} />
       <Text numberOfLines={1} style={[type.label, { flex: 1 }]}>
         {label}
       </Text>
@@ -61,15 +48,25 @@ function Option(props: {
   );
 }
 
+/** Lo que falta en la consola. De las actualizaciones basta la más nueva, que es la primera. */
+function suggested(game: GameDetail, status: InstalledStatus | null): string[] {
+  const update = game.addons.find(({ kind }) => kind === 'update');
+  if (status === null) return [game.id, ...(update ? [update.id] : [])];
+  if (status === 'installed') return [];
+  const patched = update && compareVersions(update.version ?? '', game.version ?? '') > 0;
+  return [patched ? update.id : game.id];
+}
+
 /** Elige entre el juego, sus actualizaciones y sus DLC. */
 export function InstallDialog(props: {
   game: GameDetail;
+  status: InstalledStatus | null;
   /** Los de este juego. */
   jobs: QueueJob[];
   onInstall: (selection: Selection) => void;
   onClose: () => void;
 }) {
-  const { game, jobs } = props;
+  const { game, status, jobs } = props;
   const files = [
     { id: game.id, label: 'Juego', sizeBytes: game.sizeBytes },
     ...game.addons.map((addon) => ({
@@ -79,13 +76,9 @@ export function InstallDialog(props: {
     })),
   ];
   const stateOf = (id: string) => jobs.find((job) => job.id.endsWith(`:${id}`));
-  const [chosen, setChosen] = useState<string[]>(() => {
-    // Con la actualización más nueva basta: es la primera.
-    const newest = game.addons.find(({ kind }) => kind === 'update');
-    return [game.id, ...(newest ? [newest.id] : [])].filter(
-      (id) => stateOf(id)?.state !== 'completed',
-    );
-  });
+  const [chosen, setChosen] = useState<string[]>(() =>
+    suggested(game, status).filter((id) => stateOf(id)?.state !== 'completed'),
+  );
   const toggle = (id: string) =>
     setChosen((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
   const total = files
@@ -95,7 +88,8 @@ export function InstallDialog(props: {
 
   const detail = (id: string, sizeBytes: number | null) => {
     const job = stateOf(id);
-    if (job?.state === 'completed') return `Instalado, ${formatBytes(sizeBytes)}`;
+    const present = job === undefined && id === game.id && status !== null;
+    if (job?.state === 'completed' || present) return `Instalado, ${formatBytes(sizeBytes)}`;
     return job && !isFinished(job) ? 'En la cola' : formatBytes(sizeBytes);
   };
 
