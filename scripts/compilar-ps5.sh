@@ -4,8 +4,10 @@
 #
 #   bash scripts/compilar-ps5.sh [carpeta de salida]
 #
-# Descarga paquetes de Ubuntu, Node.js, ps5-react, sus dependencias, el PS5 Payload SDK 0.42 y
-# el código de una revisión posterior del SDK.
+# De Vault5 crea también el paquete instalable, Vault5.pkg.
+#
+# Descarga paquetes de Ubuntu, Node.js, ps5-react, sus dependencias, el PS5 Payload SDK 0.42, el
+# código de una revisión posterior del SDK, LibProsperoPKG y, si falta, el SDK de .NET 10.
 # sudo solo se usa para los paquetes de Ubuntu.
 set -euo pipefail
 
@@ -27,7 +29,7 @@ SDK="$HOME/ps5-payload-sdk-${SDK_REVISION:0:7}"
 
 step() { printf '\n== %s\n' "$1"; }
 
-step '1/7 Paquetes de Ubuntu (pide tu contraseña de Linux)'
+step '1/8 Paquetes de Ubuntu (pide tu contraseña de Linux)'
 packages=(python3 python3-venv git curl xz-utils cmake clang-18 lld-18 llvm-18 nasm zstd unzip zip
   libsdl2-dev libcurl4-openssl-dev libarchive-dev libarchive-tools liblzma-dev libssl-dev zlib1g-dev)
 if ! dpkg -s "${packages[@]}" >/dev/null 2>&1; then
@@ -35,7 +37,7 @@ if ! dpkg -s "${packages[@]}" >/dev/null 2>&1; then
   sudo apt-get install --yes "${packages[@]}"
 fi
 
-step "2/7 Node.js $NODE_VERSION en ~/.local"
+step "2/8 Node.js $NODE_VERSION en ~/.local"
 node_dir="$HOME/.local/node-$NODE_VERSION-linux-x64"
 if [ ! -x "$node_dir/bin/node" ]; then
   mkdir -p "$HOME/.local"
@@ -50,7 +52,7 @@ fi
 # Ubuntu instala clang con sufijo (clang++-18); ps5-react lo busca sin él.
 export PATH="$node_dir/bin:/usr/lib/llvm-18/bin:$PATH"
 
-step "3/7 Vault5 en $WORK"
+step "3/8 Vault5 en $WORK"
 if [ -d "$WORK/.git" ]; then
   # Con un tag o un commit concretos, como en GitHub Actions, no hay rama que actualizar.
   if git -C "$WORK" symbolic-ref --quiet HEAD >/dev/null; then git -C "$WORK" pull --ff-only; fi
@@ -59,7 +61,7 @@ else
 fi
 (cd "$WORK" && npm ci --no-audit --no-fund)
 
-step '4/7 ps5-react'
+step '4/8 ps5-react'
 if [ ! -d "$FRAMEWORK/.git" ]; then
   git clone https://github.com/JVK3R/ps5-react.git "$FRAMEWORK"
   git -C "$FRAMEWORK" checkout --quiet "$FRAMEWORK_REVISION"
@@ -71,7 +73,7 @@ source "$FRAMEWORK/.venv/bin/activate"
 python3 -m pip install --quiet -r "$FRAMEWORK/requirements.txt"
 (cd "$FRAMEWORK" && npm ci --no-audit --no-fund && npm run doctor)
 
-step "5/7 PS5 Payload SDK ${SDK_REVISION:0:7}"
+step "5/8 PS5 Payload SDK ${SDK_REVISION:0:7}"
 if [ ! -f "$SDK/.vault5-listo" ]; then
   # La base es el SDK 0.42, que trae libc++ compilada; esta revisión no la cambia.
   python3 - "$FRAMEWORK" <<'PY'
@@ -100,10 +102,10 @@ PY
 fi
 export PS5_PAYLOAD_SDK="$SDK"
 
-step '6/7 Compilar el ejemplo de ps5-react'
+step '6/8 Compilar el ejemplo de ps5-react'
 (cd "$FRAMEWORK" && npm run build)
 
-step '7/7 Compilar Vault5'
+step '7/8 Compilar Vault5'
 (cd "$WORK" && npm run native:build -w @vault5/ps5-store)
 
 mkdir -p "$OUT"
@@ -111,5 +113,8 @@ for item in "$FRAMEWORK"/dist/*; do
   rm -rf "${OUT:?}/$(basename "$item")"
   cp -r "$item" "$OUT/"
 done
+
+step '8/8 Crear el paquete instalable'
+bash "$WORK/scripts/empaquetar-ps5.sh" "$OUT/PPSA99105" "$OUT/Vault5.pkg"
 step "Terminado. Resultado en $OUT"
 ls -1 "$OUT"

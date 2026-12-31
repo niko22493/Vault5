@@ -40,11 +40,10 @@ jobs:
       - run: bash scripts/compilar-ps5.sh "$RUNNER_TEMP/ps5"
         env:
           VAULT5_WORK_DIR: ${{ github.workspace }}
-      - run: unzip -tq "$RUNNER_TEMP/ps5/PPSA99105.zip"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: ps5
-          path: ${{ runner.temp }}/ps5/PPSA99105.zip
+          path: ${{ runner.temp }}/ps5/Vault5.pkg
           if-no-files-found: error
           retention-days: 7
 
@@ -61,10 +60,11 @@ jobs:
         with:
           name: ps5
       - run: |
-          file="Vault5-PS5-$TAG.zip"
-          mv PPSA99105.zip "$file"
+          # El servidor busca este nombre: ver apps/backend/src/store-update.ts.
+          file="Vault5-PS5-$TAG.pkg"
+          mv Vault5.pkg "$file"
           sha256sum "$file" > "$file.sha256"
-          gh release upload "$TAG" "$file#Aplicación para PS5 (firmware hasta 14.42)" "$file.sha256"
+          gh release upload "$TAG" "$file#Aplicación para PS5: paquete instalable (firmware hasta 14.42)" "$file.sha256"
         env:
           TAG: ${{ needs.release-please.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
