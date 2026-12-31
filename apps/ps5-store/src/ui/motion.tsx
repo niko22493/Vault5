@@ -1,7 +1,7 @@
 /** Animaciones comunes. Las ejecuta el motor; React solo las arranca. */
 import { Animated, Easing, Image, View, useAnimatedValue } from '@ps5-react/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { color } from './theme.ts';
+import { color, glass } from './theme.ts';
 
 /** Sale rápido y frena al final. */
 const SETTLE = Easing.bezier(0.22, 1, 0.36, 1);
@@ -81,7 +81,7 @@ export function GlidingPill(props: {
         width,
         height,
         borderRadius: height / 2,
-        backgroundColor: color.raised,
+        ...glass.control,
         opacity,
         transform: [{ translateX: offset }],
       }}

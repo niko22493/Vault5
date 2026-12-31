@@ -16,7 +16,17 @@ import type { InstalledState, InstalledStatus } from '../domain/installed.ts';
 import { useFavorites, useInstalled } from '../services.ts';
 import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import {
+  BLEED,
+  color,
+  contentHeight,
+  contentWidth,
+  glass,
+  radius,
+  screen,
+  solid,
+  type,
+} from '../ui/theme.ts';
 import {
   Hints,
   Notice,
@@ -80,7 +90,7 @@ function ChoiceRow(props: { choice: Choice<unknown>; selected: boolean; onPress:
         alignItems: 'center',
         gap: 14,
         borderRadius: radius.card,
-        backgroundColor: selected ? color.raised : color.surface,
+        ...(selected ? glass.control : solid('#00000000')),
       }}
     >
       <Text numberOfLines={1} style={[type.label, { flex: 1 }]}>
@@ -114,9 +124,7 @@ function ChoiceMenu<T extends string | null>(props: {
           paddingVertical: 20,
           gap: 8,
           borderRadius: radius.card,
-          borderWidth: 1,
-          borderColor: color.line,
-          backgroundColor: color.surface,
+          ...glass.float,
         }}
       >
         <Text style={[type.small, { marginLeft: 42 }]}>{title}</Text>

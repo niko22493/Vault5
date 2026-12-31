@@ -21,7 +21,7 @@ import {
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
 import { SlideIn } from './ui/motion.tsx';
 import { Splash } from './ui/Splash.tsx';
-import { color, radius, screen, type } from './ui/theme.ts';
+import { color, glass, radius, screen, type } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
 
 /** Lo que se desplaza una sección al entrar. */
@@ -42,13 +42,12 @@ function Toast() {
     >
       <View
         style={{
-          maxWidth: 1000,
+          // El motor mide la altura del texto sin tener en cuenta `maxWidth`.
+          ...(notice.text.length > 70 ? { width: 1000 } : {}),
           paddingHorizontal: 30,
           paddingVertical: 20,
           borderRadius: radius.card,
-          borderWidth: 1,
-          borderColor: color.line,
-          backgroundColor: color.raised,
+          ...glass.float,
         }}
       >
         <Text numberOfLines={2} style={type.label}>

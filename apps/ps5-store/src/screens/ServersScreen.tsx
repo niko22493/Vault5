@@ -9,7 +9,16 @@ import { plural } from '../domain/format.ts';
 import type { ServerProfile } from '../domain/profiles.ts';
 import { useProfiles, useServices, useUpdater } from '../services.ts';
 import { LoginDialog } from '../ui/LoginDialog.tsx';
-import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import {
+  BLEED,
+  color,
+  contentHeight,
+  contentWidth,
+  glass,
+  radius,
+  screen,
+  type,
+} from '../ui/theme.ts';
 import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
 
 type Status = { tone: 'busy' | 'ok' | 'error'; text: string } | null;
@@ -41,7 +50,7 @@ function Row(props: {
         paddingVertical: 26,
         gap: 6,
         borderRadius: radius.card,
-        backgroundColor: color.surface,
+        ...glass.panel,
       }}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 24 }}>
@@ -207,7 +216,7 @@ export function ServersScreen({
             {saved.length > 0 ? (
               <Text style={[type.title, { marginTop: 5, marginBottom: 12 }]}>Servidores</Text>
             ) : (
-              <View style={{ marginTop: 60, gap: 20, maxWidth: 1100, marginBottom: 24 }}>
+              <View style={{ marginTop: 60, gap: 20, width: 1100, marginBottom: 24 }}>
                 <Text style={type.hero}>Conecta esta consola a tu servidor</Text>
                 <Text style={[type.body, { color: color.muted }]}>
                   Elige el servidor y entra con tu cuenta, desde aquí o con el móvil. La consola se

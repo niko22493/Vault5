@@ -8,9 +8,19 @@ import { isBusy, jobFraction, jobName, jobText } from '../domain/job-text.ts';
 import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
 import { useJobs, useProfiles, useServices, useSettings } from '../services.ts';
 import { ProgressBar } from '../ui/motion.tsx';
-import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import {
+  BLEED,
+  color,
+  contentHeight,
+  contentWidth,
+  glass,
+  radius,
+  screen,
+  type,
+} from '../ui/theme.ts';
 import {
   Artwork,
+  Backdrop,
   BoxArt,
   CheckBox,
   coverHeight,
@@ -28,7 +38,10 @@ const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
 const COVER = { width: 84, height: coverHeight(84) };
 const HEADING_HEIGHT = 84;
 
-/** Carátulas de los juegos de la cola. Las direcciones caducan, así que no se guardan con ella. */
+/** Debajo de la cabecera, hasta el final de la pantalla. */
+const BACKDROP = { width: screen.width, height: screen.height - screen.header };
+
+/** Imágenes de los juegos de la cola. Las direcciones caducan, así que no se guardan con ella. */
 function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string | null) {
   const [games, setGames] = useState<GameSummary[]>([]);
   const wanted = jobs
@@ -52,11 +65,12 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
   return useMemo(
     () =>
       new Map(
-        games.map(({ id, coverPath, coverRatio, platform }): [string, Cover] => [
+        games.map(({ id, coverPath, coverRatio, backdropPath, platform }): [string, Cover] => [
           id,
           {
             url: client && coverPath !== null ? client.url(coverPath) : null,
             ratio: coverRatio,
+            backdrop: client && backdropPath !== null ? client.url(backdropPath) : null,
             platform,
           },
         ]),
@@ -68,6 +82,7 @@ function useCovers(jobs: QueueJob[], client: ApiClient | null, profileId: string
 interface Cover {
   url: string | null;
   ratio: number | null;
+  backdrop: string | null;
   platform: Platform;
 }
 
@@ -100,13 +115,19 @@ function JobRow(props: {
         alignItems: 'center',
         gap: 26,
         borderRadius: radius.card,
-        backgroundColor: color.surface,
+        ...glass.panel,
       }}
     >
       {cover === null ? (
         <Artwork url={null} title={job.title} {...COVER} corner={0} />
       ) : (
-        <BoxArt {...cover} title={job.title} width={COVER.width} />
+        <BoxArt
+          url={cover.url}
+          ratio={cover.ratio}
+          platform={cover.platform}
+          title={job.title}
+          width={COVER.width}
+        />
       )}
       <View style={{ flex: 1, gap: 10 }}>
         <View style={{ flexDirection: 'row', gap: 16 }}>
@@ -145,7 +166,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
         padding: 30,
         gap: 14,
         borderRadius: radius.card,
-        backgroundColor: color.surface,
+        ...glass.panel,
       }}
     >
       <Text style={[type.strong, { marginBottom: 6 }]}>{title}</Text>
@@ -230,7 +251,7 @@ function Activity({ jobs, onFocus }: { jobs: QueueJob[]; onFocus: () => void }) 
       </Card>
       {disk === null ? null : (
         <Card title="Almacenamiento interno">
-          <ProgressBar width={SIDE_WIDTH - 60} fraction={1 - disk.free / disk.total} />
+          <ProgressBar width={SIDE_WIDTH - 62} fraction={1 - disk.free / disk.total} />
           <Text style={type.small}>
             {`${formatBytes(disk.free)} libres de ${formatBytes(disk.total)}`}
           </Text>
@@ -249,6 +270,8 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<QueueJob | null>(null);
   const focused = jobs.find((job) => job.id === focusedId) ?? null;
+  const shown = focused ?? jobs[0];
+  const backdrop = (shown && covers.get(shown.gameId)?.backdrop) ?? null;
   const groups = [
     { title: 'En curso', items: jobs.filter((job) => !isFinished(job)) },
     { title: 'Terminadas', items: jobs.filter(isFinished) },
@@ -277,6 +300,9 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
         return true;
       }}
     >
+      <View style={{ position: 'absolute', left: 0, top: screen.header }}>
+        <Backdrop fadeTop url={backdrop} {...BACKDROP} />
+      </View>
       <View
         style={{
           position: 'absolute',
@@ -299,7 +325,7 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
             position: 'absolute',
             left: screen.margin,
             top: screen.header + HEADING_HEIGHT + 40,
-            maxWidth: LIST_WIDTH,
+            width: LIST_WIDTH,
           }}
           title="No hay descargas"
           message="Abre la ficha de un juego y pulsa Descargar e instalar."

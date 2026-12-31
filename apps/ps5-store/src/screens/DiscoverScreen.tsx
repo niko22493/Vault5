@@ -7,7 +7,17 @@ import { excerpt } from '../domain/text.ts';
 import { useFavorites } from '../services.ts';
 import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
 import { Countdown, SlideIn } from '../ui/motion.tsx';
-import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import {
+  BLEED,
+  color,
+  contentHeight,
+  contentWidth,
+  glass,
+  radius,
+  screen,
+  solid,
+  type,
+} from '../ui/theme.ts';
 import {
   Artwork,
   Backdrop,
@@ -113,7 +123,7 @@ function FeaturedItem(props: {
         alignItems: 'center',
         gap: ITEM_GAP,
         borderRadius: radius.card,
-        backgroundColor: selected ? color.raised : color.canvas,
+        ...(selected ? glass.control : solid(color.canvas)),
       }}
     >
       <Artwork

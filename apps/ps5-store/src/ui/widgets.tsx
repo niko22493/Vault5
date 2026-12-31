@@ -18,7 +18,7 @@ import { PLATFORM_LOGOS } from '../assets.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
 import type { Platform } from '@vault5/contracts';
-import { color, radius, screen, type } from './theme.ts';
+import { color, glass, radius, screen, solid, type } from './theme.ts';
 
 export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
 
@@ -180,7 +180,7 @@ export function Button(props: ButtonProps) {
         alignSelf: 'flex-start',
         gap: 14,
         borderRadius: radius.pill,
-        backgroundColor: primary ? color.text : color.raised,
+        ...(primary ? solid(color.text) : glass.control),
       }}
     >
       {icon === undefined ? null : <Icon name={icon} tone={ink} />}
@@ -213,7 +213,7 @@ export function Pill(props: {
         alignItems: 'center',
         gap: 12,
         borderRadius: radius.pill,
-        backgroundColor: selected ? color.text : color.surface,
+        ...(selected ? solid(color.text) : glass.control),
       }}
     >
       {icon === undefined ? null : (
@@ -360,15 +360,18 @@ export function BoxArt(props: {
 
 /**
  * Imagen de fondo que se funde en negro por la izquierda y por abajo, donde va el texto. Con
- * `fadeRight` también por la derecha, si la imagen no llega al borde de la pantalla.
+ * `fadeRight` también por la derecha, si la imagen no llega al borde de la pantalla; con `fadeTop`,
+ * por arriba, y con `floor` no llega a negro por abajo.
  */
 export function Backdrop(props: {
   url: string | null;
   width: number;
   height: number;
   fadeRight?: boolean;
+  fadeTop?: boolean;
+  floor?: string;
 }) {
-  const { url, width, height, fadeRight = false } = props;
+  const { url, width, height, fadeRight = false, fadeTop = false, floor = '#000000' } = props;
   if (url === null) return null;
   // Los degradados sobresalen un poco para que no asome el borde de la imagen.
   const fill = {
@@ -419,8 +422,10 @@ export function Backdrop(props: {
             type: 'linear',
             angle: 180,
             stops: [
+              { color: fadeTop ? '#000000' : '#00000000', offset: 0 },
+              { color: '#00000000', offset: 0.2 },
               { color: '#00000000', offset: 0.35 },
-              { color: '#000000', offset: 1 },
+              { color: floor, offset: 1 },
             ],
           },
         }}
@@ -445,7 +450,7 @@ export function Notice(props: {
     <View
       focusable={!props.action}
       autoFocus={!props.action}
-      style={[{ gap: 16, maxWidth: 1000 }, props.style]}
+      style={[{ gap: 16, width: 1000 }, props.style]}
     >
       <Text style={type.title}>{props.title}</Text>
       {props.message === undefined ? null : (
@@ -515,9 +520,7 @@ export function Dialog(props: { width: number; onClose: () => void; children: Re
             padding: 52,
             gap: 18,
             borderRadius: radius.card,
-            borderWidth: 1,
-            borderColor: color.line,
-            backgroundColor: color.surface,
+            ...glass.float,
           }}
         >
           {props.children}

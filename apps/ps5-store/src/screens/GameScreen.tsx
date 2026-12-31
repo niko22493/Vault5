@@ -19,7 +19,7 @@ import { excerpt, paragraphs } from '../domain/text.ts';
 import { useFavorites, useInstalledStatus, useJobs, useServices } from '../services.ts';
 import { InstallDialog } from '../ui/InstallDialog.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
-import { BLEED, color, contentWidth, radius, screen, type } from '../ui/theme.ts';
+import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
   Backdrop,
@@ -37,7 +37,6 @@ import {
 
 const COVER_WIDTH = 360;
 const COLUMN = 1060;
-const BACKDROP = { left: 320, width: screen.width - 320, height: 760 };
 const SHOT = { width: 480, height: 270 };
 const SHOT_GAP = 26;
 
@@ -270,12 +269,13 @@ function About({ game }: { game: GameDetail }) {
         padding: 36,
         gap: 26,
         borderRadius: radius.card,
-        backgroundColor: color.surface,
+        ...glass.panel,
       }}
     >
       <Text style={type.section}>Información</Text>
       {texts.length === 0 ? null : (
-        <View style={{ maxWidth: 1240, gap: 12 }}>
+        // Con `maxWidth`, el motor mide el texto a todo lo ancho, y el panel se queda corto.
+        <View style={{ width: 1240, gap: 12 }}>
           {texts.map((text, index) => (
             <Text key={index} style={[type.body, { color: color.muted }]}>
               {text}
@@ -375,14 +375,14 @@ export function GameScreen(props: {
         if (action === 'square') favorites.toggle(summary.id);
       }}
     >
+      {/* No se desplaza con lo demás: así se ve siempre a través de los paneles. */}
+      <Backdrop
+        url={imageUrl(summary.backdropPath)}
+        width={screen.width}
+        height={screen.height}
+        floor="#000000b0"
+      />
       <ScrollView style={{ width: screen.width, height: screen.height - screen.footer }}>
-        <View style={{ position: 'absolute', left: BACKDROP.left, top: 0 }}>
-          <Backdrop
-            url={imageUrl(summary.backdropPath)}
-            width={BACKDROP.width}
-            height={BACKDROP.height}
-          />
-        </View>
         <View
           scrollAnchor
           style={{

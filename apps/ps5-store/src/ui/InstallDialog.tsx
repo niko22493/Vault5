@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { formatBytes } from '../domain/format.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
 import { addonLabel, isFinished, type QueueJob, type Selection } from '../domain/queue.ts';
-import { BLEED, color, radius, type } from './theme.ts';
+import { BLEED, glass, radius, type } from './theme.ts';
 import { Button, CheckBox, Dialog, Ring, useFocused } from './widgets.tsx';
 
 const WIDTH = 980;
@@ -35,7 +35,7 @@ function Option(props: {
         alignItems: 'center',
         gap: 22,
         borderRadius: radius.card,
-        backgroundColor: color.raised,
+        ...glass.control,
       }}
     >
       <CheckBox checked={checked} />

@@ -211,6 +211,7 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
       una consola simulada.
 - [ ] El diseño (0.2.0 y 0.5.0): negrita, degradados, anillo de foco, carruseles, capturas a pantalla
       completa y fluidez de las animaciones.
+- [ ] La fluidez al desplazar la ficha con la imagen fija detrás de los paneles translúcidos (0.9.0).
 - [ ] La búsqueda de servidores por la red (`LocalNetwork.broadcast`) y el código QR (0.5.0).
 - [ ] El avance de la instalación hasta el final (`install_monitor.c`). Solo se ha probado en el ordenador,
       con una consola simulada.
