@@ -13,6 +13,7 @@ import {
   type HealthInfo,
   type Page,
   type PairResult,
+  type StoreUpdate,
 } from './types.ts';
 
 export class ContractError extends Error {
@@ -125,19 +126,23 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
   };
 }
 
+function sha256Of(fields: Fields, path: string): string {
+  const value = string(fields, 'sha256', path);
+  if (!/^[0-9a-f]{64}$/.test(value)) {
+    throw new ContractError(`${path}.sha256`, 'un SHA-256 en hexadecimal');
+  }
+  return value;
+}
+
 export function parseGameDetail(value: unknown): GameDetail {
   const fields = object(value, 'game');
-  const sha256 = nullableString(fields, 'sha256', 'game');
-  if (sha256 !== null && !/^[0-9a-f]{64}$/.test(sha256)) {
-    throw new ContractError('game.sha256', 'un SHA-256 en hexadecimal');
-  }
   return {
     ...parseGameSummary(value),
     developer: optional(string, fields, 'developer', 'game'),
     screenshots: optional(serverPaths, fields, 'screenshots', 'game') ?? [],
     notes: string(fields, 'notes', 'game'),
     fileName: string(fields, 'fileName', 'game'),
-    sha256,
+    sha256: fields.sha256 === null ? null : sha256Of(fields, 'game'),
     downloadPath: serverPath(fields, 'downloadPath', 'game'),
   };
 }
@@ -173,6 +178,25 @@ export function parseGenres(value: unknown): GenreCount[] {
     const fields = object(item, path);
     return { name: string(fields, 'name', path), count: count(fields, 'count', path) };
   });
+}
+
+/** null si no hay ninguna versión publicada o el servidor no las busca. */
+export function parseStoreUpdate(value: unknown): StoreUpdate | null {
+  const { update } = object(value, 'store');
+  if (update === null) return null;
+  const fields = object(update, 'update');
+  const version = string(fields, 'version', 'update');
+  // Acaba en una ruta de la consola y se compara por números.
+  if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)) {
+    throw new ContractError('update.version', 'una versión como 1.2.3');
+  }
+  return {
+    version,
+    notes: strings(fields, 'notes', 'update'),
+    sizeBytes: count(fields, 'sizeBytes', 'update'),
+    sha256: sha256Of(fields, 'update'),
+    downloadPath: serverPath(fields, 'downloadPath', 'update'),
+  };
 }
 
 export function parsePairResult(value: unknown): PairResult {

@@ -23,6 +23,10 @@ const schema = z.object({
   VAULT5_ADMIN_TOKEN: secret('VAULT5_ADMIN_TOKEN'),
   VAULT5_SECRET_KEY: secret('VAULT5_SECRET_KEY'),
   VAULT5_GAME_INFO: z.enum(['manual', 'auto', 'off']).default('manual'),
+  VAULT5_STORE_UPDATES: z
+    .enum(['on', 'off'])
+    .default('on')
+    .transform((value) => value === 'on'),
   VAULT5_TRUST_PROXY: flag,
   VAULT5_CORS_ORIGINS: z
     .string()
@@ -46,6 +50,8 @@ export interface Config {
   secretKey: string;
   /** Cuándo se buscan descripciones y capturas en PlayStation Store. */
   gameInfo: 'manual' | 'auto' | 'off';
+  /** Si se buscan en GitHub versiones nuevas de la tienda para la consola. */
+  storeUpdates: boolean;
   trustProxy: boolean;
   corsOrigins: string[];
 }
@@ -66,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     adminToken: value.VAULT5_ADMIN_TOKEN,
     secretKey: value.VAULT5_SECRET_KEY,
     gameInfo: value.VAULT5_GAME_INFO,
+    storeUpdates: value.VAULT5_STORE_UPDATES,
     trustProxy: value.VAULT5_TRUST_PROXY,
     corsOrigins: value.VAULT5_CORS_ORIGINS,
   };

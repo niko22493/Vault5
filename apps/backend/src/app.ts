@@ -12,13 +12,14 @@ import {
   type HealthInfo,
   type Page,
   type PairResult,
+  type StoreUpdate,
 } from '@vault5/contracts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Authenticator, PairingCodes } from './auth.ts';
 import type { Config } from './config.ts';
 import { SecretBox } from './crypto.ts';
-import { sendGame } from './download.ts';
+import { sendContent, sendGame } from './download.ts';
 import { buildDiscover } from './discover.ts';
 import { ApiError, describeError, notFound } from './errors.ts';
 import { PlayStationInfoProvider, type GameInfoProvider } from './game-info.ts';
@@ -27,6 +28,7 @@ import { Library, defaultProviderFactory, type ProviderFactory } from './library
 import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import { SOURCE_KINDS, providerFor } from './providers/registry.ts';
 import { Store, type Game, type ImageData, type Source } from './store.ts';
+import { StoreUpdates } from './store-update.ts';
 import { VERSION } from './version.ts';
 
 const IMAGE_LINK_MS = 24 * 60 * 60 * 1000;
@@ -114,9 +116,12 @@ export interface AppOptions {
   /** Las pruebas lo sustituyen para simular orígenes. */
   createProvider?: ProviderFactory;
   infoProvider?: GameInfoProvider;
+  /** Con qué se consulta GitHub. */
+  updatesFetch?: typeof fetch;
 }
 
-export function createApp({ config, databaseFile, createProvider, infoProvider }: AppOptions): App {
+export function createApp(options: AppOptions): App {
+  const { config, databaseFile, createProvider, infoProvider, updatesFetch } = options;
   const box = new SecretBox(config.secretKey);
   const store = new Store(databaseFile, box);
   const jobs = new JobQueue();
@@ -132,6 +137,7 @@ export function createApp({ config, databaseFile, createProvider, infoProvider }
   );
   const auth = new Authenticator(config.adminToken, store);
   const pairing = new PairingCodes();
+  const updates = config.storeUpdates ? new StoreUpdates(config.dataDir, updatesFetch) : null;
 
   const server = Fastify({
     trustProxy: config.trustProxy,
@@ -154,7 +160,7 @@ export function createApp({ config, databaseFile, createProvider, infoProvider }
     done(null, body),
   );
   server.addHook('onClose', async () => {
-    await jobs.close();
+    await Promise.all([jobs.close(), updates?.close()]);
     store.close();
   });
 
@@ -399,6 +405,44 @@ export function createApp({ config, databaseFile, createProvider, infoProvider }
       method: ['GET', 'HEAD'],
       url: '/api/v1/games/:id/download',
       handler: (request, reply) => sendGame(library, gameOf(request), request, reply),
+    });
+
+    api.get('/api/v1/store/update', async (request): Promise<{ update: StoreUpdate | null }> => {
+      const { current, refresh } = z
+        .object({ current: text(20).default(''), refresh: z.stringbool().default(false) })
+        .parse(request.query);
+      const latest = updates && (await updates.check(refresh));
+      if (!updates || !latest) return { update: null };
+      // Se adelanta la descarga de GitHub para que la consola no tenga que esperarla.
+      if (latest.version !== current) {
+        updates.prepare(latest).catch((error: unknown) => {
+          request.log.warn({ err: error }, 'No se pudo preparar la actualización de la tienda');
+        });
+      }
+      const { version, notes, sizeBytes, sha256 } = latest;
+      const downloadPath = `/api/v1/store/package/${version}`;
+      return { update: { version, notes, sizeBytes, sha256, downloadPath } };
+    });
+
+    api.route({
+      method: ['GET', 'HEAD'],
+      url: '/api/v1/store/package/:version',
+      handler: async (request, reply) => {
+        const { version } = z.object({ version: z.string() }).parse(request.params);
+        if (!updates) throw notFound('La actualización');
+        const { release, read } = await updates.open(version);
+        return sendContent(
+          {
+            fileName: `Vault5-PS5-v${release.version}.pkg`,
+            size: release.sizeBytes,
+            rangeable: true,
+            etag: `"${release.sha256}"`,
+            open: read,
+          },
+          request,
+          reply,
+        );
+      },
     });
   });
 

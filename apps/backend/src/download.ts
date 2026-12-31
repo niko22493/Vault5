@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
+import type { Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ApiError } from './errors.ts';
 import type { Library } from './library.ts';
@@ -29,33 +30,39 @@ function etagOf(game: Game, stat: SourceStat): string {
   return `"${createHash('sha256').update(identity).digest('hex').slice(0, 32)}"`;
 }
 
-export async function sendGame(
-  library: Library,
-  game: Game,
+interface Content {
+  fileName: string;
+  /** null si el origen no lo informa. */
+  size: number | null;
+  rangeable: boolean;
+  etag: string;
+  open(range: ByteRange | null): Readable | Promise<Readable>;
+}
+
+/** Envía un fichero grande, entero o por partes, para que la consola pueda reanudar. */
+export async function sendContent(
+  { fileName, size, rangeable, etag, open }: Content,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<FastifyReply> {
-  const stat = await library.stat(game);
-  const etag = etagOf(game, stat);
-  const fileName = posix.basename(game.path);
   reply.headers({
     etag,
     'content-type': 'application/octet-stream',
     'content-disposition': `attachment; filename="${fileName.replace(/[^\w.-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-    'accept-ranges': stat.rangeable && stat.size !== null ? 'bytes' : 'none',
+    'accept-ranges': rangeable && size !== null ? 'bytes' : 'none',
     // Un proxy inverso no debe guardar en disco paquetes de decenas de GB.
     'cache-control': 'private, no-store',
     'x-accel-buffering': 'no',
   });
 
   let range: ByteRange | null = null;
-  if (stat.rangeable && stat.size !== null) {
+  if (rangeable && size !== null) {
     const ifRange = request.headers['if-range'];
     // Si el fichero cambió desde la primera parte, reanudar mezclaría dos versiones.
     if (ifRange === undefined || ifRange === etag) {
-      const parsed = parseRange(request.headers.range, stat.size);
+      const parsed = parseRange(request.headers.range, size);
       if (parsed === 'invalid') {
-        reply.header('content-range', `bytes */${stat.size}`);
+        reply.header('content-range', `bytes */${size}`);
         throw new ApiError(416, 'RANGE_NOT_SATISFIABLE', 'El rango solicitado no existe.');
       }
       range = parsed;
@@ -63,14 +70,34 @@ export async function sendGame(
   }
 
   if (range) {
-    reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${stat.size}`);
+    reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${size}`);
   }
-  const length = range ? range.end - range.start + 1 : stat.size;
+  const length = range ? range.end - range.start + 1 : size;
   if (length !== null) reply.header('content-length', length);
   if (request.method === 'HEAD' || length === 0) return reply.send();
 
-  const stream = await library.providerOf(game).open(game.path, range ?? undefined);
+  const stream = await open(range);
   // Si la consola cancela, se corta también la lectura en el origen.
   reply.raw.once('close', () => stream.destroy());
   return reply.send(stream);
+}
+
+export async function sendGame(
+  library: Library,
+  game: Game,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
+  const stat = await library.stat(game);
+  return sendContent(
+    {
+      fileName: posix.basename(game.path),
+      size: stat.size,
+      rangeable: stat.rangeable,
+      etag: etagOf(game, stat),
+      open: (range) => library.providerOf(game).open(game.path, range ?? undefined),
+    },
+    request,
+    reply,
+  );
 }

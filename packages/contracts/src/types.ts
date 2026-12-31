@@ -80,6 +80,15 @@ export interface PairResult {
   deviceName: string;
 }
 
+/** Versión de la tienda publicada en GitHub, que el servidor ofrece a la consola. */
+export interface StoreUpdate {
+  version: string;
+  notes: string[];
+  sizeBytes: number;
+  sha256: string;
+  downloadPath: string;
+}
+
 export interface ApiErrorBody {
   error: { code: string; message: string };
 }
