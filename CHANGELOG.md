@@ -4,6 +4,27 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.11.0](https://github.com/niko22493/Vault5/compare/v0.10.0...v0.11.0) (2026-12-31)
+
+
+### Features / Novedades
+
+* **server:** phone notifications for new games and finished or failed installs / avisos en el móvil de juegos nuevos y de instalaciones terminadas o fallidas ([dd13e51](https://github.com/niko22493/Vault5/commit/dd13e5175d242143f850e1f36fcd7d0a3370c564))
+* **server:** statistics with space per source, duplicates and most installed games / estadísticas con el espacio por origen, los duplicados y lo más instalado ([dd13e51](https://github.com/niko22493/Vault5/commit/dd13e5175d242143f850e1f36fcd7d0a3370c564))
+* **server:** verify the hash of updates and DLC too / verifica también el hash de las actualizaciones y los DLC ([dd13e51](https://github.com/niko22493/Vault5/commit/dd13e5175d242143f850e1f36fcd7d0a3370c564))
+* **server:** web panel, messages and game info in English or Spanish / panel web, mensajes y fichas en español o en inglés ([dd13e51](https://github.com/niko22493/Vault5/commit/dd13e5175d242143f850e1f36fcd7d0a3370c564))
+* **store:** damaged updates and DLC can't be installed / las actualizaciones y los DLC dañados no se pueden instalar ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+* **store:** English, French, German, Italian and Portuguese, besides Spanish / inglés, francés, alemán, italiano y portugués, además de español ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+* **store:** sounds and controller vibration when navigating / sonidos y vibración del mando al navegar ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+* **store:** the library shows results as you type / la biblioteca muestra los resultados según escribes ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+* **store:** the library uses the selected game as its background / la biblioteca usa de fondo el juego seleccionado ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+
+
+### Fixes / Correcciones
+
+* **server:** searching ignores accents / la búsqueda no distingue las tildes ([dd13e51](https://github.com/niko22493/Vault5/commit/dd13e5175d242143f850e1f36fcd7d0a3370c564))
+* **store:** download cards no longer cover the button hints / las tarjetas de descargas ya no tapan la ayuda de los botones ([6400489](https://github.com/niko22493/Vault5/commit/6400489423000b9614fe7713733a916dec63f324))
+
 ## [0.10.0](https://github.com/niko22493/Vault5/compare/v0.9.0...v0.10.0) (2026-12-31)
 
 
