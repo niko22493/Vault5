@@ -1,8 +1,17 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
-import type { AddonKind } from '@vault5/contracts';
+import type { AddonKind, GameFile, GameFormat } from '@vault5/contracts';
 import { ApiError } from './errors.ts';
 import type { GameInfo, GameInfoProvider } from './game-info.ts';
+import {
+  EXECUTABLE,
+  folderVersion,
+  imageMetadata,
+  isGameFolder,
+  isImage,
+  listFolder,
+  readFolderMetadata,
+} from './game-files.ts';
 import type { Job, JobContext, JobQueue } from './jobs.ts';
 import { readPackageMetadata, type PackageMetadata, type ReadAt } from './pkg-metadata.ts';
 import { providerFor } from './providers/registry.ts';
@@ -24,11 +33,29 @@ import type {
 } from './store.ts';
 
 const STAT_TTL_MS = 30_000;
+/** Una carpeta grande se descarga fichero a fichero durante mucho rato. */
+const FILES_TTL_MS = 30 * 60_000;
 const MAX_SCAN_DEPTH = 8;
 const MAX_SCAN_FILES = 10_000;
 /** Cortesía con PlayStation Store: una biblioteca grande no debe parecer un ataque. */
 const INFO_PAUSE_MS = 3_000;
 const MAX_INFO_FAILURES = 3;
+
+interface Found {
+  format: GameFormat;
+  /** Tamaño que da la lista del origen; null en las carpetas. */
+  size: number | null;
+}
+
+interface Inspected {
+  size: number | null;
+  format: GameFormat;
+  read: () => Promise<PackageMetadata>;
+}
+
+const sum = (files: GameFile[]) => files.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
+
+const isMissing = (error: unknown) => error instanceof SourceError && error.code === 'NOT_FOUND';
 
 export type ProviderFactory = (source: Source) => SourceProvider;
 
@@ -74,6 +101,7 @@ export class Library {
   private readonly createProvider: ProviderFactory;
   private readonly info: InfoOptions;
   private readonly stats = new Map<string, { expires: number; stat: Promise<SourceStat> }>();
+  private readonly files = new Map<string, { expires: number; list: Promise<GameFile[]> }>();
   /** El último de cada origen. */
   private readonly scans = new Map<string, Job>();
 
@@ -110,19 +138,62 @@ export class Library {
   /** Olvida datos en caché tras cambiar un juego o su origen. */
   invalidate(): void {
     this.stats.clear();
+    this.files.clear();
   }
 
-  private async inspect(
-    source: Source,
-    path: string,
-  ): Promise<{ size: number | null; read: () => Promise<PackageMetadata> }> {
+  /** Ficheros que hay que copiar a la consola para un juego que no es un paquete. */
+  listFiles(game: Game): Promise<GameFile[]> {
+    const known = this.files.get(game.id);
+    if (known && known.expires > Date.now()) return known.list;
+    const list = this.readFiles(game);
+    list.catch(() => this.files.delete(game.id));
+    this.files.set(game.id, { expires: Date.now() + FILES_TTL_MS, list });
+    return list;
+  }
+
+  private async readFiles(game: Game): Promise<GameFile[]> {
+    if (game.format !== 'folder') {
+      const { size } = await this.stat(game);
+      if (size === null) {
+        throw new ApiError(409, 'UNKNOWN_SIZE', 'El origen no dice cuánto ocupa el fichero.');
+      }
+      return [{ path: posix.basename(game.path), sizeBytes: size }];
+    }
+    const files = await listFolder(this.providerOf(game), game.path);
+    // La carpeta pudo cambiar desde el último escaneo.
+    const size = sum(files);
+    if (size !== game.sizeBytes) this.store.updateGame(game.id, { sizeBytes: size });
+    return files;
+  }
+
+  private async inspect(source: Source, path: string): Promise<Inspected> {
     const provider = this.createProvider(source);
-    const stat = await provider.stat(path);
+    const folder = async (): Promise<Inspected> => ({
+      size: sum(await listFolder(provider, path)),
+      format: 'folder',
+      read: () => readFolderMetadata(provider, path),
+    });
+    let stat: SourceStat;
+    try {
+      stat = await provider.stat(path);
+    } catch (error) {
+      const isFolder = await provider.stat(`${path}/${EXECUTABLE}`).then(
+        () => true,
+        () => false,
+      );
+      if (isFolder) return folder();
+      throw error;
+    }
+    if (isImage(path)) {
+      const metadata = imageMetadata(posix.basename(path));
+      return { size: stat.size, format: 'image', read: () => Promise.resolve(metadata) };
+    }
     // Sin rangos habría que descargar el paquete entero para leer la cabecera.
     const readAt: ReadAt = (offset, length) => readRange(provider, path, offset, length);
     const size = stat.rangeable ? (stat.size ?? 0) : 0;
     return {
       size: stat.size,
+      format: 'pkg',
       read: () => readPackageMetadata(posix.basename(path), size, readAt),
     };
   }
@@ -135,13 +206,18 @@ export class Library {
   private async importPackage(
     source: Source,
     path: string,
-    listed: number | null,
+    { format: found, size: listed }: Found,
   ): Promise<boolean> {
     const addon = this.store.findAddon(source.id, path);
     let game = this.store.findGame(source.id, path);
     const known = addon ?? (game?.classified ? game : null);
     if (known && listed !== null && known.sizeBytes === listed) return false;
-    const { size, read } = await this.inspect(source, path);
+    if (known && found === 'folder') {
+      // Recorrerla entera en cada escaneo sería muy lento en una carpeta de red.
+      const version = await folderVersion(this.createProvider(source), path);
+      if (version === (game as Game).version) return false;
+    }
+    const { size, format, read } = await this.inspect(source, path);
     if (addon) {
       if (addon.sizeBytes === size) return false;
       const { version } = await read();
@@ -149,7 +225,7 @@ export class Library {
       this.invalidate();
       return false;
     }
-    if (game?.classified && game.sizeBytes === size) return false;
+    if (game?.classified && game.sizeBytes === size && format !== 'folder') return false;
     const metadata = await read();
     if (metadata.kind === 'game' || game?.classified) {
       const moved = game ? null : this.store.findMoved(source.id, size, metadata.contentId);
@@ -158,7 +234,7 @@ export class Library {
         game = this.store.updateGame(moved.id, { path });
         this.store.setMissing(moved.id, false);
       }
-      this.saveGame(source, path, size, metadata, {});
+      this.saveGame(source, path, { size, format }, metadata, {});
       return game === null;
     }
     this.store.transaction(() => {
@@ -190,12 +266,13 @@ export class Library {
       signal.throwIfAborted();
       const lost =
         !found.has(file.path) &&
-        (await provider.stat(file.path).then(
-          () => false,
-          // Con cualquier otro fallo no se sabe, así que se deja como estaba.
-          (error: unknown) =>
-            error instanceof SourceError && error.code === 'NOT_FOUND' ? true : file.missing,
-        ));
+        (await provider
+          .stat(file.format === 'folder' ? `${file.path}/${EXECUTABLE}` : file.path)
+          .then(
+            () => false,
+            // Con cualquier otro fallo no se sabe, así que se deja como estaba.
+            (error: unknown) => (isMissing(error) ? true : file.missing),
+          ));
       if (lost !== file.missing) this.store.setMissing(file.id, lost);
     }
   }
@@ -207,7 +284,7 @@ export class Library {
     overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>> = {},
   ): Promise<Game> {
     const path = normalizePath(rawPath);
-    const { size, read } = await this.inspect(source, path);
+    const { size, format, read } = await this.inspect(source, path);
     const metadata = await read();
     if (metadata.kind !== 'game' || this.store.findAddon(source.id, path)) {
       throw new ApiError(
@@ -216,7 +293,7 @@ export class Library {
         'Ese paquete es una actualización o un DLC. Añádelo desde la ficha de su juego.',
       );
     }
-    return this.saveGame(source, path, size, metadata, overrides);
+    return this.saveGame(source, path, { size, format }, metadata, overrides);
   }
 
   /** Asocia un paquete a un juego, aunque por sus datos no parezca suyo. */
@@ -239,7 +316,8 @@ export class Library {
       const changes = { gameId: game.id, ...(kind ? { kind } : {}) };
       return this.store.updateAddon(existing.id, changes) as StoredAddon;
     }
-    const { size, read } = await this.inspect(source, path);
+    const { size, format, read } = await this.inspect(source, path);
+    if (format !== 'pkg') throw this.onlyPackages();
     const metadata = await read();
     const detected = metadata.kind === 'game' ? 'update' : metadata.kind;
     return this.saveAddon(source, path, size, metadata, kind ?? detected, game.id);
@@ -250,6 +328,7 @@ export class Library {
     if (game.id === target.id) {
       throw new ApiError(400, 'INVALID_INPUT', 'Un juego no se puede asociar a sí mismo.');
     }
+    if (game.format !== 'pkg') throw this.onlyPackages();
     return this.store.transaction(() => {
       for (const { id } of this.store.listAddons(game.id)) {
         this.store.updateAddon(id, { gameId: target.id });
@@ -266,6 +345,14 @@ export class Library {
         sizeBytes: game.sizeBytes,
       });
     });
+  }
+
+  private onlyPackages(): ApiError {
+    return new ApiError(
+      409,
+      'NOT_A_PACKAGE',
+      'Una actualización o un DLC tiene que ser un paquete, no una imagen ni una carpeta.',
+    );
   }
 
   private saveAddon(
@@ -292,7 +379,7 @@ export class Library {
   private saveGame(
     source: Source,
     path: string,
-    size: number | null,
+    { size, format }: { size: number | null; format: GameFormat },
     metadata: PackageMetadata,
     overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>>,
   ): Game {
@@ -303,6 +390,8 @@ export class Library {
       contentId: metadata.contentId,
       version: metadata.version,
       platform: metadata.platform,
+      minAge: metadata.minAge,
+      format,
     };
     const given = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => value !== undefined),
@@ -311,13 +400,14 @@ export class Library {
     let game: Game;
     if (existing) {
       // Fichero cambiado: el hash anterior ya no lo describe. Título y notas se respetan.
-      const changed = existing.sizeBytes !== size;
+      const changed = existing.sizeBytes !== size || format === 'folder';
       game = this.store.updateGame(existing.id, {
         sizeBytes: size,
         // Antes de la 0.5 no se leían los paquetes de PS5: se completa lo que falte.
         ...(existing.titleId === null ? { titleId: metadata.titleId } : {}),
         ...(existing.contentId === null ? { contentId: metadata.contentId } : {}),
         ...(existing.version === null ? { version: metadata.version } : {}),
+        ...(existing.minAge === null ? { minAge: metadata.minAge } : {}),
         ...(changed
           ? { version: metadata.version, sha256: null, integrity: 'unverified' as const }
           : {}),
@@ -359,18 +449,28 @@ export class Library {
   private scanWork(source: Source) {
     return async ({ signal, report }: JobContext): Promise<string> => {
       const provider = this.createProvider(source);
-      const files = new Map<string, number | null>();
+      const files = new Map<string, Found>();
       const pending = [{ path: '', depth: 0 }];
       for (let folder = pending.pop(); folder; folder = pending.pop()) {
         signal.throwIfAborted();
-        report(null, `Buscando paquetes: ${files.size} encontrados`);
-        for (const entry of await provider.list(folder.path)) {
+        report(null, `Buscando juegos: ${files.size} encontrados`);
+        const entries = await provider.list(folder.path);
+        if (folder.path !== '' && isGameFolder(entries)) {
+          files.set(normalizePath(folder.path), { format: 'folder', size: null });
+          continue;
+        }
+        for (const entry of entries) {
+          const format = /\.f?pkg$/i.test(entry.name)
+            ? 'pkg'
+            : isImage(entry.name)
+              ? 'image'
+              : null;
           if (entry.type === 'directory') {
             if (folder.depth < MAX_SCAN_DEPTH) {
               pending.push({ path: entry.path, depth: folder.depth + 1 });
             }
-          } else if (/\.f?pkg$/i.test(entry.name) && files.size < MAX_SCAN_FILES) {
-            files.set(normalizePath(entry.path), entry.size);
+          } else if (format !== null && files.size < MAX_SCAN_FILES) {
+            files.set(normalizePath(entry.path), { format, size: entry.size });
           }
         }
       }
@@ -379,11 +479,11 @@ export class Library {
       await this.updateMissing(source, provider, new Set(files.keys()), signal);
       let failed = 0;
       let added = 0;
-      for (const [index, [path, size]] of [...files].entries()) {
+      for (const [index, [path, found]] of [...files].entries()) {
         signal.throwIfAborted();
         report(index / files.size, `Leyendo ${posix.basename(path)}`);
         try {
-          if (await this.importPackage(source, path, size)) added += 1;
+          if (await this.importPackage(source, path, found)) added += 1;
         } catch {
           // Un paquete ilegible no debe impedir importar los demás.
           failed += 1;
@@ -470,6 +570,8 @@ export class Library {
         if (replace || game.developer === null) changes.developer = info.developer;
         if (replace || game.year === null) changes.year = info.year;
         if (replace || game.score === null) changes.score = info.score;
+        // La que diga el paquete o el usuario no se cambia por la de otra edición.
+        if (game.minAge === null) changes.minAge = info.minAge;
         if (info.cover && game.coverOrigin !== 'user') {
           this.store.setCover(id, info.cover, 'provider');
         }
@@ -490,6 +592,9 @@ export class Library {
   }
 
   verify(game: Game): Job {
+    if (game.format === 'folder') {
+      throw new ApiError(409, 'NOT_A_FILE', 'Solo se puede verificar un paquete o una imagen.');
+    }
     return this.jobs.add('verify', `Verificar ${game.title}`, async ({ signal, report }) => {
       const provider = this.providerOf(game);
       const { size } = await provider.stat(game.path);

@@ -17,7 +17,7 @@ import {
   type StoreUpdate,
 } from '@vault5/contracts';
 import { sceneSvg } from './art.ts';
-import { GAMES, SCREENSHOTS, hasInfo, type MockGame } from './games.ts';
+import { GAMES, SCREENSHOTS, filesOf, hasInfo, type MockGame } from './games.ts';
 import {
   DEFAULT_SCENARIO,
   MOCK_LOGIN_CODE,
@@ -67,6 +67,7 @@ const toSummary = (game: MockGame): GameSummary => ({
   version: game.version,
   newestVersion: game.addons.find(({ kind }) => kind === 'update')?.version ?? game.version,
   platform: game.platform,
+  format: game.format,
   sizeBytes: game.sizeBytes,
   integrity: game.integrity,
   addedAt: game.addedAt,
@@ -110,7 +111,7 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     fileName: game.fileName,
     sha256: announcedHash(game.sizeBytes ?? 0, scenario),
     downloadPath: `/api/v1/games/${game.id}/download`,
-    livePath: `/api/v1/live/0/mock/${game.id}.pkg`,
+    livePath: game.format === 'pkg' ? `/api/v1/live/0/mock/${game.id}.pkg` : null,
     addons: game.addons,
   };
 }
@@ -168,6 +169,11 @@ function discover(scenario: Scenario): Discover {
   const recent = top('sort=recent');
   const rows = [
     { id: 'recent', title: 'Añadidos recientemente', items: recent },
+    {
+      id: 'collection:familia',
+      title: 'Para jugar en familia',
+      items: GAMES.filter((_game, index) => index % 8 === 2).map(toSummary),
+    },
     { id: 'picks', title: 'Quizá te guste', items: top('sort=size') },
     { id: 'rated', title: 'Mejor valorados', items: top('sort=score') },
     ...genres()
@@ -332,7 +338,7 @@ export function createMockServer(): MockServer {
     }
 
     const [, id, resource, shot] =
-      /^\/api\/v1\/games\/([^/]+)(?:\/(\w+)(?:\/(\d+))?)?$/.exec(pathname) ?? [];
+      /^\/api\/v1\/games\/([^/]+)(?:\/(\w+)(?:\/(.+))?)?$/.exec(pathname) ?? [];
     const index = GAMES.findIndex((game) => game.id === id);
     const game = GAMES[index];
     if (game && (resource === 'cover' || resource === 'media')) {
@@ -379,6 +385,14 @@ export function createMockServer(): MockServer {
     if (mock.scenario.download === 'missing') {
       return fail(response, 404, 'SOURCE_NOT_FOUND', 'El fichero ya no está en el origen.');
     }
+    if (resource === 'files') {
+      const all = filesOf(game);
+      if (shot === undefined) return json(response, 200, all);
+      const file = all.files.find(({ path }) => path === decodeURIComponent(shot));
+      if (!file) return fail(response, 404, 'NOT_FOUND', 'El fichero no existe.');
+      return sendContent(request, response, file.sizeBytes, () => mock.scenario);
+    }
+    if (game.format !== 'pkg') return fail(response, 409, 'NOT_A_PACKAGE', 'No es un paquete.');
     return sendContent(request, response, game.sizeBytes ?? 0, () => mock.scenario);
   };
 

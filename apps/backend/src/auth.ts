@@ -89,7 +89,9 @@ export class LoginRequests {
 }
 
 export type Principal =
-  { kind: 'session'; user: User; token: string } | { kind: 'console'; deviceId: string };
+  | { kind: 'session'; user: User; token: string }
+  /** Sin cuenta si se emparejó antes de que las hubiera. */
+  | { kind: 'console'; user: User | null; deviceId: string };
 
 export class Authenticator {
   readonly limiter = new FailureLimiter();
@@ -121,8 +123,8 @@ export class Authenticator {
     if (token !== undefined) {
       const user = this.store.sessionUser(token);
       if (user) return { kind: 'session', user, token };
-      const deviceId = this.store.touchDevice(token);
-      if (deviceId !== null) return { kind: 'console', deviceId };
+      const device = this.store.touchDevice(token);
+      if (device) return { kind: 'console', user: device.user, deviceId: device.id };
       this.limiter.fail(request.ip);
     }
     throw new ApiError(401, 'UNAUTHORIZED', 'Inicia sesión para continuar.');

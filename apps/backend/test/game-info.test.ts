@@ -7,6 +7,7 @@ import { SecretBox } from '../src/crypto.ts';
 import { buildDiscover } from '../src/discover.ts';
 import {
   PlayStationInfoProvider,
+  ratingAge,
   plainText,
   storeDescription,
   titleKey,
@@ -68,6 +69,7 @@ function fakeStore(products: Record<string, FakeProduct>, status = 200) {
             descriptions: [{ type: 'LONG', value: 'Texto de la web.' }],
             localizedGenres: [{ value: 'Puzles' }],
             starRating: { averageRating: 4.5 },
+            contentRating: { authority: 'PEGI', name: 'PEGI_16' },
             personalizedMeta: {
               media: [
                 { role: 'PORTRAIT_BANNER', url: image('vertical.png') },
@@ -149,6 +151,18 @@ describe('descripción de la tienda', () => {
   });
 });
 
+it.each([
+  ['PEGI_16', 16],
+  ['USK_0', null],
+  ['CERO_Z', null],
+  ['ESRB_MATURE_17', 17],
+  ['ESRB_TEEN', 13],
+  ['ESRB_EVERYONE_10_PLUS', 10],
+  ['ESRB_EVERYONE', 3],
+])('ratingAge(%s)', (name, age) => {
+  expect(ratingAge(name)).toBe(age);
+});
+
 describe('PlayStationInfoProvider', () => {
   it('busca por ID aunque el título sea otro y solo descarga imágenes de PlayStation', async () => {
     const { find, requests } = fakeStore({ CUSA00010: { name: 'Gran Juego™' } });
@@ -160,6 +174,7 @@ describe('PlayStationInfoProvider', () => {
       developer: 'Estudio',
       year: 2011,
       score: 83,
+      minAge: 16,
       cover: { mime: 'image/png' },
       backdrop: { mime: 'image/png' },
     });
@@ -333,6 +348,7 @@ describe('almacén', () => {
       ids: null,
       titleIds: null,
       missing: true,
+      viewer: null,
       sort: 'title',
       page: 1,
       pageSize: 1,
@@ -340,7 +356,7 @@ describe('almacén', () => {
     store.addMedia(last?.id ?? '', 'backdrop', { mime: 'image/png', data: PNG }, 'user');
 
     const now = new Date('2026-12-30T10:00:00Z');
-    const { featured, rows } = buildDiscover(store, now);
+    const { featured, rows } = buildDiscover(store, now, null);
     expect(featured).toHaveLength(5);
     expect(featured[0]?.title).toBe('Juego 2');
     expect(rows.map(({ id }) => id)).toEqual([
@@ -352,7 +368,7 @@ describe('almacén', () => {
     ]);
     expect(rows[2]?.items.map(({ score }) => score)).toEqual([72, 71, 70]);
     const picks = (date: Date) =>
-      buildDiscover(store as Store, date).rows[1]?.items.map(({ id }) => id);
+      buildDiscover(store as Store, date, null).rows[1]?.items.map(({ id }) => id);
     expect(picks(now)).toEqual(picks(new Date('2026-12-30T22:00:00Z')));
   });
 });

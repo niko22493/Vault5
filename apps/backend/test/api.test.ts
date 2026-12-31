@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createSocket } from 'node:dgram';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -10,6 +10,7 @@ import {
   parseDiscover,
   parseDiscoveryReply,
   parseGameDetail,
+  parseGameFiles,
   parseGamePage,
   parseGenres,
   parseHealth,
@@ -25,7 +26,7 @@ import type { GameInfo } from '../src/game-info.ts';
 import { hashPassword, hashToken, verifyPassword } from '../src/crypto.ts';
 import { startDiscovery } from '../src/discovery.ts';
 import { MIGRATIONS } from '../src/store.ts';
-import { PNG, fakePackage } from './fixtures.ts';
+import { PNG, fakePackage, fakeSfo } from './fixtures.ts';
 
 const PASSWORD = 'contraseña de prueba';
 const env = {
@@ -51,6 +52,7 @@ const info: GameInfo = {
   developer: 'Estudio',
   year: 2020,
   score: 85,
+  minAge: 12,
   cover: image,
   backdrop: image,
   screenshots: [image, image],
@@ -546,7 +548,10 @@ describe('catálogo', () => {
     const [first] = jobs();
     app.schedule.check(new Date());
     expect(jobs()).toEqual([first]);
-    expect((await call('GET', '/admin/settings')).json()).toEqual({ scanMinutes: 360 });
+    expect((await call('GET', '/admin/settings')).json()).toEqual({
+      scanMinutes: 360,
+      backupDays: 7,
+    });
     await call('PATCH', '/admin/settings', { body: { scanMinutes: 0 } });
     app.schedule.check(later);
     expect(jobs()).toEqual([first]);
@@ -800,6 +805,316 @@ describe('descarga', () => {
     const response = await call('GET', `/games/${id}/download`);
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ error: { code: 'SOURCE_NOT_FOUND' } });
+  });
+});
+
+describe('juegos en imagen o carpeta', () => {
+  const folder = 'library/PPSA00077-app';
+  const param = (version: string) =>
+    JSON.stringify({
+      titleId: 'PPSA00077',
+      contentVersion: version,
+      ageLevel: { default: 18, ES: 16 },
+      localizedParameters: { defaultLanguage: 'es-ES', 'es-ES': { titleName: 'En carpeta' } },
+    });
+  beforeEach(async () => {
+    await mkdir(join(root, folder, 'sce_sys'), { recursive: true });
+    await mkdir(join(root, folder, 'datos/niveles'), { recursive: true });
+    await writeFile(join(root, folder, 'eboot.bin'), Buffer.alloc(1000, 3));
+    await writeFile(join(root, folder, 'datos/niveles/uno dos.dat'), 'contenido');
+    await writeFile(join(root, folder, 'datos/vacio'), '');
+    // Dentro de un juego no se buscan otros.
+    await writeFile(join(root, folder, 'datos/extra.pkg'), pkg);
+    await writeFile(join(root, folder, 'sce_sys/param.json'), param('01.000.000'));
+    await writeFile(join(root, folder, 'sce_sys/icon0.png'), PNG);
+    await writeFile(join(root, 'library/Montado [CUSA00088] v1.20.ffpkg'), Buffer.alloc(3000, 5));
+  });
+
+  it('los cataloga con sus datos', async () => {
+    await scanLibrary();
+    expect(await firstGame('carpeta')).toMatchObject({
+      title: 'En carpeta',
+      titleId: 'PPSA00077',
+      platform: 'ps5',
+      format: 'folder',
+      version: '01.000.000',
+      livePath: null,
+    });
+    expect((await firstGame('carpeta')).coverPath).not.toBeNull();
+    expect(await firstGame('Montado')).toMatchObject({
+      title: 'Montado',
+      titleId: 'CUSA00088',
+      format: 'image',
+      version: '1.20',
+      sizeBytes: 3000,
+      livePath: null,
+    });
+    expect(parseGamePage((await call('GET', '/games')).json()).total).toBe(4);
+  });
+
+  it('sirve sus ficheros uno a uno, y nada de fuera', async () => {
+    await scanLibrary();
+    const token = await connectConsole();
+    const { id } = await firstGame('carpeta');
+    const get = (path: string) => call('GET', `/games/${id}/${path}`, { token });
+    const list = parseGameFiles((await get('files')).json());
+    expect(list).toMatchObject({ name: 'PPSA00077-app', total: 6 });
+    expect(list.files.map(({ path }) => path)).toContain('datos/niveles/uno dos.dat');
+    expect(parseGameFiles((await get('files?from=5')).json()).files).toHaveLength(1);
+    expect((await get('files/datos/niveles/uno%20dos.dat')).body).toBe('contenido');
+    for (const path of ['..%2F..%2Funo.pkg', '../../uno.pkg', 'datos', 'no-existe']) {
+      expect((await get(`files/${path}`)).statusCode, path).toBe(404);
+    }
+    // Una tienda anterior intentaría instalarlo como un paquete.
+    expect((await get('download')).statusCode).toBe(409);
+    expect((await call('POST', `/admin/games/${id}/verify`)).statusCode).toBe(409);
+
+    const image = await firstGame('Montado');
+    const files = parseGameFiles((await call('GET', `/games/${image.id}/files`, { token })).json());
+    expect(files.name).toBe('Montado [CUSA00088] v1.20.ffpkg');
+    const path = encodeURIComponent(files.files[0]?.path ?? '');
+    const part = await call('GET', `/games/${image.id}/files/${path}`, {
+      token,
+      headers: { range: 'bytes=10-19' },
+    });
+    expect(part.statusCode).toBe(206);
+  });
+
+  it('nota cuándo cambian y cuándo faltan', async () => {
+    const sourceId = await scanLibrary();
+    const scan = async () => {
+      const { id } = (await call('POST', `/admin/sources/${sourceId}/scan`)).json<{ id: string }>();
+      await vi.waitFor(() =>
+        expect(app.jobs.list().find((job) => job.id === id)?.state).toBe('completed'),
+      );
+    };
+    const before = await firstGame('carpeta');
+    await scan();
+    expect((await firstGame('carpeta')).sizeBytes).toBe(before.sizeBytes);
+    await writeFile(join(root, folder, 'sce_sys/param.json'), param('01.500.000'));
+    await writeFile(join(root, folder, 'eboot.bin'), Buffer.alloc(5000, 3));
+    await scan();
+    expect(await firstGame('carpeta')).toMatchObject({
+      id: before.id,
+      version: '01.500.000',
+      sizeBytes: Number(before.sizeBytes) + 4000,
+    });
+    await rm(join(root, folder), { recursive: true });
+    await scan();
+    expect((await call('GET', '/admin/missing')).json()).toEqual(['En carpeta']);
+  });
+
+  it('una carpeta de PS4 se añade por su ruta', async () => {
+    const path = 'library/CUSA00099';
+    await mkdir(join(root, path, 'sce_sys'), { recursive: true });
+    await writeFile(join(root, path, 'eboot.bin'), 'x');
+    const sfo = fakeSfo({ TITLE: 'De PS4', TITLE_ID: 'CUSA00099', PARENTAL_LEVEL: 5 });
+    await writeFile(join(root, path, 'sce_sys/param.sfo'), sfo);
+    const source = await call('POST', '/admin/sources', {
+      body: { name: 'Disco', kind: 'local', config: {} },
+    });
+    const { id: sourceId } = source.json<{ id: string }>();
+    const add = (body: object) => call('POST', '/admin/games', { body: { sourceId, ...body } });
+    expect((await add({ path: 'CUSA00099' })).json()).toMatchObject({
+      title: 'De PS4',
+      format: 'folder',
+      minAge: 12,
+    });
+    expect((await add({ path: 'sub' })).statusCode).toBe(404);
+  });
+});
+
+describe('permisos y colecciones', () => {
+  const ana = { username: 'ana', password: 'clave-de-ana', role: 'user' };
+  const setup = async () => {
+    await scanLibrary();
+    const [game, other] = [await firstGame(), await firstGame('Otro')];
+    const { id } = (await call('POST', '/admin/users', { body: ana })).json<{ id: string }>();
+    const token = await connectConsole(ana.username, ana.password);
+    const see = async () =>
+      parseGamePage((await call('GET', '/games', { token })).json()).items.map((item) => item.id);
+    const limit = (body: object) => call('PATCH', `/admin/users/${id}`, { body });
+    return { game, other, token, see, limit };
+  };
+
+  it('una cuenta no ve los juegos ocultos por ningún camino', async () => {
+    const { game, other, token, see, limit } = await setup();
+    await call('PATCH', `/admin/games/${game.id}`, { body: { genres: ['Miedo'] } });
+    expect(await see()).toHaveLength(2);
+    expect((await limit({ hiddenGames: [game.id, 'no-existe'] })).json()).toMatchObject({
+      hiddenGames: [game.id],
+    });
+    expect(await see()).toEqual([other.id]);
+    const get = (url: string) => call('GET', url, { token });
+    for (const url of ['', '/download', '/files']) {
+      expect((await get(`/games/${game.id}${url}`)).statusCode).toBe(404);
+    }
+    expect((await get('/genres')).json()).toEqual([]);
+    expect((await get('/discover')).body).not.toContain(game.id);
+    // Tampoco desde su sesión del navegador, y el administrador los sigue viendo.
+    const session = await login(ana.username, ana.password);
+    expect((await call('GET', `/games/${game.id}`, { token: session })).statusCode).toBe(404);
+    expect(parseGamePage((await call('GET', '/games')).json()).total).toBe(2);
+
+    await call('POST', '/console/sync', { token, body: { received: [], jobs: [] } });
+    const [device] = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    const install = await call('POST', `/admin/devices/${device?.id}/installs`, {
+      body: { gameId: game.id, game: true, addonIds: [] },
+    });
+    expect(install.json()).toMatchObject({ error: { code: 'NOT_ALLOWED' } });
+  });
+
+  it('con límite de edad solo salen los que se sabe que son aptos', async () => {
+    const { game, other, see, limit } = await setup();
+    const rate = (id: string, minAge: number | null) =>
+      call('PATCH', `/admin/games/${id}`, { body: { minAge } });
+    await limit({ maxAge: 12 });
+    expect(await see()).toEqual([]);
+    await rate(game.id, 12);
+    await rate(other.id, 16);
+    expect(await see()).toEqual([game.id]);
+    await limit({ maxAge: null });
+    expect(await see()).toHaveLength(2);
+    expect((await limit({ maxAge: 99 })).statusCode).toBe(400);
+    // A un administrador no se le aplica.
+    await limit({ maxAge: 3, role: 'admin' });
+    expect(await see()).toHaveLength(2);
+  });
+
+  it('las colecciones salen en Descubrir, en su orden y sin lo que no se puede ver', async () => {
+    const { game, other, token, limit } = await setup();
+    const create = async (name: string, gameIds: string[]) =>
+      (await call('POST', '/admin/collections', { body: { name, gameIds } })).json<{ id: string }>()
+        .id;
+    const family = await create('Para jugar en familia', [game.id, other.id]);
+    const empty = await create('Vacía', []);
+    const short = await create('Cortos', [game.id]);
+    const rows = async () =>
+      parseDiscover((await call('GET', '/discover', { token })).json())
+        .rows.filter(({ id }) => id.startsWith('collection:'))
+        .map(({ title, items }) => [title, items.length]);
+    expect(await rows()).toEqual([
+      ['Para jugar en familia', 2],
+      ['Cortos', 1],
+    ]);
+    await call('PUT', '/admin/collections', { body: { ids: [short, empty, family] } });
+    await call('PATCH', `/admin/collections/${family}`, { body: { name: 'Familia' } });
+    await limit({ hiddenGames: [game.id] });
+    expect(await rows()).toEqual([['Familia', 1]]);
+    expect((await call('DELETE', `/admin/collections/${family}`)).statusCode).toBe(204);
+    expect((await call('DELETE', `/admin/collections/${family}`)).statusCode).toBe(404);
+    expect(await rows()).toEqual([]);
+  });
+});
+
+describe('copias de seguridad', () => {
+  interface Copy {
+    name: string;
+    kind: string;
+  }
+  const list = async () => (await call('GET', '/admin/backups')).json<Copy[]>();
+  const create = async () => (await call('POST', '/admin/backups')).json<Copy>().name;
+  const upload = (payload: Buffer) =>
+    app.server.inject({
+      method: 'POST',
+      url: '/api/v1/admin/backups/upload',
+      headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/octet-stream' },
+      payload,
+    });
+  const total = async () => parseGamePage((await call('GET', '/games')).json()).total;
+
+  it('restaura el catálogo y guarda antes lo que había', async () => {
+    await scanLibrary();
+    const copy = await create();
+    const game = await firstGame();
+    await call('DELETE', `/admin/games/${game.id}`);
+    const token = await connectConsole();
+    await call('POST', '/console/sync', { token, body: { received: [], jobs: [] } });
+    expect(await total()).toBe(1);
+    expect((await call('POST', `/admin/backups/${copy}/restore`)).statusCode).toBe(204);
+
+    expect(await total()).toBe(2);
+    expect((await firstGame()).coverPath).not.toBeNull();
+    // Esa consola se conectó después de hacer la copia.
+    expect((await call('GET', '/games', { token })).statusCode).toBe(401);
+    const [previous] = await list();
+    expect(previous?.kind).toBe('previa');
+    await call('POST', `/admin/backups/${previous?.name}/restore`);
+    expect(await total()).toBe(1);
+    // Sigue siendo la misma base de datos al volver a arrancar.
+    await app.server.close();
+    app = start();
+    expect(await total()).toBe(1);
+  });
+
+  it('se descarga y se vuelve a subir', async () => {
+    await scanLibrary();
+    const name = await create();
+    const file = (await call('GET', `/admin/backups/${name}`)).rawPayload;
+    expect(file.subarray(0, 15).toString()).toBe('SQLite format 3');
+    expect((await call('DELETE', `/admin/backups/${name}`)).statusCode).toBe(204);
+    expect(await list()).toEqual([]);
+    const uploaded = (await upload(file)).json<Copy>();
+    expect(uploaded.kind).toBe('subida');
+    expect((await call('POST', `/admin/backups/${uploaded.name}/restore`)).statusCode).toBe(204);
+    expect(await total()).toBe(2);
+  });
+
+  it('rechaza lo que no es una copia y no deja restos', async () => {
+    const other = join(root, 'otra.sqlite');
+    const make = async (sql: string) => {
+      const db = new DatabaseSync(other);
+      db.exec(sql);
+      db.close();
+      const data = await readFile(other);
+      await rm(other);
+      return data;
+    };
+    const tables = 'CREATE TABLE games (id); CREATE TABLE sources (id); PRAGMA user_version = ';
+    const good = (await call('GET', `/admin/backups/${await create()}`)).rawPayload;
+    const broken = Buffer.from(good);
+    broken.fill(0xff, 5000, 40_000);
+    for (const data of [
+      Buffer.from('hola, esto no es una base de datos'),
+      Buffer.from('corto'),
+      await make('CREATE TABLE otra (id); PRAGMA user_version = 3;'),
+      await make(`${tables} 999;`),
+      await make(`CREATE VIEW v AS SELECT 1; ${tables} 1;`),
+      broken,
+    ]) {
+      expect((await upload(data)).json()).toMatchObject({ error: { code: 'INVALID_BACKUP' } });
+    }
+    expect(await readdir(join(root, 'backups'))).toHaveLength(1);
+    for (const name of ['..%2Fvault5.sqlite', 'vault5.sqlite']) {
+      expect((await call('GET', `/admin/backups/${name}`)).statusCode).toBe(404);
+    }
+  });
+
+  it('una copia que no se puede usar deja todo como estaba', async () => {
+    await scanLibrary();
+    const copy = await create();
+    const db = new DatabaseSync(join(root, 'backups', copy));
+    db.exec('DROP TABLE users');
+    db.close();
+    expect((await call('POST', `/admin/backups/${copy}/restore`)).statusCode).toBe(500);
+    expect(await total()).toBe(2);
+  });
+
+  it('se hace sola cuando toca y conserva las últimas', async () => {
+    const day = 24 * 60 * 60_000;
+    const kinds = async () => (await list()).map(({ kind }) => kind);
+    await app.backups.check(new Date());
+    await app.backups.check(new Date());
+    expect(await kinds()).toEqual(['auto']);
+    for (let count = 0; count < 8; count += 1) {
+      await app.backups.check(new Date(Date.now() + 8 * day));
+    }
+    await create();
+    expect((await kinds()).filter((kind) => kind === 'auto')).toHaveLength(7);
+    await call('PATCH', '/admin/settings', { body: { backupDays: 0 } });
+    const [newest] = await list();
+    await app.backups.check(new Date(Date.now() + 90 * day));
+    expect((await list())[0]).toEqual(newest);
   });
 });
 

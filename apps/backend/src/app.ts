@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { posix } from 'node:path';
+import { dirname, join, posix } from 'node:path';
+import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
   ADDON_KINDS,
@@ -11,6 +12,7 @@ import {
   type ConsoleAccess,
   type Discover,
   type GameDetail,
+  type GameFiles,
   type GameSummary,
   type GenreCount,
   type HealthInfo,
@@ -23,10 +25,11 @@ import {
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Authenticator, LoginRequests, ensureAdmin } from './auth.ts';
+import { Backups, MAX_UPLOAD_BYTES } from './backups.ts';
 import { password, username, type Config } from './config.ts';
 import { ConsoleHub, type ConsoleStatus } from './consoles.ts';
 import { SecretBox, hashPassword } from './crypto.ts';
-import { sendContent, sendLivePackage, sendPackage } from './download.ts';
+import { sendContent, sendFolderFile, sendLivePackage, sendPackage } from './download.ts';
 import { buildDiscover } from './discover.ts';
 import { ApiError, describeError, notFound } from './errors.ts';
 import { PlayStationInfoProvider, type GameInfoProvider } from './game-info.ts';
@@ -36,12 +39,15 @@ import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import { SOURCE_KINDS, providerFor } from './providers/registry.ts';
 import {
   Store,
+  viewerOf,
+  type Collection,
   type Game,
   type ImageData,
   type PackageFile,
   type Source,
   type StoredAddon,
   type User,
+  type Viewer,
 } from './store.ts';
 import { ScanSchedule } from './scan-schedule.ts';
 import { StoreUpdates } from './store-update.ts';
@@ -51,6 +57,9 @@ const IMAGE_LINK_MS = 24 * 60 * 60 * 1000;
 /** Una instalación grande puede durar horas, y la cola de la consola guarda la dirección. */
 const LIVE_LINK_MS = 7 * 24 * 60 * 60 * 1000;
 const SCAN_MINUTES = [0, 15, 60, 360, 1440];
+const BACKUP_DAYS = [0, 1, 7, 30];
+/** Lo que cabe en una respuesta que la consola acepte. */
+const FILES_PER_PAGE = 5000;
 const MAX_SCREENSHOTS = 12;
 const PANEL_FILES: Record<string, string> = {
   'index.html': 'text/html; charset=utf-8',
@@ -82,6 +91,7 @@ const gameFields = z.object({
   developer: optionalText(120),
   year: z.number().int().min(1950).max(2100).nullable(),
   score: z.number().int().min(0).max(100).nullable(),
+  minAge: z.number().int().min(0).max(18).nullable(),
   sha256: z
     .string()
     .trim()
@@ -113,7 +123,7 @@ const catalogQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(30),
 });
 
-const toGameQuery = (input: unknown, missing: boolean) => {
+const toGameQuery = (input: unknown, missing: boolean, viewer: Viewer) => {
   const { q, platform, genre, ids, titleIds, ...query } = catalogQuery.parse(input);
   return {
     ...query,
@@ -123,12 +133,22 @@ const toGameQuery = (input: unknown, missing: boolean) => {
     ids: ids ?? null,
     titleIds: titleIds ?? null,
     missing,
+    viewer,
   };
 };
 
 const credentials = z.object({ username: text(40), password: z.string().max(200) });
 const deviceName = text(60).min(1);
 const role = z.enum(['admin', 'user']);
+
+const idArray = z.array(z.string().max(100)).max(20_000);
+const collectionChanges = z
+  .object({ name: text(60).min(1), gameIds: idArray })
+  .partial()
+  .strict();
+const permissions = z
+  .object({ maxAge: z.number().int().min(3).max(18).nullable(), hiddenGames: idArray })
+  .partial();
 
 const addonChanges = z
   .object({
@@ -168,6 +188,7 @@ export interface App {
   store: Store;
   jobs: JobQueue;
   schedule: ScanSchedule;
+  backups: Backups;
 }
 
 export interface AppOptions {
@@ -208,6 +229,13 @@ export function createApp(options: AppOptions): App {
   const auth = new Authenticator(store);
   const loginRequests = new LoginRequests();
   const consoles = new ConsoleHub();
+  const backups = new Backups(store, join(dirname(databaseFile), 'backups'), () => {
+    // La contraseña de la configuración sigue mandando si cambió después de hacer la copia.
+    ensureAdmin(store, box, config, hash);
+    library.invalidate();
+    const known = new Set(store.listDevices().map(({ id }) => id));
+    for (const id of consoles.ids) if (!known.has(id)) consoles.forget(id);
+  });
   const updates = config.storeUpdates ? new StoreUpdates(config.dataDir, updatesFetch) : null;
 
   const server = Fastify({
@@ -234,7 +262,7 @@ export function createApp(options: AppOptions): App {
   server.addHook('onClose', async () => {
     consoles.close();
     schedule.close();
-    await Promise.all([jobs.close(), updates?.close()]);
+    await Promise.all([jobs.close(), updates?.close(), backups.close()]);
     store.close();
   });
 
@@ -298,7 +326,7 @@ export function createApp(options: AppOptions): App {
 
   /** El instalador añade sus propios parámetros a la dirección, así que la firma va en la ruta. */
   function livePath(file: PackageFile & { sizeBytes: number | null }): string | null {
-    if (file.sizeBytes === null) return null;
+    if (file.sizeBytes === null || file.format !== 'pkg') return null;
     const expires = (Math.floor(Date.now() / LIVE_LINK_MS) + 2) * LIVE_LINK_MS;
     const signature = box.sign(livePayload(file.id, expires));
     return `/api/v1/live/${expires}/${signature}/${file.id}.pkg`;
@@ -312,6 +340,7 @@ export function createApp(options: AppOptions): App {
     version: game.version,
     newestVersion: store.newestVersion(game),
     platform: game.platform,
+    format: game.format,
     sizeBytes: game.sizeBytes,
     coverPath: coverPath(game),
     coverRatio: game.coverRatio,
@@ -364,6 +393,7 @@ export function createApp(options: AppOptions): App {
     ...toDetail(game),
     sourceId: game.sourceId,
     path: game.path,
+    minAge: game.minAge,
     missing: game.missing,
     addons: store.listAddons(game.id).map(toAdminAddon),
     media: store
@@ -398,6 +428,15 @@ export function createApp(options: AppOptions): App {
     const addon = store.getAddon(idOf(request));
     if (!addon) throw notFound('El paquete');
     return addon;
+  }
+
+  const viewer = (request: FastifyRequest): Viewer => viewerOf(auth.identify(request).user);
+
+  /** Como `gameOf`, para la consola: lo que una cuenta no puede ver, para ella no existe. */
+  function visibleGame(request: FastifyRequest): Game {
+    const game = gameOf(request);
+    if (!store.canSee(viewer(request), game.id)) throw notFound('El juego');
+    return game;
   }
 
   function sourceOf(request: { params: unknown }): Source {
@@ -542,7 +581,7 @@ export function createApp(options: AppOptions): App {
         throw new ApiError(403, 'INVALID_LINK', 'El enlace del paquete ha caducado.');
       }
       const found = store.getGame(id) ?? store.getAddon(id);
-      if (!found) throw notFound('El paquete');
+      if (found?.format !== 'pkg') throw notFound('El paquete');
       return sendLivePackage(library, found, request, reply);
     },
   });
@@ -572,32 +611,79 @@ export function createApp(options: AppOptions): App {
     api.addHook('onRequest', async (request) => void auth.identify(request));
 
     api.get('/api/v1/games', (request): Page<GameSummary> => {
-      const page = store.listGames(toGameQuery(request.query, false));
+      const page = store.listGames(toGameQuery(request.query, false, viewer(request)));
       return { ...page, items: page.items.map(toSummary) };
     });
 
-    api.get('/api/v1/genres', (): GenreCount[] => store.listGenres());
+    api.get('/api/v1/genres', (request): GenreCount[] => store.listGenres(viewer(request)));
 
-    api.get('/api/v1/discover', (): Discover => {
-      const { featured, rows } = buildDiscover(store, new Date());
+    api.get('/api/v1/discover', (request): Discover => {
+      const { featured, rows } = buildDiscover(store, new Date(), viewer(request));
       return {
         featured: featured.map(toSummary),
         rows: rows.map((row) => ({ ...row, items: row.items.map(toSummary) })),
       };
     });
 
-    api.get('/api/v1/games/:id', (request): GameDetail => toDetail(gameOf(request)));
+    api.get('/api/v1/games/:id', (request): GameDetail => toDetail(visibleGame(request)));
+
+    // Los juegos que no son un paquete se copian fichero a fichero.
+    api.get('/api/v1/games/:id/files', async (request): Promise<GameFiles> => {
+      const game = visibleGame(request);
+      const { from } = z
+        .object({ from: z.coerce.number().int().min(0).default(0) })
+        .parse(request.query);
+      const files = await library.listFiles(game);
+      return {
+        name: posix.basename(game.path),
+        total: files.length,
+        files: files.slice(from, from + FILES_PER_PAGE),
+      };
+    });
+    api.route({
+      method: ['GET', 'HEAD'],
+      url: '/api/v1/games/:id/files/*',
+      // Una carpeta puede tener miles.
+      logLevel: 'warn',
+      handler: async (request, reply) => {
+        const game = visibleGame(request);
+        const { '*': path } = z.object({ '*': z.string() }).parse(request.params);
+        // Solo se sirve lo que está en la lista: así la ruta no puede salir de la carpeta.
+        const file = (await library.listFiles(game)).find((item) => item.path === path);
+        if (!file) throw notFound('El fichero');
+        return game.format === 'folder'
+          ? sendFolderFile(library, game, file, request, reply)
+          : sendPackage(library, game, request, reply);
+      },
+    });
 
     // HEAD va declarado: el que genera Fastify pone `Content-Length: 0` si no hay cuerpo.
     api.route({
       method: ['GET', 'HEAD'],
       url: '/api/v1/games/:id/download',
-      handler: (request, reply) => sendPackage(library, gameOf(request), request, reply),
+      handler: (request, reply) => {
+        const game = visibleGame(request);
+        if (game.format !== 'pkg') {
+          throw new ApiError(
+            409,
+            'NOT_A_PACKAGE',
+            'Este juego no es un paquete. Actualiza la tienda de la consola para instalarlo.',
+          );
+        }
+        return sendPackage(library, game, request, reply);
+      },
     });
     api.route({
       method: ['GET', 'HEAD'],
       url: '/api/v1/addons/:id/download',
-      handler: (request, reply) => sendPackage(library, addonOf(request), request, reply),
+      handler: (request, reply) => {
+        const addon = addonOf(request);
+        const who = viewer(request);
+        if (who !== null && !(addon.gameId !== null && store.canSee(who, addon.gameId))) {
+          throw notFound('El paquete');
+        }
+        return sendPackage(library, addon, request, reply);
+      },
     });
 
     // Se repite cada pocos segundos: sin esto llenaría el registro.
@@ -715,7 +801,7 @@ export function createApp(options: AppOptions): App {
       });
 
       admin.get('/games', (request) => {
-        const page = store.listGames(toGameQuery(request.query, true));
+        const page = store.listGames(toGameQuery(request.query, true, null));
         return { ...page, items: page.items.map(toAdminGame) };
       });
 
@@ -855,17 +941,92 @@ export function createApp(options: AppOptions): App {
         return reply.code(204).send();
       });
 
-      admin.get('/settings', () => ({ scanMinutes: schedule.minutes }));
+      const settings = () => ({ scanMinutes: schedule.minutes, backupDays: backups.days });
+      admin.get('/settings', settings);
       admin.patch('/settings', (request) => {
-        const { scanMinutes } = z
-          .object({ scanMinutes: z.number().refine((value) => SCAN_MINUTES.includes(value)) })
+        const input = z
+          .object({
+            scanMinutes: z.number().refine((value) => SCAN_MINUTES.includes(value)),
+            backupDays: z.number().refine((value) => BACKUP_DAYS.includes(value)),
+          })
+          .partial()
           .strict()
           .parse(request.body);
-        schedule.minutes = scanMinutes;
-        return { scanMinutes };
+        if (input.scanMinutes !== undefined) schedule.minutes = input.scanMinutes;
+        if (input.backupDays !== undefined) backups.days = input.backupDays;
+        return settings();
       });
 
-      admin.get('/genres', () => store.listGenres());
+      admin.get('/genres', () => store.listGenres(null));
+
+      const collectionOf = (id: string): Collection => {
+        const collection = store.listCollections().find((item) => item.id === id);
+        if (!collection) throw notFound('La colección');
+        return collection;
+      };
+      admin.get('/collections', () => store.listCollections());
+      admin.post('/collections', (request, reply) => {
+        const { name, gameIds = [] } = collectionChanges
+          .required({ name: true })
+          .parse(request.body);
+        const id = store.createCollection(name);
+        store.updateCollection(id, { gameIds });
+        return reply.code(201).send(collectionOf(id));
+      });
+      admin.patch('/collections/:id', (request) => {
+        const { id } = collectionOf(idOf(request));
+        const { name, gameIds } = collectionChanges.parse(request.body);
+        store.updateCollection(id, { ...(name ? { name } : {}), ...(gameIds ? { gameIds } : {}) });
+        return collectionOf(id);
+      });
+      admin.put('/collections', (request) => {
+        const { ids } = z.object({ ids: idArray }).strict().parse(request.body);
+        store.sortCollections(ids);
+        return store.listCollections();
+      });
+      admin.delete('/collections/:id', (request, reply) => {
+        store.deleteCollection(collectionOf(idOf(request)).id);
+        return reply.code(204).send();
+      });
+
+      // --- Copias de seguridad ---
+
+      const nameOf = (request: FastifyRequest) =>
+        z.object({ name: z.string().max(100) }).parse(request.params).name;
+      // Se escribe en el disco según llega: no cabe en memoria.
+      admin.addContentTypeParser('application/octet-stream', (_request, payload, done) =>
+        done(null, payload),
+      );
+      admin.get('/backups', () => backups.list());
+      admin.post('/backups', async (_request, reply) =>
+        reply.code(201).send(await backups.create('manual')),
+      );
+      admin.post('/backups/upload', { bodyLimit: MAX_UPLOAD_BYTES }, async (request, reply) => {
+        const { body } = request;
+        if (!body || typeof (body as Readable).pipe !== 'function') {
+          throw new ApiError(400, 'INVALID_BACKUP', 'Falta el fichero de la copia.');
+        }
+        return reply.code(201).send(await backups.upload(body as Readable));
+      });
+      admin.get('/backups/:name', async (request, reply) => {
+        const { backup, stream } = await backups.open(nameOf(request));
+        return reply
+          .type('application/octet-stream')
+          .headers({
+            'content-length': backup.sizeBytes,
+            'content-disposition': `attachment; filename="${backup.name}"`,
+            'cache-control': 'no-store',
+          })
+          .send(stream);
+      });
+      admin.delete('/backups/:name', async (request, reply) => {
+        await backups.remove(nameOf(request));
+        return reply.code(204).send();
+      });
+      admin.post('/backups/:name/restore', async (request, reply) => {
+        await backups.restore(nameOf(request), () => jobs.busy);
+        return reply.code(204).send();
+      });
 
       admin.get('/devices', () =>
         store.listDevices().map((device) => ({ ...device, ...consoles.status(device.id) })),
@@ -885,9 +1046,18 @@ export function createApp(options: AppOptions): App {
             addonIds: z.array(z.string()).max(200),
           })
           .parse(request.body);
-        if (!store.listDevices().some((device) => device.id === id)) throw notFound('La consola');
+        const device = store.listDevices().find((item) => item.id === id);
+        if (!device) throw notFound('La consola');
         const game = store.getGame(input.gameId);
         if (!game) throw notFound('El juego');
+        const owner = device.username === null ? null : store.findUser(device.username);
+        if (!store.canSee(viewerOf(owner), game.id)) {
+          throw new ApiError(
+            409,
+            'NOT_ALLOWED',
+            `La cuenta de ${device.username} no puede ver este juego. Cámbialo en Cuentas.`,
+          );
+        }
         const known = store.listAddons(game.id).map((addon) => addon.id);
         const addonIds = input.addonIds.filter((addonId) => known.includes(addonId));
         if (!input.game && addonIds.length === 0) {
@@ -897,14 +1067,20 @@ export function createApp(options: AppOptions): App {
         return reply.code(202).send();
       });
 
-      admin.get('/users', () => store.listUsers());
+      const toAdminUser = (user: User) => ({ ...user, hiddenGames: store.hiddenGames(user.id) });
+      const setPermissions = (id: string, input: z.infer<typeof permissions>) => {
+        if (input.maxAge !== undefined) store.updateUser(id, { maxAge: input.maxAge });
+        if (input.hiddenGames) store.setHiddenGames(id, input.hiddenGames);
+        return toAdminUser(store.getUser(id) as User);
+      };
+      admin.get('/users', () => store.listUsers().map(toAdminUser));
       admin.post('/users', (request, reply) => {
-        const input = z.object({ username, password, role }).strict().parse(request.body);
+        const input = permissions.extend({ username, password, role }).strict().parse(request.body);
         if (store.findUser(input.username)) {
           throw new ApiError(409, 'USER_EXISTS', 'Ya hay una cuenta con ese nombre.');
         }
         const user = store.createUser(input.username, hash(input.password), input.role);
-        return reply.code(201).send(user);
+        return reply.code(201).send(setPermissions(user.id, input));
       });
       const userOf = (request: { params: unknown }): User => {
         const user = store.getUser(idOf(request));
@@ -918,13 +1094,16 @@ export function createApp(options: AppOptions): App {
       };
       admin.patch('/users/:id', (request) => {
         const user = userOf(request);
-        const input = z.object({ password, role }).partial().strict().parse(request.body);
+        const input = permissions
+          .extend({ password: password.optional(), role: role.optional() })
+          .strict()
+          .parse(request.body);
         if (input.role === 'user') keepOneAdmin(user);
         store.updateUser(user.id, {
           ...(input.role ? { role: input.role } : {}),
           ...(input.password ? { passwordHash: hash(input.password) } : {}),
         });
-        return store.getUser(user.id);
+        return setPermissions(user.id, input);
       });
       admin.delete('/users/:id', (request, reply) => {
         const user = userOf(request);
@@ -968,5 +1147,5 @@ export function createApp(options: AppOptions): App {
     { prefix: '/api/v1/admin' },
   );
 
-  return { server, store, jobs, schedule };
+  return { server, store, jobs, schedule, backups };
 }

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { copyFileSync, rmSync } from 'node:fs';
+import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
 import {
   compareVersions,
   type AddonKind,
+  type GameFormat,
   type GameSort,
   type GenreCount,
   type IntegrityState,
@@ -117,6 +119,26 @@ export const MIGRATIONS = [
   `ALTER TABLE games ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE addons ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE sources ADD COLUMN scanned_at TEXT;`,
+  // El siguiente escaneo vuelve a mirar los paquetes para leer la edad recomendada.
+  `ALTER TABLE games ADD COLUMN format TEXT NOT NULL DEFAULT 'pkg';
+   ALTER TABLE games ADD COLUMN min_age INTEGER;
+   UPDATE games SET classified = 0;
+   ALTER TABLE users ADD COLUMN max_age INTEGER;
+   CREATE TABLE hidden_games (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+     PRIMARY KEY (user_id, game_id)
+   ) STRICT;
+   CREATE TABLE collections (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     position INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE collection_games (
+     collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+     game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+     PRIMARY KEY (collection_id, game_id)
+   ) STRICT;`,
 ];
 
 export type UserRole = 'admin' | 'user';
@@ -126,6 +148,23 @@ export interface User {
   username: string;
   role: UserRole;
   createdAt: string;
+  /** Edad máxima de los juegos que ve; null si no tiene límite. */
+  maxAge: number | null;
+}
+
+/**
+ * Cuenta con la que se mira el catálogo, o null si se ve entero. Solo se limita a los usuarios: un
+ * administrador podría quitarse el límite.
+ */
+export type Viewer = Pick<User, 'id' | 'maxAge'> | null;
+
+export const viewerOf = (user: User | null): Viewer => (user?.role === 'user' ? user : null);
+
+/** Lista propia de juegos, que se ve como una fila en Descubrir. */
+export interface Collection {
+  id: string;
+  name: string;
+  gameIds: string[];
 }
 
 /** De dónde salió una imagen. Las del usuario nunca se sustituyen solas. */
@@ -159,6 +198,7 @@ export interface PackageFile {
   id: string;
   sourceId: string;
   path: string;
+  format: GameFormat;
   /** El último escaneo no encontró el fichero en su origen. */
   missing: boolean;
 }
@@ -174,7 +214,7 @@ export interface StoredAddon extends PackageFile {
   addedAt: string;
 }
 
-export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt' | 'missing'>;
+export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt' | 'missing' | 'format'>;
 export type AddonChanges = Partial<
   Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes'>
 >;
@@ -195,6 +235,8 @@ export interface Game extends PackageFile {
   developer: string | null;
   year: number | null;
   score: number | null;
+  /** Edad recomendada, o null si no se conoce. */
+  minAge: number | null;
   /** Última búsqueda de información terminada, con o sin resultado. */
   infoCheckedAt: string | null;
   coverUpdatedAt: number | null;
@@ -208,7 +250,12 @@ export interface Game extends PackageFile {
 }
 
 export type NewGame = Pick<Game, 'sourceId' | 'path' | 'title' | 'platform'> &
-  Partial<Pick<Game, 'titleId' | 'contentId' | 'version' | 'sizeBytes' | 'notes' | 'sha256'>>;
+  Partial<
+    Pick<
+      Game,
+      'titleId' | 'contentId' | 'version' | 'sizeBytes' | 'notes' | 'sha256' | 'minAge' | 'format'
+    >
+  >;
 
 export type GameChanges = Partial<
   Omit<
@@ -222,6 +269,7 @@ export type GameChanges = Partial<
     | 'backdropId'
     | 'classified'
     | 'missing'
+    | 'format'
   >
 >;
 
@@ -235,6 +283,9 @@ export interface GameQuery {
   titleIds: string[] | null;
   /** Si entran también los que ya no están en su origen. */
   missing: boolean;
+  /** Solo los de esta colección. */
+  collection?: string;
+  viewer: Viewer;
   sort: GameSort;
   page: number;
   pageSize: number;
@@ -267,6 +318,7 @@ const GAME_COLUMNS = {
   developer: 'developer',
   year: 'year',
   score: 'score',
+  minAge: 'min_age',
   infoCheckedAt: 'info_checked_at',
 } as const satisfies Record<keyof GameChanges, string>;
 
@@ -296,6 +348,7 @@ function toGame(row: Row): Game {
     id: row.id as string,
     sourceId: row.source_id as string,
     path: row.path as string,
+    format: row.format as GameFormat,
     title: row.title as string,
     titleId: row.title_id as string | null,
     contentId: row.content_id as string | null,
@@ -311,6 +364,7 @@ function toGame(row: Row): Game {
     developer: row.developer as string | null,
     year: row.year as number | null,
     score: row.score as number | null,
+    minAge: row.min_age as number | null,
     infoCheckedAt: row.info_checked_at as string | null,
     coverUpdatedAt: row.cover_updated_at as number | null,
     coverOrigin: row.cover_origin as ImageOrigin | null,
@@ -327,6 +381,7 @@ function toAddon(row: Row): StoredAddon {
     gameId: row.game_id as string | null,
     sourceId: row.source_id as string,
     path: row.path as string,
+    format: 'pkg',
     kind: row.kind as AddonKind,
     title: row.title as string,
     titleId: row.title_id as string | null,
@@ -342,27 +397,87 @@ const toUser = (row: Row): User => ({
   username: row.username as string,
   role: row.role as UserRole,
   createdAt: row.created_at as string,
+  maxAge: row.max_age as number | null,
 });
+
+/** Condición que cumplen los juegos que puede ver una cuenta. */
+function visibleTo(viewer: Viewer): { sql: string; params: SQLInputValue[] } {
+  if (viewer === null) return { sql: '1', params: [] };
+  const hidden = 'games.id NOT IN (SELECT game_id FROM hidden_games WHERE user_id = ?)';
+  if (viewer.maxAge === null) return { sql: hidden, params: [viewer.id] };
+  // Sin edad conocida no se sabe si es apto, así que tampoco se enseña.
+  return {
+    sql: `${hidden} AND games.min_age IS NOT NULL AND games.min_age <= ?`,
+    params: [viewer.id, viewer.maxAge],
+  };
+}
 
 const byVersion = (a: string | null, b: string | null) => compareVersions(a ?? '', b ?? '');
 
+function migrate(db: DatabaseSync): void {
+  const current = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
+  if (current > MIGRATIONS.length) {
+    throw new Error('La base de datos es de una versión de Vault5 más reciente que esta.');
+  }
+  for (const [offset, sql] of MIGRATIONS.slice(current).entries()) {
+    db.exec(`BEGIN; ${sql} PRAGMA user_version = ${current + offset + 1}; COMMIT;`);
+  }
+}
+
 export class Store {
-  private readonly db: DatabaseSync;
+  private db: DatabaseSync;
+  private readonly file: string;
   private readonly box: SecretBox;
 
   constructor(file: string, box: SecretBox) {
     this.box = box;
-    this.db = new DatabaseSync(file);
-    this.db.exec(
-      'PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;',
-    );
-    // La usa una migración, para las carátulas que ya estaban guardadas.
-    this.db.function('image_ratio', (data) => imageRatio(data as Uint8Array));
-    this.migrate();
+    this.file = file;
+    this.db = this.open();
   }
 
   close(): void {
     this.db.close();
+  }
+
+  private open(): DatabaseSync {
+    const db = new DatabaseSync(this.file);
+    try {
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+      // La usa una migración, para las carátulas que ya estaban guardadas.
+      db.function('image_ratio', (data) => imageRatio(data as Uint8Array));
+      migrate(db);
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
+
+  // --- Copias de seguridad ---
+
+  /** Copia coherente en otro fichero, sin parar el servidor. */
+  async copyTo(file: string): Promise<void> {
+    await backup(this.db, file);
+  }
+
+  /**
+   * Cambia la base de datos por la de una copia ya comprobada. Si no se puede usar, o falla
+   * `afterwards`, vuelve a `previous`.
+   */
+  replaceWith(file: string, previous: string, afterwards: () => void): void {
+    const swap = (source: string) => {
+      if (this.db.isOpen) this.db.close();
+      copyFileSync(source, this.file);
+      for (const suffix of ['-wal', '-shm']) rmSync(this.file + suffix, { force: true });
+      this.db = this.open();
+    };
+    try {
+      swap(file);
+      afterwards();
+    } catch (error) {
+      swap(previous);
+      throw error;
+    }
   }
 
   // --- Cuentas ---
@@ -399,8 +514,14 @@ export class Store {
   }
 
   /** Cambiar la contraseña cierra las sesiones abiertas; las consolas siguen conectadas. */
-  updateUser(id: string, changes: { passwordHash?: string; role?: UserRole }): void {
+  updateUser(
+    id: string,
+    changes: { passwordHash?: string; role?: UserRole; maxAge?: number | null },
+  ): void {
     if (changes.role) this.run('UPDATE users SET role = ? WHERE id = ?', changes.role, id);
+    if (changes.maxAge !== undefined) {
+      this.run('UPDATE users SET max_age = ? WHERE id = ?', changes.maxAge, id);
+    }
     if (changes.passwordHash) {
       this.run('UPDATE users SET password_hash = ? WHERE id = ?', changes.passwordHash, id);
       this.run('DELETE FROM sessions WHERE user_id = ?', id);
@@ -410,6 +531,24 @@ export class Store {
   /** Borra también sus sesiones y sus consolas. */
   deleteUser(id: string): boolean {
     return this.run('DELETE FROM users WHERE id = ?', id) > 0;
+  }
+
+  hiddenGames(userId: string): string[] {
+    return this.all('SELECT game_id FROM hidden_games WHERE user_id = ?', userId).map(
+      (row) => row.game_id as string,
+    );
+  }
+
+  setHiddenGames(userId: string, gameIds: string[]): void {
+    this.transaction(() => {
+      this.run('DELETE FROM hidden_games WHERE user_id = ?', userId);
+      this.run(
+        `INSERT INTO hidden_games (user_id, game_id)
+         SELECT ?, id FROM games WHERE id IN (SELECT value FROM json_each(?))`,
+        userId,
+        JSON.stringify(gameIds),
+      );
+    });
   }
 
   createSession(userId: string, lifetimeMs: number): string {
@@ -526,8 +665,15 @@ export class Store {
       where.push('title_id IN (SELECT value FROM json_each(?))');
       params.push(JSON.stringify(query.titleIds));
     }
+    if (query.collection !== undefined) {
+      where.push('games.id IN (SELECT game_id FROM collection_games WHERE collection_id = ?)');
+      params.push(query.collection);
+    }
     if (!query.missing) where.push('missing = 0');
-    const filter = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const visible = visibleTo(query.viewer);
+    where.push(visible.sql);
+    params.push(...visible.params);
+    const filter = `WHERE ${where.join(' AND ')}`;
     const total = Number(this.get(`SELECT COUNT(*) AS n FROM games ${filter}`, ...params)?.n ?? 0);
     const rows = this.all(
       `${SELECT_GAME} ${filter} ORDER BY ${GAME_ORDER[query.sort]} LIMIT ? OFFSET ?`,
@@ -545,18 +691,22 @@ export class Store {
   }
 
   /** Géneros con su número de juegos, de más a menos. */
-  listGenres(): GenreCount[] {
+  listGenres(viewer: Viewer): GenreCount[] {
+    const visible = visibleTo(viewer);
     return this.all(
       `SELECT value AS name, COUNT(*) AS n FROM games, json_each(games.genres)
-       WHERE missing = 0 GROUP BY value ORDER BY n DESC, value COLLATE NOCASE`,
+       WHERE missing = 0 AND ${visible.sql} GROUP BY value ORDER BY n DESC, value COLLATE NOCASE`,
+      ...visible.params,
     ).map((row) => ({ name: row.name as string, count: Number(row.n) }));
   }
 
   /** Selección que cambia con la semilla y se mantiene mientras no cambie. */
-  sampleGames(seed: number, limit: number): Game[] {
+  sampleGames(seed: number, limit: number, viewer: Viewer): Game[] {
+    const visible = visibleTo(viewer);
     return this.all(
-      `${SELECT_GAME} WHERE missing = 0
+      `${SELECT_GAME} WHERE missing = 0 AND ${visible.sql}
        ORDER BY (games.rowid * 7919 + ?) * (games.rowid + ?) % 10007 LIMIT ?`,
+      ...visible.params,
       seed,
       seed,
       limit,
@@ -574,6 +724,12 @@ export class Store {
   getGame(id: string): Game | null {
     const row = this.get(`${SELECT_GAME} WHERE games.id = ?`, id);
     return row ? toGame(row) : null;
+  }
+
+  canSee(viewer: Viewer, gameId: string): boolean {
+    const visible = visibleTo(viewer);
+    const sql = `SELECT 1 FROM games WHERE id = ? AND ${visible.sql}`;
+    return this.get(sql, gameId, ...visible.params) !== undefined;
   }
 
   findGame(sourceId: string, path: string): Game | null {
@@ -596,14 +752,15 @@ export class Store {
   /** Lo que hay en el catálogo de un origen: juegos, actualizaciones y DLC. */
   listFiles(sourceId: string): PackageFile[] {
     return this.all(
-      `SELECT id, source_id, path, missing FROM games WHERE source_id = ?
-       UNION ALL SELECT id, source_id, path, missing FROM addons WHERE source_id = ?`,
+      `SELECT id, source_id, path, format, missing FROM games WHERE source_id = ?
+       UNION ALL SELECT id, source_id, path, 'pkg', missing FROM addons WHERE source_id = ?`,
       sourceId,
       sourceId,
     ).map((row) => ({
       id: row.id as string,
       sourceId: row.source_id as string,
       path: row.path as string,
+      format: row.format as GameFormat,
       missing: row.missing === 1,
     }));
   }
@@ -632,8 +789,8 @@ export class Store {
     const id = randomUUID();
     this.run(
       `INSERT INTO games (id, source_id, path, title, title_id, content_id, version, platform,
-         size_bytes, notes, sha256, added_at, classified)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+         size_bytes, notes, sha256, min_age, format, added_at, classified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
       game.sourceId,
       game.path,
@@ -645,6 +802,8 @@ export class Store {
       game.sizeBytes ?? null,
       game.notes ?? '',
       game.sha256 ?? null,
+      game.minAge ?? null,
+      game.format ?? 'pkg',
       new Date().toISOString(),
     );
     return this.getGame(id) as Game;
@@ -673,6 +832,60 @@ export class Store {
 
   markClassified(id: string): void {
     this.run('UPDATE games SET classified = 1 WHERE id = ?', id);
+  }
+
+  // --- Colecciones ---
+
+  listCollections(): Collection[] {
+    return this.all(
+      `SELECT collections.id, name, json_group_array(game_id) FILTER (WHERE game_id IS NOT NULL) AS games
+       FROM collections LEFT JOIN collection_games ON collection_id = collections.id
+       GROUP BY collections.id ORDER BY position`,
+    ).map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      gameIds: JSON.parse(row.games as string) as string[],
+    }));
+  }
+
+  createCollection(name: string): string {
+    const id = randomUUID();
+    this.run(
+      `INSERT INTO collections (id, name, position)
+       VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM collections))`,
+      id,
+      name,
+    );
+    return id;
+  }
+
+  updateCollection(id: string, changes: { name?: string; gameIds?: string[] }): void {
+    this.transaction(() => {
+      if (changes.name !== undefined) {
+        this.run('UPDATE collections SET name = ? WHERE id = ?', changes.name, id);
+      }
+      if (!changes.gameIds) return;
+      this.run('DELETE FROM collection_games WHERE collection_id = ?', id);
+      this.run(
+        `INSERT INTO collection_games (collection_id, game_id)
+         SELECT ?, id FROM games WHERE id IN (SELECT value FROM json_each(?))`,
+        id,
+        JSON.stringify(changes.gameIds),
+      );
+    });
+  }
+
+  /** Las pone en el orden de `ids`. */
+  sortCollections(ids: string[]): void {
+    this.transaction(() => {
+      for (const [index, id] of ids.entries()) {
+        this.run('UPDATE collections SET position = ? WHERE id = ?', index + 1, id);
+      }
+    });
+  }
+
+  deleteCollection(id: string): boolean {
+    return this.run('DELETE FROM collections WHERE id = ?', id) > 0;
   }
 
   // --- Actualizaciones y DLC ---
@@ -866,9 +1079,9 @@ export class Store {
   }
 
   /** Consola a la que pertenece el token. Anota el último uso, como mucho una vez por minuto. */
-  touchDevice(token: string): string | null {
+  touchDevice(token: string): { id: string; user: User | null } | null {
     const row = this.get(
-      'SELECT id, last_seen_at FROM devices WHERE token_hash = ?',
+      'SELECT id, user_id, last_seen_at FROM devices WHERE token_hash = ?',
       hashToken(token),
     );
     if (!row) return null;
@@ -880,7 +1093,8 @@ export class Store {
         row.id as string,
       );
     }
-    return row.id as string;
+    const user = row.user_id === null ? null : this.getUser(row.user_id as string);
+    return { id: row.id as string, user };
   }
 
   /** Las consolas emparejadas antes de que hubiera cuentas pasan a ser de este usuario. */
@@ -893,16 +1107,6 @@ export class Store {
   }
 
   // --- Interno ---
-
-  private migrate(): void {
-    const current = Number(this.get('PRAGMA user_version')?.user_version ?? 0);
-    if (current > MIGRATIONS.length) {
-      throw new Error('La base de datos es de una versión de Vault5 más reciente que esta.');
-    }
-    for (const [offset, sql] of MIGRATIONS.slice(current).entries()) {
-      this.db.exec(`BEGIN; ${sql} PRAGMA user_version = ${current + offset + 1}; COMMIT;`);
-    }
-  }
 
   private splitSecrets(kind: SourceKind, config: Record<string, unknown>) {
     const { secretKeys } = providerFor(kind);

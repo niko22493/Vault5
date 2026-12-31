@@ -3,6 +3,7 @@ import {
   ContractError,
   parseDiscover,
   parseGameDetail,
+  parseGameFiles,
   parseGamePage,
   parseServerAddress,
   compareVersions,
@@ -57,6 +58,7 @@ describe('validadores', () => {
     version: '1.00',
     newestVersion: '1.04',
     platform: 'ps4',
+    format: 'pkg',
     sizeBytes: 10,
     coverPath: null,
     coverRatio: null,
@@ -95,6 +97,15 @@ describe('validadores', () => {
     const added = 'backdropPath description genres year score developer screenshots'.split(' ');
     const old = Object.fromEntries(Object.entries(detail).filter(([key]) => !added.includes(key)));
     expect(parseGameDetail(old)).toMatchObject({ description: '', genres: [], screenshots: [] });
+  });
+
+  it('no acepta ficheros de un juego fuera de su carpeta', () => {
+    const file = (path: string) => ({ name: 'PPSA1', total: 1, files: [{ path, sizeBytes: 1 }] });
+    expect(parseGameFiles(file('sce_sys/param.json')).files).toHaveLength(1);
+    for (const path of ['../x', '/x', 'a//b', 'a/../b', 'a\\b', '']) {
+      expect(() => parseGameFiles(file(path)), path).toThrow(ContractError);
+    }
+    expect(() => parseGameFiles({ ...file('a'), name: '../homebrew' })).toThrow(ContractError);
   });
 
   it('valida la portada de Descubrir', () => {

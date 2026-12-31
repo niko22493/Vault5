@@ -41,6 +41,11 @@ export class JobQueue {
     return [...this.jobs];
   }
 
+  /** Si queda alguno en espera o en marcha. */
+  get busy(): boolean {
+    return this.jobs.some(({ finishedAt }) => finishedAt === null);
+  }
+
   /** Con `replace`, el anterior igual ya terminado desaparece del historial. */
   add(
     kind: Job['kind'],

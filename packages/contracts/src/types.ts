@@ -5,6 +5,10 @@ export const DEFAULT_PORT = 8787;
 export const PLATFORMS = ['ps4', 'ps5'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+/** Un paquete que se instala, o un juego que monta ShadowMount+: una imagen de disco o una carpeta. */
+export const GAME_FORMATS = ['pkg', 'image', 'folder'] as const;
+export type GameFormat = (typeof GAME_FORMATS)[number];
+
 export const INTEGRITY_STATES = ['unverified', 'verified', 'mismatch'] as const;
 export type IntegrityState = (typeof INTEGRITY_STATES)[number];
 
@@ -27,6 +31,7 @@ export interface GameSummary {
   /** La más alta entre el juego y sus actualizaciones. */
   newestVersion: string | null;
   platform: Platform;
+  format: GameFormat;
   sizeBytes: number | null;
   /** Ruta relativa al servidor, firmada y con caducidad: `<Image>` no admite cabeceras. */
   coverPath: string | null;
@@ -74,6 +79,21 @@ export interface GameDetail extends GameSummary {
   livePath: string | null;
   /** Primero las actualizaciones, de la más nueva a la más antigua. */
   addons: Addon[];
+}
+
+/** Fichero de un juego que no es un paquete. */
+export interface GameFile {
+  /** Relativa a la carpeta del juego, separada por `/`. */
+  path: string;
+  sizeBytes: number;
+}
+
+/** Parte de la lista de ficheros de un juego: una carpeta puede tener miles. */
+export interface GameFiles {
+  /** Nombre que debe tener el fichero o la carpeta en la consola. */
+  name: string;
+  total: number;
+  files: GameFile[];
 }
 
 export interface Page<T> {

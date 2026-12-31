@@ -5,6 +5,7 @@
  */
 import {
   ADDON_KINDS,
+  GAME_FORMATS,
   INTEGRITY_STATES,
   PLATFORMS,
   type Addon,
@@ -12,6 +13,7 @@ import {
   type Discover,
   type DiscoveryReply,
   type GameDetail,
+  type GameFiles,
   type GameSummary,
   type GenreCount,
   type HealthInfo,
@@ -129,6 +131,8 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
     version: nullableString(fields, 'version', path),
     newestVersion: optional(string, fields, 'newestVersion', path),
     platform: oneOf(fields, 'platform', PLATFORMS, path),
+    // Un servidor anterior a la 0.10 solo tiene paquetes.
+    format: fields.format === undefined ? 'pkg' : oneOf(fields, 'format', GAME_FORMATS, path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
     coverPath: fields.coverPath === null ? null : serverPath(fields, 'coverPath', path),
     coverRatio: optional(ratio, fields, 'coverRatio', path),
@@ -176,6 +180,34 @@ export function parseGameDetail(value: unknown): GameDetail {
     livePath: optional(serverPath, fields, 'livePath', 'game'),
     // Un servidor anterior a la 0.5 no los envía.
     addons: fields.addons === undefined ? [] : list(fields.addons, 'game.addons', parseAddon),
+  };
+}
+
+/** Ruta que se puede escribir en la consola sin salir de la carpeta del juego. */
+function relativePath(fields: Fields, key: string, path: string): string {
+  const value = string(fields, key, path);
+  const parts = value.split('/');
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\\]/.test(value) || parts.some((part) => ['', '.', '..'].includes(part))) {
+    throw new ContractError(`${path}.${key}`, 'una ruta relativa');
+  }
+  return value;
+}
+
+export function parseGameFiles(value: unknown): GameFiles {
+  const fields = object(value, 'files');
+  const name = relativePath(fields, 'name', 'files');
+  if (name.includes('/')) throw new ContractError('files.name', 'un nombre');
+  return {
+    name,
+    total: count(fields, 'total', 'files'),
+    files: list(fields.files, 'files', (item, path) => {
+      const file = object(item, path);
+      return {
+        path: relativePath(file, 'path', path),
+        sizeBytes: count(file, 'sizeBytes', path),
+      };
+    }),
   };
 }
 

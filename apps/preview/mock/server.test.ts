@@ -4,6 +4,7 @@ import {
   parseConsoleAccess,
   parseDiscover,
   parseGameDetail,
+  parseGameFiles,
   parseGamePage,
   parseGenres,
   parseHealth,
@@ -46,7 +47,8 @@ it('cumple el mismo contrato que el backend', async () => {
   expect(parseHealth(await (await get('/api/v1/health')).json()).status).toBe('ok');
   const page = parseGamePage(await (await get('/api/v1/games?platform=ps5&pageSize=5')).json());
   expect(page.items).toHaveLength(5);
-  const detail = parseGameDetail(await (await get(`/api/v1/games/${page.items[0]?.id}`)).json());
+  const { id } = page.items.find(({ format }) => format === 'pkg') ?? {};
+  const detail = parseGameDetail(await (await get(`/api/v1/games/${id}`)).json());
 
   const start = (detail.sizeBytes ?? 0) - 100_000;
   const whole = Buffer.from(await (await get(detail.downloadPath)).arrayBuffer());
@@ -57,6 +59,14 @@ it('cumple el mismo contrato que el backend', async () => {
   const part = await get(detail.downloadPath, { range: 'bytes=100-299' });
   expect(part.headers.get('content-range')).toBe(`bytes 100-299/${detail.sizeBytes}`);
   expect(Buffer.from(await part.arrayBuffer()).equals(whole.subarray(100, 300))).toBe(true);
+});
+
+it('sirve los ficheros de un juego en carpeta', async () => {
+  const detail = parseGameDetail(await (await get('/api/v1/games/mock-3')).json());
+  const { files } = parseGameFiles(await (await get('/api/v1/games/mock-3/files')).json());
+  expect(files.reduce((total, file) => total + file.sizeBytes, 0)).toBe(detail.sizeBytes);
+  const icon = await get('/api/v1/games/mock-3/files/sce_sys/icon0.png');
+  expect((await icon.arrayBuffer()).byteLength).toBe(40_000);
 });
 
 it('ofrece Descubrir, géneros, favoritos e imágenes', async () => {

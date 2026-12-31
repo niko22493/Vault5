@@ -4,10 +4,15 @@ export const PNG = Buffer.from(
   'base64',
 );
 
-function fakeSfo(values: Record<string, string>): Buffer {
+export function fakeSfo(values: Record<string, string | number>): Buffer {
   const entries = Object.entries(values);
   const keys = Buffer.from(entries.map(([key]) => `${key}\0`).join(''), 'latin1');
-  const data = entries.map(([, value]) => Buffer.from(`${value}\0`, 'utf8'));
+  const data = entries.map(([, value]) => {
+    if (typeof value === 'string') return Buffer.from(`${value}\0`, 'utf8');
+    const integer = Buffer.alloc(4);
+    integer.writeUInt32LE(value);
+    return integer;
+  });
   const keyTable = 0x14 + entries.length * 16;
   const dataTable = keyTable + keys.length;
   const head = Buffer.alloc(keyTable);
@@ -17,11 +22,11 @@ function fakeSfo(values: Record<string, string>): Buffer {
   head.writeUInt32LE(entries.length, 0x10);
   let keyOffset = 0;
   let dataOffset = 0;
-  entries.forEach(([key], index) => {
+  entries.forEach(([key, value], index) => {
     const at = 0x14 + index * 16;
     const length = data[index]?.length ?? 0;
     head.writeUInt16LE(keyOffset, at);
-    head.writeUInt16LE(0x0204, at + 2);
+    head.writeUInt16LE(typeof value === 'string' ? 0x0204 : 0x0404, at + 2);
     head.writeUInt32LE(length, at + 4);
     head.writeUInt32LE(length, at + 8);
     head.writeUInt32LE(dataOffset, at + 12);
@@ -70,7 +75,7 @@ export function fakePs5Package(param: object, { type = 0x20, flags = 0x0a020000 
 
 /** Contenedor con la estructura de un paquete de PS4, sin contenido de ningún juego. */
 export function fakePackage(
-  sfoValues: Record<string, string>,
+  sfoValues: Record<string, string | number>,
   padding = 0,
   withBackdrop = false,
 ): Buffer {

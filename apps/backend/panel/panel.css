@@ -504,6 +504,24 @@ dialog::backdrop {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+fieldset {
+  margin: 0;
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+legend {
+  padding: 0 0.4rem;
+}
+.checklist {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 15rem;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .browser button {
   display: block;
   width: 100%;

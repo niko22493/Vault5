@@ -33,11 +33,12 @@ function h(tag, attributes = {}, ...children) {
 /** Sin prefijo, la ruta es de administración. */
 async function api(method, path, body) {
   const isFile = body instanceof window.Blob;
+  const type = isFile ? body.type || 'application/octet-stream' : 'application/json';
   const response = await fetch(path.startsWith('/api/') ? path : API + path, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
-      ...(body === undefined ? {} : { 'content-type': isFile ? body.type : 'application/json' }),
+      ...(body === undefined ? {} : { 'content-type': type }),
     },
     body: body === undefined || isFile ? body : JSON.stringify(body),
   });
@@ -152,7 +153,7 @@ const card = (title, details, ...actions) =>
     'div',
     { class: 'card' },
     h('div', {}, h('h3', {}, title), details),
-    h('div', { class: 'row' }, actions),
+    h('div', { class: 'row' }, actions.filter(Boolean)),
   );
 const cards = (items) => h('div', { class: 'cards' }, items);
 
@@ -173,6 +174,9 @@ const SORTS = [
   ['score', 'Mejor valorados'],
   ['size', 'Más grandes'],
 ];
+/** Los juegos que no son un paquete los monta ShadowMount+ en la consola. */
+const FORMATS = { image: 'Imagen de disco', folder: 'Carpeta' };
+const AGES = [3, 7, 12, 16, 18];
 const platformName = (platform) => new Map(PLATFORMS).get(platform);
 
 /** Si la imagen encaja casi entera, llena el hueco; si no, se ve completa y con márgenes. */
@@ -412,7 +416,10 @@ function uploadButton(label, method, path, multiple = false) {
 }
 
 async function gameView(id) {
-  const { items } = await api('GET', `/games?ids=${encodeURIComponent(id)}`);
+  const [{ items }, collections] = await Promise.all([
+    api('GET', `/games?ids=${encodeURIComponent(id)}`),
+    api('GET', '/collections'),
+  ]);
   const game = items[0];
   if (!game) {
     return [
@@ -451,7 +458,9 @@ async function gameView(id) {
           { class: 'facts' },
           game.score === null ? null : h('span', { class: 'score' }, game.score),
           h('span', {}, platformName(game.platform)),
+          FORMATS[game.format] ? h('span', {}, FORMATS[game.format]) : null,
           h('span', {}, size(game.sizeBytes)),
+          game.minAge === null ? null : h('span', {}, `Desde ${game.minAge} años`),
           game.missing
             ? h('span', { class: 'bad' }, 'No está en el origen')
             : h('span', { class: tone }, integrity),
@@ -498,6 +507,7 @@ async function gameView(id) {
           ),
     ),
     addonsSection(game),
+    collectionsSection(game, collections),
     h('section', { class: 'section' }, h('h3', {}, 'Datos'), gameForm(game)),
     h(
       'section',
@@ -507,11 +517,15 @@ async function gameView(id) {
       h(
         'div',
         { class: 'row' },
-        button('Verificar integridad', async () => {
-          await api('POST', `${path}/verify`);
-          toast('Verificación en marcha. Síguela en Trabajos.');
-        }),
-        button('Es una actualización o un DLC', () => convertGame(game)),
+        game.format === 'folder'
+          ? null
+          : button('Verificar integridad', async () => {
+              await api('POST', `${path}/verify`);
+              toast('Verificación en marcha. Síguela en Trabajos.');
+            }),
+        game.format === 'pkg'
+          ? button('Es una actualización o un DLC', () => convertGame(game))
+          : null,
         button(
           'Quitar de la biblioteca',
           async () => {
@@ -678,6 +692,171 @@ async function looseView() {
   ];
 }
 
+// --- Colecciones ---
+
+/** Casillas para elegir juegos, con buscador. `chosen` cambia al marcarlas. */
+function gameChecklist(label, chosen) {
+  const results = h('div', { class: 'checklist' });
+  const toggle = (id) => (event) => {
+    if (event.target.checked) chosen.add(id);
+    else chosen.delete(id);
+  };
+  const find = async (text) => {
+    const query = new URLSearchParams({ pageSize: 100, q: text });
+    // Sin buscar nada, primero los que ya están elegidos.
+    const picked =
+      text === '' && chosen.size > 0
+        ? (await api('GET', `/games?pageSize=100&ids=${[...chosen].slice(0, 100).join(',')}`)).items
+        : [];
+    const { items, total } = await api('GET', `/games?${query}`);
+    const shown = [...new Map([...picked, ...items].map((game) => [game.id, game])).values()];
+    results.replaceChildren(
+      ...shown.map(({ id, title }) =>
+        h(
+          'label',
+          { class: 'check' },
+          h('input', { type: 'checkbox', checked: chosen.has(id), onchange: toggle(id) }),
+          title,
+        ),
+      ),
+      ...(shown.length === 0 ? [h('p', { class: 'hint' }, 'Ningún juego coincide.')] : []),
+      ...(total > items.length ? [h('p', { class: 'hint' }, 'Busca para ver los demás.')] : []),
+    );
+  };
+  let timer;
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Título o ID',
+    oninput: (event) => {
+      window.clearTimeout(timer);
+      timer = setTimeout(
+        () => find(event.target.value).catch((error) => toast(error.message)),
+        250,
+      );
+    },
+  });
+  find('').catch((error) => toast(error.message));
+  return h('div', { class: 'stack' }, h('label', {}, label, search), results);
+}
+
+const countGames = (count) => (count === 1 ? '1 juego' : `${count} juegos`);
+
+async function collectionsView() {
+  const collections = await api('GET', '/collections');
+  const ids = collections.map(({ id }) => id);
+  const move = (index, step) => async () => {
+    const [id] = ids.splice(index, 1);
+    ids.splice(index + step, 0, id);
+    await api('PUT', '/collections', { ids });
+    await render();
+  };
+  return [
+    h(
+      'div',
+      { class: 'bar' },
+      h('h2', {}, 'Colecciones'),
+      button('Crear colección', () => editCollection(null), 'primary'),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Cada colección es una fila de Descubrir en la consola, en este orden. Las vacías no se ven.',
+    ),
+    collections.length === 0
+      ? h(
+          'p',
+          { class: 'empty' },
+          'Todavía no hay ninguna. Crea la primera, por ejemplo «Para jugar en familia».',
+        )
+      : cards(
+          collections.map((collection, index) =>
+            card(
+              collection.name,
+              h('p', {}, countGames(collection.gameIds.length)),
+              index > 0 ? button('Subir', move(index, -1)) : null,
+              index < ids.length - 1 ? button('Bajar', move(index, 1)) : null,
+              button('Editar', () => editCollection(collection)),
+              button(
+                'Eliminar',
+                async () => {
+                  if (!confirm(`¿Eliminar «${collection.name}»? Los juegos no se borran.`)) return;
+                  await api('DELETE', `/collections/${collection.id}`);
+                  await render();
+                },
+                'danger',
+              ),
+            ),
+          ),
+        ),
+  ];
+}
+
+function editCollection(collection) {
+  const chosen = new Set(collection?.gameIds);
+  openDialog(
+    collection ? collection.name : 'Crear colección',
+    form(
+      collection ? 'Guardar cambios' : 'Crear',
+      async (data) => {
+        const body = { name: data.get('name'), gameIds: [...chosen] };
+        if (collection) await api('PATCH', `/collections/${collection.id}`, body);
+        else await api('POST', '/collections', body);
+        closeDialog();
+        toast(collection ? 'Cambios guardados' : 'Colección creada');
+        await render();
+      },
+      field('Nombre', 'name', { value: collection?.name, required: true, maxlength: 60 }),
+      gameChecklist('Juegos', chosen),
+    ),
+  );
+}
+
+const collectionsSection = (game, collections) =>
+  h(
+    'section',
+    { class: 'section' },
+    h('h3', {}, 'Colecciones'),
+    collections.length === 0
+      ? h(
+          'p',
+          { class: 'hint' },
+          'Agrupa juegos en filas propias de Descubrir desde la sección Colecciones.',
+        )
+      : h(
+          'div',
+          { class: 'row' },
+          collections.map((collection) =>
+            h(
+              'label',
+              { class: 'check' },
+              h('input', {
+                type: 'checkbox',
+                checked: collection.gameIds.includes(game.id),
+                onchange: async (event) => {
+                  const { target } = event;
+                  target.disabled = true;
+                  try {
+                    // Se vuelve a leer: pudo cambiar en otra pestaña.
+                    const all = await api('GET', '/collections');
+                    const gameIds = new Set(all.find(({ id }) => id === collection.id)?.gameIds);
+                    if (target.checked) gameIds.add(game.id);
+                    else gameIds.delete(game.id);
+                    await api('PATCH', `/collections/${collection.id}`, { gameIds: [...gameIds] });
+                    toast('Cambios guardados');
+                  } catch (error) {
+                    target.checked = !target.checked;
+                    toast(error.message);
+                  } finally {
+                    target.disabled = false;
+                  }
+                },
+              }),
+              collection.name,
+            ),
+          ),
+        ),
+  );
+
 /** Elige una consola conectada y qué paquetes instalar en ella. */
 async function installGame(game) {
   await loadConsoles();
@@ -738,10 +917,11 @@ function gameForm(game) {
     return h('label', { class: 'wide' }, label, input);
   };
   const number = (value) => (value === '' ? null : Number(value));
+  const ages = [...new Set([...AGES, ...(game.minAge === null ? [] : [game.minAge])])];
   const element = pageForm(
     'Guardar cambios',
     async (data) => {
-      const { genres, year, score, ...fields } = Object.fromEntries(data);
+      const { genres, year, score, minAge, ...fields } = Object.fromEntries(data);
       await api('PATCH', `/games/${game.id}`, {
         ...fields,
         genres: genres
@@ -750,6 +930,7 @@ function gameForm(game) {
           .filter(Boolean),
         year: number(year),
         score: number(score),
+        minAge: number(minAge),
       });
       toast('Cambios guardados');
       await render();
@@ -768,6 +949,15 @@ function gameForm(game) {
         'De 0 a 100.',
       ),
       select('Plataforma', 'platform', PLATFORMS, game.platform),
+      select(
+        'Edad recomendada',
+        'minAge',
+        [
+          ['', 'Sin indicar'],
+          ...ages.sort((a, b) => a - b).map((age) => [String(age), `Desde ${age} años`]),
+        ],
+        String(game.minAge ?? ''),
+      ),
       field('ID', 'titleId', { value: game.titleId, maxlength: 9 }),
       field('Versión', 'version', { value: game.version, maxlength: 20 }),
       area('Descripción', 'description', 1000),
@@ -800,8 +990,10 @@ function packageFields() {
     const entries = await api('GET', `/sources/${id}/browse?path=${encodeURIComponent(folder)}`);
     const parent = folder.split('/').slice(0, -1).join('/');
     browser.hidden = false;
+    const isGame = folder !== '' && entries.some(({ name }) => name.toLowerCase() === 'eboot.bin');
     browser.replaceChildren(
       ...(folder === '' ? [] : [button('Subir un nivel', () => browse(parent))]),
+      ...(isGame ? [button('Elegir esta carpeta', () => (path.value = folder))] : []),
       ...entries
         .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
         .map((entry) =>
@@ -1300,6 +1492,16 @@ const ROLES = [
   ['admin', 'Administrador'],
 ];
 
+/** Una frase con lo que no puede ver una cuenta. */
+function limits({ maxAge, hiddenGames }) {
+  const hidden = hiddenGames.length;
+  const parts = [
+    maxAge === null ? null : `Solo ve juegos hasta ${maxAge} años`,
+    hidden === 0 ? null : `${countGames(hidden)} ${hidden === 1 ? 'oculto' : 'ocultos'}`,
+  ].filter(Boolean);
+  return parts.length === 0 ? 'Ve toda la biblioteca.' : `${parts.join('. ')}.`;
+}
+
 async function usersView() {
   const users = await api('GET', '/users');
   return [
@@ -1318,7 +1520,10 @@ async function usersView() {
       users.map((user) =>
         card(
           user.username,
-          h('p', {}, `${new Map(ROLES).get(user.role)}. Creada: ${date(user.createdAt)}.`),
+          [
+            h('p', {}, `${new Map(ROLES).get(user.role)}. Creada: ${date(user.createdAt)}.`),
+            user.role === 'user' ? h('p', {}, limits(user)) : null,
+          ],
           button('Editar', () => editUser(user)),
           user.username === account.username
             ? null
@@ -1344,6 +1549,31 @@ async function usersView() {
 }
 
 function editUser(user) {
+  const hidden = new Set(user?.hiddenGames);
+  const roles = select('Tipo de cuenta', 'role', ROLES, user?.role ?? 'user');
+  const permissions = h(
+    'fieldset',
+    { class: 'stack' },
+    h('legend', {}, 'Qué puede ver'),
+    select(
+      'Límite de edad',
+      'maxAge',
+      [
+        ['', 'Sin límite'],
+        ...AGES.slice(0, -1).map((age) => [String(age), `Juegos hasta ${age} años`]),
+      ],
+      String(user?.maxAge ?? ''),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Con un límite tampoco ve los juegos sin edad indicada. La edad se lee del paquete o de PlayStation Store, y se puede cambiar en cada ficha.',
+    ),
+    gameChecklist('Juegos ocultos', hidden),
+  );
+  const update = () => (permissions.hidden = $('select', roles).value === 'admin');
+  $('select', roles).addEventListener('change', update);
+  update();
   openDialog(
     user ? user.username : 'Añadir cuenta',
     form(
@@ -1351,7 +1581,13 @@ function editUser(user) {
       async (data) => {
         const password = data.get('password');
         const own = user?.username === account.username;
-        const body = { role: data.get('role'), ...(password ? { password } : {}) };
+        const maxAge = data.get('maxAge');
+        const body = {
+          role: data.get('role'),
+          maxAge: maxAge === '' ? null : Number(maxAge),
+          hiddenGames: [...hidden],
+          ...(password ? { password } : {}),
+        };
         if (user) await api('PATCH', `/users/${user.id}`, body);
         else await api('POST', '/users', { ...body, username: data.get('username') });
         closeDialog();
@@ -1374,7 +1610,8 @@ function editUser(user) {
         { type: 'password', required: !user, minlength: 8, autocomplete: 'new-password' },
         user ? 'Déjala vacía para no cambiarla.' : 'Al menos 8 caracteres.',
       ),
-      select('Tipo de cuenta', 'role', ROLES, user?.role ?? 'user'),
+      roles,
+      permissions,
     ),
   );
 }
@@ -1420,6 +1657,139 @@ async function jobsView() {
             ),
           ),
         ),
+  ];
+}
+
+// --- Copias de seguridad ---
+
+const BACKUP_KINDS = {
+  manual: 'Hecha a mano',
+  auto: 'Automática',
+  previa: 'Hecha antes de restaurar otra',
+  subida: 'Subida desde un fichero',
+};
+const BACKUP_TIMES = [
+  ['0', 'Solo a mano'],
+  ['1', 'Cada día'],
+  ['7', 'Cada semana'],
+  ['30', 'Cada mes'],
+];
+
+/** Con un enlace normal no se podría enviar la sesión. */
+async function downloadBackup({ name }) {
+  const response = await fetch(`${API}/backups/${name}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`No se pudo descargar la copia (HTTP ${response.status}).`);
+  const url = URL.createObjectURL(await response.blob());
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function restoreBackup(backup) {
+  openDialog(
+    '¿Restaurar esta copia?',
+    h(
+      'p',
+      {},
+      `El catálogo, las imágenes, las cuentas, los orígenes y los ajustes volverán a estar como el ${date(backup.createdAt)}.`,
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Antes se guarda una copia de lo que hay ahora. Al terminar tendrás que entrar con la contraseña que tenías entonces, y las consolas conectadas después tendrán que volver a entrar.',
+    ),
+    form('Restaurar', async () => {
+      await api('POST', `/backups/${backup.name}/restore`);
+      closeDialog();
+      showLogin('Copia restaurada. Vuelve a entrar.');
+    }),
+  );
+}
+
+function uploadBackup() {
+  const input = h('input', { type: 'file', accept: '.sqlite' });
+  const label = h('button', { type: 'button', onclick: () => input.click() }, 'Subir copia');
+  input.addEventListener('change', async () => {
+    const [file] = input.files;
+    if (!file) return;
+    label.disabled = true;
+    try {
+      // Sin tipo: el navegador podría darle uno que el servidor no espera.
+      await api('POST', '/backups/upload', file.slice(0, file.size, 'application/octet-stream'));
+      toast('Copia subida. Ya puedes restaurarla.');
+    } catch (error) {
+      toast(error.message);
+    }
+    await render();
+  });
+  return label;
+}
+
+async function backupsView() {
+  const [backups, settings] = await Promise.all([api('GET', '/backups'), api('GET', '/settings')]);
+  const schedule = select('Hacer copias', 'backup', BACKUP_TIMES, String(settings.backupDays));
+  $('select', schedule).addEventListener('change', async (event) => {
+    try {
+      await api('PATCH', '/settings', { backupDays: Number(event.target.value) });
+      toast('Cambios guardados');
+    } catch (error) {
+      toast(error.message);
+      await render();
+    }
+  });
+  return [
+    h(
+      'div',
+      { class: 'bar' },
+      h('h2', {}, 'Copias de seguridad'),
+      uploadBackup(),
+      button(
+        'Hacer copia ahora',
+        async () => {
+          await api('POST', '/backups');
+          toast('Copia hecha');
+          await render();
+        },
+        'primary',
+      ),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Guardan el catálogo, las imágenes, las cuentas, los orígenes y los ajustes, pero no los juegos. Descarga alguna de vez en cuando: si se rompe el disco del servidor, se pierden con él. Para usarla en otro servidor hace falta la misma VAULT5_SECRET_KEY.',
+    ),
+    backups.length === 0
+      ? h('p', { class: 'empty' }, 'Todavía no hay ninguna copia.')
+      : cards(
+          backups.map((backup) =>
+            card(
+              date(backup.createdAt),
+              h('p', {}, `${BACKUP_KINDS[backup.kind]}. ${size(backup.sizeBytes)}.`),
+              button('Restaurar', () => restoreBackup(backup)),
+              button('Descargar', () => downloadBackup(backup)),
+              button(
+                'Eliminar',
+                async () => {
+                  if (!confirm(`¿Eliminar la copia del ${date(backup.createdAt)}?`)) return;
+                  await api('DELETE', `/backups/${backup.name}`);
+                  await render();
+                },
+                'danger',
+              ),
+            ),
+          ),
+        ),
+    h(
+      'div',
+      { class: 'section scan' },
+      schedule,
+      h(
+        'p',
+        { class: 'hint' },
+        'Se conservan las 7 últimas automáticas. Las demás no se borran solas.',
+      ),
+    ),
   ];
 }
 
@@ -1509,6 +1879,8 @@ const views = {
   origenes: sourcesView,
   consolas: devicesView,
   trabajos: jobsView,
+  colecciones: collectionsView,
+  copias: backupsView,
 };
 
 /** La dirección manda: así funcionan el botón Atrás y los marcadores. Ejemplo: #juego/abc. */

@@ -19,6 +19,8 @@ export interface PackageMetadata {
   contentId: string | null;
   version: string | null;
   platform: Platform;
+  /** Edad recomendada, o null si no la dice. */
+  minAge: number | null;
   icon: Buffer | null;
   /** Imagen apaisada que la consola pone de fondo. */
   backdrop: Buffer | null;
@@ -53,7 +55,7 @@ const MAX_IMAGE_PIXELS = 5_000_000;
 
 const TITLE_ID = /(?:CUSA|PPSA|PCAS|PCJS|PLAS|PLJS|NPXS)\d{5}/i;
 
-function platformOf(titleId: string | null): Platform {
+export function platformOf(titleId: string | null): Platform {
   return titleId?.startsWith('PPSA') ? 'ps5' : 'ps4';
 }
 
@@ -82,6 +84,7 @@ export function metadataFromFileName(fileName: string): PackageMetadata {
     contentId: null,
     version,
     platform: platformOf(titleId),
+    minAge: null,
     icon: null,
     backdrop: null,
   };
@@ -101,32 +104,70 @@ export function parseSfo(sfo: Buffer): Map<string, string> {
     const length = sfo.readUInt32LE(entry + 4);
     const dataStart = dataTable + sfo.readUInt32LE(entry + 12);
     const keyEnd = sfo.indexOf(0, keyStart);
-    // 0x0204 y 0x0004 son texto; los enteros no interesan aquí.
-    if ((format !== 0x0204 && format !== 0x0004) || keyEnd < 0) continue;
-    if (dataStart + length > sfo.length) continue;
+    if (keyEnd < 0 || dataStart + length > sfo.length) continue;
+    const key = sfo.toString('latin1', keyStart, keyEnd);
+    // 0x0404 es un entero; 0x0204 y 0x0004, texto.
+    if (format === 0x0404 && length === 4) values.set(key, String(sfo.readUInt32LE(dataStart)));
+    if (format !== 0x0204 && format !== 0x0004) continue;
     const text = sfo.toString('utf8', dataStart, dataStart + length).replace(/\0.*$/s, '');
-    values.set(sfo.toString('latin1', keyStart, keyEnd), text.trim());
+    values.set(key, text.trim());
   }
   return values;
 }
 
-/** Título y versión del `param.json` de PS5. */
-function parseParamJson(data: Buffer): { title: string | null; version: string | null } {
+/** Lo que un paquete o una carpeta dicen de sí mismos. */
+export interface ParamMetadata {
+  title: string | null;
+  titleId: string | null;
+  contentId: string | null;
+  version: string | null;
+  minAge: number | null;
+}
+
+const CONTENT_ID = /^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}$/;
+const matching = (value: unknown, pattern: RegExp) =>
+  typeof value === 'string' && pattern.test(value) ? value : null;
+const WHOLE_TITLE_ID = /^[A-Z]{4}\d{5}$/;
+
+/** Edades de PEGI para los niveles de control parental de PS4. El 0 y el 1 no dicen nada. */
+const PARENTAL_AGES = [null, null, 3, 7, 10, 12, 14, 16, 16, 18, 18, 18];
+
+export function paramSfoMetadata(data: Buffer): ParamMetadata {
+  const sfo = parseSfo(data);
+  return {
+    title: sfo.get('TITLE') || null,
+    titleId: matching(sfo.get('TITLE_ID'), WHOLE_TITLE_ID),
+    contentId: matching(sfo.get('CONTENT_ID'), CONTENT_ID),
+    version: sfo.get('APP_VER') || sfo.get('VERSION') || null,
+    minAge: PARENTAL_AGES[Number(sfo.get('PARENTAL_LEVEL'))] ?? null,
+  };
+}
+
+/** `param.json` de PS5. */
+export function paramJsonMetadata(data: Buffer): ParamMetadata {
   try {
     const param = JSON.parse(data.toString('utf8').replace(/\0+$/, '')) as {
+      titleId?: unknown;
+      contentId?: unknown;
       contentVersion?: unknown;
+      ageLevel?: Record<string, unknown>;
       localizedParameters?: Record<string, unknown>;
     };
     const { defaultLanguage, ...languages } = param.localizedParameters ?? {};
     const names = [languages['es-ES'], languages[String(defaultLanguage)], languages['en-US']]
       .map((language) => (language as { titleName?: unknown } | undefined)?.titleName)
       .filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+    // En España se usan las edades de PEGI, como en casi toda Europa.
+    const age = param.ageLevel?.ES ?? param.ageLevel?.default;
     return {
       title: names[0]?.trim() ?? null,
+      titleId: matching(param.titleId, WHOLE_TITLE_ID),
+      contentId: matching(param.contentId, CONTENT_ID),
       version: typeof param.contentVersion === 'string' ? param.contentVersion : null,
+      minAge: typeof age === 'number' && age > 0 && age <= 21 ? Math.min(18, age) : null,
     };
   } catch {
-    return { title: null, version: null };
+    return { title: null, titleId: null, contentId: null, version: null, minAge: null };
   }
 }
 
@@ -149,7 +190,7 @@ export async function readPackageMetadata(
   const readAt: ReadAt = (offset, length) => readFile(base + offset, length);
 
   const contentId = header.toString('latin1', 0x40, 0x64).replace(/\0.*$/s, '');
-  const validContentId = /^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}$/.test(contentId);
+  const validContentId = CONTENT_ID.test(contentId);
   const titleId = validContentId ? contentId.slice(7, 16) : fallback.titleId;
   const result: PackageMetadata = {
     ...fallback,
@@ -182,18 +223,20 @@ export async function readPackageMetadata(
 
   const sfoBytes = await readEntry(PARAM_SFO, MAX_PARAM_BYTES);
   if (sfoBytes) {
-    const sfo = parseSfo(sfoBytes);
-    result.title = sfo.get('TITLE') || result.title;
-    result.version = sfo.get('APP_VER') || sfo.get('VERSION') || result.version;
+    const { title, version, minAge } = paramSfoMetadata(sfoBytes);
+    result.title = title ?? result.title;
+    result.version = version ?? result.version;
+    result.minAge = minAge;
     // Lo dice el propio paquete, así que manda sobre las marcas y el nombre.
-    const category = sfo.get('CATEGORY') ?? '';
+    const category = parseSfo(sfoBytes).get('CATEGORY') ?? '';
     if (category.startsWith('gd')) result.kind = 'game';
     else if (category.startsWith('gp')) result.kind = 'update';
     else if (category === 'ac') result.kind = 'dlc';
   } else {
     const json = await readEntry(PARAM_JSON, MAX_PARAM_BYTES);
     if (json) {
-      const { title, version } = parseParamJson(json);
+      const { title, version, minAge } = paramJsonMetadata(json);
+      result.minAge = minAge;
       result.title = title ?? result.title;
       result.version = version ?? result.version;
     }

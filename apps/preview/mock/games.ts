@@ -1,4 +1,11 @@
-import type { Addon, GameDetail, IntegrityState, Platform } from '@vault5/contracts';
+import type {
+  Addon,
+  GameDetail,
+  GameFiles,
+  GameFormat,
+  IntegrityState,
+  Platform,
+} from '@vault5/contracts';
 
 /** Títulos inventados: el servidor simulado no representa ningún juego real. */
 const TITLES: [string, Platform, string?][] = [
@@ -103,6 +110,29 @@ function addonsOf(id: string, index: number): Addon[] {
   ];
 }
 
+/** Los que no son un paquete, para ver también ese caso. */
+const FORMATS: Partial<Record<number, GameFormat>> = { 2: 'folder', 4: 'image' };
+
+/** Ficheros de un juego que no es un paquete. Los tamaños suman el del juego. */
+export function filesOf(game: MockGame): GameFiles {
+  const size = game.sizeBytes ?? 0;
+  if (game.format !== 'folder') {
+    const name = `${game.titleId}.ffpkg`;
+    return { name, total: 1, files: [{ path: name, sizeBytes: size }] };
+  }
+  const small = ['sce_sys/param.json', 'sce_sys/icon0.png', 'data/textos.dat'].map((path) => ({
+    path,
+    sizeBytes: 40_000,
+  }));
+  const files = [
+    ...small,
+    { path: 'data/vacio.dat', sizeBytes: 0 },
+    { path: 'data/mundo.dat', sizeBytes: size - 10_000_000 - small.length * 40_000 },
+    { path: 'eboot.bin', sizeBytes: 10_000_000 },
+  ];
+  return { name: `${game.titleId}-app`, total: files.length, files };
+}
+
 export type MockGame = Omit<
   GameDetail,
   | 'coverPath'
@@ -126,6 +156,7 @@ export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], inde
     contentId: `EP0001-${titleId}_00-MOCK00000000${String(index).padStart(4, '0')}`,
     version: `01.${String((index * 7) % 30).padStart(2, '0')}`,
     platform,
+    format: FORMATS[index] ?? 'pkg',
     // Pequeños para que la descarga completa quepa en unos segundos.
     sizeBytes: 24_000_000 + ((index * 7_919_337) % 90_000_000),
     integrity: states[index % states.length] as IntegrityState,

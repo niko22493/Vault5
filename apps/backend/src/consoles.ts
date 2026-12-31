@@ -34,6 +34,10 @@ export class ConsoleHub {
     this.events.setMaxListeners(0);
   }
 
+  get ids(): string[] {
+    return [...this.connections.keys()];
+  }
+
   /** `received` confirma lo recogido antes: si se pierde una respuesta, se vuelve a enviar. */
   sync(deviceId: string, jobs: ConsoleJob[], received: string[]): InstallRequest[] {
     const known = this.connections.get(deviceId);

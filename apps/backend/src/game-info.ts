@@ -9,6 +9,8 @@ export interface GameInfo {
   developer: string | null;
   year: number | null;
   score: number | null;
+  /** Edad recomendada. */
+  minAge: number | null;
   cover: ImageData | null;
   backdrop: ImageData | null;
   screenshots: ImageData[];
@@ -92,11 +94,21 @@ const pageProduct = z.object({
   descriptions: listOf(z.object({ type: z.string(), value: z.string() })),
   localizedGenres: listOf(z.object({ value: z.string() })),
   starRating: z.object({ averageRating: z.number() }).nullish().catch(null),
+  contentRating: z.object({ name: z.string() }).nullish().catch(null),
   media: mediaList,
   personalizedMeta: z.object({ media: mediaList }).nullish().catch(null),
   concept: z.object({ media: mediaList }).nullish().catch(null),
 });
 type PageProduct = z.infer<typeof pageProduct>;
+
+/** Edad de una clasificación como «PEGI_16», «USK_12» o «ESRB_TEEN». */
+export function ratingAge(name: string): number | null {
+  const digits = Number(/_(\d{1,2})(?:_|$)/.exec(name)?.[1] ?? 0);
+  if (digits > 0) return digits <= 21 ? Math.min(18, digits) : null;
+  if (/TEEN/i.test(name)) return 13;
+  if (/ADULT/i.test(name)) return 18;
+  return /EVERYONE/i.test(name) ? 3 : null;
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' };
 
@@ -330,6 +342,7 @@ export class PlayStationInfoProvider implements GameInfoProvider {
       year: year === undefined ? null : Number(year),
       // Media de los jugadores: de 5 estrellas a 100 puntos.
       score: stars ? Math.min(100, Math.round(stars * 20)) : null,
+      minAge: first(page, ({ contentRating }) => contentRating && ratingAge(contentRating.name)),
       cover: cover ?? null,
       backdrop: backdrop ?? null,
       screenshots: screenshots.filter((item) => item !== null),

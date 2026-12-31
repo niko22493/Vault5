@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { GameFile } from '@vault5/contracts';
 import { ApiError } from './errors.ts';
 import type { Library } from './library.ts';
 import type { ByteRange, SourceStat } from './providers/types.ts';
@@ -84,6 +85,29 @@ export async function sendContent(
   // Si la consola cancela, se corta también la lectura en el origen.
   reply.raw.once('close', () => stream.destroy());
   return reply.send(stream);
+}
+
+/** Un fichero de la carpeta de un juego. Su tamaño ya se conoce: preguntarlo miles de veces es lento. */
+export function sendFolderFile(
+  library: Library,
+  game: PackageFile,
+  { path, sizeBytes }: GameFile,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
+  const file = { ...game, path: `${game.path}/${path}` };
+  const stat = { size: sizeBytes, modifiedAt: null, etag: null, rangeable: true };
+  return sendContent(
+    {
+      fileName: posix.basename(path),
+      size: sizeBytes,
+      rangeable: true,
+      etag: etagOf(file, stat),
+      open: (range) => library.providerOf(file).open(file.path, range ?? undefined),
+    },
+    request,
+    reply,
+  );
 }
 
 export async function sendPackage(

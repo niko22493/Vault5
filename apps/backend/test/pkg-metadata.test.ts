@@ -30,7 +30,11 @@ describe('metadataFromFileName', () => {
 
 describe('readPackageMetadata', () => {
   it('lee título, versión, icono y fondo de la cabecera', async () => {
-    const data = fakePackage({ TITLE: 'Título real', APP_VER: '01.07' }, 0, true);
+    const data = fakePackage(
+      { TITLE: 'Título real', APP_VER: '01.07', PARENTAL_LEVEL: 9 },
+      0,
+      true,
+    );
     expect(await readPackageMetadata('x.pkg', data.length, readerOf(data))).toEqual({
       kind: 'game',
       title: 'Título real',
@@ -38,6 +42,7 @@ describe('readPackageMetadata', () => {
       contentId: 'EP0001-CUSA00001_00-VAULT5TESTGAME01',
       version: '01.07',
       platform: 'ps4',
+      minAge: 18,
       icon: PNG,
       backdrop: PNG,
     });
@@ -46,6 +51,7 @@ describe('readPackageMetadata', () => {
   it('lee los paquetes de PS5', async () => {
     const param = {
       contentVersion: '01.002.000',
+      ageLevel: { default: 7 },
       localizedParameters: {
         defaultLanguage: 'en-US',
         'en-US': { titleName: 'Title' },
@@ -57,6 +63,7 @@ describe('readPackageMetadata', () => {
       kind: 'game',
       title: 'Título',
       titleId: 'PPSA00001',
+      minAge: 7,
       version: '01.002.000',
       platform: 'ps5',
       icon: PNG,

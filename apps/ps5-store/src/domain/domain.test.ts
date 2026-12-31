@@ -150,6 +150,7 @@ const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
   version: null,
   newestVersion: null,
   platform: 'ps4',
+  format: 'pkg',
   sizeBytes: 100,
   coverPath: null,
   coverRatio: null,
