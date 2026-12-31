@@ -2,6 +2,16 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.6.0](https://github.com/niko22493/Vault5/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Novedades
+
+* **backend:** logotipos de PS4 y PS5 en las carátulas del panel, con esquinas rectas ([05e3eb1](https://github.com/niko22493/Vault5/commit/05e3eb1c5e767ef047651982ab0ca90b7bd5bf0f))
+* **tienda:** icono de Vault5 en el paquete ([05e3eb1](https://github.com/niko22493/Vault5/commit/05e3eb1c5e767ef047651982ab0ca90b7bd5bf0f))
+* **tienda:** logotipos de PS4 y PS5 en las carátulas, con esquinas rectas y una franja más alta ([05e3eb1](https://github.com/niko22493/Vault5/commit/05e3eb1c5e767ef047651982ab0ca90b7bd5bf0f))
+* **tienda:** pantalla de inicio con la marca de Vault5 ([05e3eb1](https://github.com/niko22493/Vault5/commit/05e3eb1c5e767ef047651982ab0ca90b7bd5bf0f))
+
 ## [0.5.0](https://github.com/niko22493/Vault5/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
