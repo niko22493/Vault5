@@ -2,6 +2,14 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.7.0](https://github.com/niko22493/Vault5/compare/v0.6.1...v0.7.0) (2026-12-31)
+
+
+### Novedades
+
+* **backend:** las fichas usan la imagen cuadrada de PlayStation Store, y el panel muestra las carátulas a 4:5 ([8393640](https://github.com/niko22493/Vault5/commit/8393640d91555b5dda6a302e9565897918dbac2a))
+* **tienda:** carátulas de 4:5 con la franja incluida, como la portada de la caja ([8393640](https://github.com/niko22493/Vault5/commit/8393640d91555b5dda6a302e9565897918dbac2a))
+
 ## [0.6.1](https://github.com/niko22493/Vault5/compare/v0.6.0...v0.6.1) (2026-12-31)
 
 
