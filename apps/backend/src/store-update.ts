@@ -118,11 +118,12 @@ export class StoreUpdates {
       if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
       this.latest = response.ok ? parseRelease(await response.json()) : null;
       this.failure = null;
-    } catch {
+    } catch (error) {
       this.failure = new ApiError(
         502,
         'UPDATE_UNAVAILABLE',
         'El servidor no ha podido consultar las versiones en GitHub.',
+        error,
       );
     }
     this.checkedAt = Date.now();
@@ -168,12 +169,13 @@ export class StoreUpdates {
         throw new Error('El paquete no coincide con el publicado');
       }
       await rename(partial, path);
-    } catch {
+    } catch (error) {
       await rm(partial, { force: true });
       throw new ApiError(
         502,
         'UPDATE_UNAVAILABLE',
         'El servidor no ha podido descargar la actualización de GitHub.',
+        error,
       );
     }
     // Las versiones anteriores ya no hacen falta.
