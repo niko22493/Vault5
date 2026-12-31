@@ -2,6 +2,20 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.10.0](https://github.com/niko22493/Vault5/compare/v0.9.0...v0.10.0) (2026-12-31)
+
+
+### Novedades
+
+* **servidor:** cataloga y sirve juegos en imagen (.ffpkg, .exfat) o en carpeta ([e0a2a07](https://github.com/niko22493/Vault5/commit/e0a2a0711d852222829e294048b9891ab4afcd8e))
+* **servidor:** colecciones propias que salen como filas de Descubrir ([e0a2a07](https://github.com/niko22493/Vault5/commit/e0a2a0711d852222829e294048b9891ab4afcd8e))
+* **servidor:** copias de seguridad desde el panel, a mano o programadas, y restauración ([e0a2a07](https://github.com/niko22493/Vault5/commit/e0a2a0711d852222829e294048b9891ab4afcd8e))
+* **servidor:** permisos por cuenta, con límite de edad y juegos ocultos ([e0a2a07](https://github.com/niko22493/Vault5/commit/e0a2a0711d852222829e294048b9891ab4afcd8e))
+* **tienda:** elige en qué disco se guardan las descargas, también en uno USB ([f207c3f](https://github.com/niko22493/Vault5/commit/f207c3fccb27731d26642a898e38b1c5833db95e))
+* **tienda:** juegos en imagen o carpeta, que se descargan enteros y monta ShadowMount+ ([f207c3f](https://github.com/niko22493/Vault5/commit/f207c3fccb27731d26642a898e38b1c5833db95e))
+* **tienda:** límite de velocidad y orden de la cola modificable ([f207c3f](https://github.com/niko22493/Vault5/commit/f207c3fccb27731d26642a898e38b1c5833db95e))
+* **tienda:** pantalla de almacenamiento, con lo que ocupa cada juego y la opción de desinstalarlo ([f207c3f](https://github.com/niko22493/Vault5/commit/f207c3fccb27731d26642a898e38b1c5833db95e))
+
 ## [0.9.0](https://github.com/niko22493/Vault5/compare/v0.8.0...v0.9.0) (2026-12-31)
 
 
