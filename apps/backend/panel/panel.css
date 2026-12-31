@@ -246,7 +246,6 @@ button.danger {
   display: flex;
   flex-direction: column;
   width: 100%;
-  aspect-ratio: 3 / 4;
   margin-bottom: 0.6rem;
   background: var(--raised);
   color: var(--muted);
@@ -268,14 +267,18 @@ button.danger {
 .band img {
   height: 9.5cqi;
 }
-.cover > img {
-  flex: 1;
+/* La proporción de PlayStation Store. Si la imagen tiene otra, se ve entera igualmente. */
+.cover > img,
+.untitled {
   width: 100%;
-  min-height: 0;
-  object-fit: cover;
+  aspect-ratio: 2 / 3;
+}
+.cover > img {
+  object-fit: contain;
 }
 .untitled {
-  margin: auto;
+  display: grid;
+  place-content: center;
   padding: 1rem;
   text-align: center;
   overflow-wrap: anywhere;

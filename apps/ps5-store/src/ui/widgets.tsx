@@ -235,15 +235,19 @@ export function Score({ value }: { value: number }) {
   );
 }
 
-/** Imagen con esquinas redondeadas, salvo con `corner` 0. Si falta o falla, muestra el título sobre gris. */
+/**
+ * Imagen con esquinas redondeadas, salvo con `corner` 0. Llena el hueco aunque se recorte, salvo con
+ * `whole`. Si falta o falla, muestra el título sobre gris.
+ */
 export function Artwork(props: {
   url: string | null;
   title: string;
   width: number;
   height: number;
   corner?: number;
+  whole?: boolean;
 }) {
-  const { url, title, width, height, corner = radius.cover } = props;
+  const { url, title, width, height, corner = radius.cover, whole = false } = props;
   const [broken, setBroken] = useState<string | null>(null);
   const missing = url === null || broken === url;
   return (
@@ -272,6 +276,7 @@ export function Artwork(props: {
       ) : (
         <Image
           source={{ uri: url }}
+          resizeMode={whole ? 'contain' : 'cover'}
           style={{ width, height, borderRadius: corner }}
           onError={() => setBroken(url)}
         />
@@ -282,9 +287,12 @@ export function Artwork(props: {
 
 const BAND = { ps4: '#0b57b0', ps5: '#f5f5f6' } as const;
 
-export const coverHeight = (width: number) => Math.round((width * 4) / 3);
+const bandHeight = (width: number) => Math.round(width * 0.17);
 
-/** Carátula con la franja de la consola arriba y esquinas rectas, como la caja del juego. */
+/** Alto de la franja más el de la imagen, que en PlayStation Store es de 2:3. */
+export const coverHeight = (width: number) => bandHeight(width) + Math.round(width * 1.5);
+
+/** La franja de la consola y, debajo, la carátula entera. Esquinas rectas, como la caja del juego. */
 export function BoxArt(props: {
   url: string | null;
   title: string;
@@ -293,7 +301,7 @@ export function BoxArt(props: {
 }) {
   const { url, title, platform, width } = props;
   const height = coverHeight(width);
-  const band = Math.round(width * 0.17);
+  const band = bandHeight(width);
   // En una miniatura no cabe ninguno: basta el color.
   const logo = PLATFORM_LOGOS[platform].find((item) => item.height <= width * 0.1);
   return (
@@ -311,7 +319,7 @@ export function BoxArt(props: {
           <Image source={logo.source} style={{ width: logo.width, height: logo.height }} />
         )}
       </View>
-      <Artwork url={url} title={title} width={width} height={height - band} corner={0} />
+      <Artwork url={url} title={title} width={width} height={height - band} corner={0} whole />
     </View>
   );
 }

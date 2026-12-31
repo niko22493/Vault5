@@ -332,7 +332,7 @@ export function createMockServer(): MockServer {
         .writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' })
         .end(
           resource === 'cover'
-            ? sceneSvg(index, 0, 600, 800, game.title)
+            ? sceneSvg(index, 0, 600, 900, game.title)
             : sceneSvg(index, Number(shot), 1920, 1080),
         );
     }

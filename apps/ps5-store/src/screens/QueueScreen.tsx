@@ -12,6 +12,7 @@ import { BLEED, color, contentHeight, contentWidth, radius, screen, type } from 
 import {
   Artwork,
   BoxArt,
+  coverHeight,
   ConfirmDialog,
   Hints,
   Notice,
@@ -23,7 +24,7 @@ import {
 
 const LIST_WIDTH = 1230;
 const SIDE_WIDTH = contentWidth - LIST_WIDTH - 60;
-const COVER = { width: 84, height: 112 };
+const COVER = { width: 72, height: coverHeight(72) };
 const HEADING_HEIGHT = 84;
 
 /** Carátulas de los juegos de la cola. Las direcciones caducan, así que no se guardan con ella. */

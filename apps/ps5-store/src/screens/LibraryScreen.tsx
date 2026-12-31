@@ -30,7 +30,7 @@ import {
 
 /** VirtualList mide en una pantalla lógica de 1280 px; el resto de la interfaz, en píxeles. */
 const LIST_SCALE = screen.width / 1280;
-const COLUMNS = 6;
+const COLUMNS = 7;
 const GAP = 32;
 const CARD_WIDTH = Math.floor((contentWidth - GAP * (COLUMNS - 1)) / COLUMNS);
 const HEADING_HEIGHT = 84;
