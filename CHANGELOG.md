@@ -2,6 +2,18 @@
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.9.0](https://github.com/niko22493/Vault5/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+
+### Novedades
+
+* **tienda:** paneles translúcidos con brillo en toda la aplicación ([ad7b5c6](https://github.com/niko22493/Vault5/commit/ad7b5c67e6041609712ec2af11df3f7ae4c30cab))
+
+
+### Correcciones
+
+* **tienda:** el panel de información ya no se queda corto con las sinopsis largas ([ad7b5c6](https://github.com/niko22493/Vault5/commit/ad7b5c67e6041609712ec2af11df3f7ae4c30cab))
+
 ## [0.8.0](https://github.com/niko22493/Vault5/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
