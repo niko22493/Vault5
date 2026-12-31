@@ -1,5 +1,7 @@
 # Servidor
 
+[English](server.md) | **Español**
+
 ## Docker en Windows
 
 1. Comprueba que la virtualización está activa: **Administrador de tareas > Rendimiento > CPU**. Si no,
@@ -30,12 +32,16 @@
 - **Datos del juego.** Al escanear, el título, el ID, la versión y la carátula se leen del propio
   paquete cuando es de PS4. En los demás casos se deducen del nombre del fichero y puedes corregirlos
   desde **Biblioteca**. Un nombre como `PPSA01234 Mi juego v01.05.pkg` da el mejor resultado.
-- **Integridad.** **Verificar** lee el fichero entero y calcula su SHA-256. Si indicas el hash de
-  referencia, un juego que no coincida queda bloqueado en la consola.
 - **HTTP.** Las cabeceras no se reenvían si el servidor redirige a otro dominio. Si el origen no admite
   rangos, las descargas interrumpidas empiezan de cero.
 - **SFTP.** La primera prueba muestra la huella del servidor. Cópiala en el origen para detectar
   suplantaciones.
+
+### Integridad
+
+**Verificar** lee el fichero entero y calcula su SHA-256. Vale para juegos, actualizaciones y DLC, pero no para
+los juegos en carpeta. Si indicas el hash de referencia, un fichero que no coincida no se puede instalar. Si el
+fichero cambia de tamaño, hay que volver a verificarlo.
 
 ### Imágenes y carpetas
 
@@ -47,8 +53,7 @@ monta ShadowMount+, así que hace falta tenerlo en marcha en la PS5.
 | Imagen  | `.ffpkg`, `.exfat`, `.ffpfs` y `.ffpfsc`                      | Del nombre, por ejemplo `PPSA01234 Mi juego v01.05.exfat` |
 | Carpeta | La que contiene `eboot.bin` y `sce_sys`, con cualquier nombre | De `param.json` o `param.sfo`                             |
 
-La consola descarga la carpeta fichero a fichero. En estos dos formatos no hay modo directo, y las carpetas no
-se pueden verificar con un hash.
+La consola descarga la carpeta fichero a fichero. En estos dos formatos no hay modo directo.
 
 ### Escaneo automático
 
@@ -136,6 +141,41 @@ ocultos solo ve los que le corresponden.
   consola lo recoge en unos segundos si Vault5 está abierto; si no, al abrirlo. El avance se ve en
   **Consolas**.
 
+## Avisos en el móvil
+
+En **Ajustes > Avisos en el móvil** eliges de qué avisar: juegos nuevos que encuentra un escaneo, instalaciones
+terminadas e instalaciones fallidas.
+
+| Servicio      | Qué escribir como dirección                                                              |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| ntfy          | `https://ntfy.sh/tu-tema`, o la de tu propio servidor. Suscríbete a él en la app de ntfy |
+| Discord       | La URL de un webhook del canal, que se crea en **Integraciones**                         |
+| Otro servicio | Una dirección que admita un `POST` con los campos `event`, `title` y `message`, en JSON  |
+
+- El servicio ve los títulos de tus juegos. En ntfy, cualquiera que sepa el tema puede leerlos: elige un nombre
+  difícil de adivinar.
+- `event` es `game`, `installed`, `failed` o `test`. Sirve, por ejemplo, para un webhook de Home Assistant o
+  para Gotify, con `https://tu-gotify/message?token=…`.
+- De las instalaciones se avisa cuando la consola se lo cuenta al servidor: si la tienda está cerrada, al volver
+  a abrirla.
+- Si un aviso no sale, se vuelve a intentar a los 5 segundos y al cabo de un minuto. El último fallo se ve en
+  **Ajustes**.
+- La dirección se guarda cifrada, y el panel solo enseña su dominio.
+
+## Estadísticas
+
+En **Estadísticas** se ve cuánto ocupa cada origen, los juegos más instalados y los duplicados.
+
+- **Duplicados.** Juegos de la misma consola con el mismo ID o título, actualizaciones con la misma versión y DLC
+  con el mismo título. Vault5 no borra nada: si un fichero sobra, bórralo en su origen.
+- **Lo más instalado.** Cuenta las instalaciones que terminan en tus consolas a partir de la 0.11.0. Las
+  actualizaciones y los DLC no cuentan.
+
+## Idiomas
+
+El panel está en español y en inglés. La primera vez usa el del navegador, y se cambia en **Ajustes**. Los avisos
+y los escaneos automáticos usan el que se elija ahí. Cada consola tiene el suyo, entre los seis de la tienda.
+
 ## Fichas de los juegos
 
 La descripción, los géneros, la compañía, el año, la nota y las imágenes se pueden escribir a mano en la
@@ -149,8 +189,11 @@ página de cada juego o buscar en PlayStation Store, que no pide cuenta ni clave
 | `auto`   | También después de cada escaneo                                  |
 | `off`    | Nunca                                                            |
 
+- Las descripciones y los géneros se guardan en español. Para tenerlos en inglés, define
+  `VAULT5_GAME_INFO_LANGUAGE=en` antes de buscarlos; los ya guardados no cambian solos.
 - Primero se busca por el ID del paquete (CUSA o PPSA) y, si no lo tiene, por un título idéntico. Se
-  consultan las tiendas de España, México y Estados Unidos, además de la región del paquete.
+  consultan las tiendas de España, México y Estados Unidos o, en inglés, las de Reino Unido y Estados Unidos,
+  además de la región del paquete.
 - Si un juego no aparece, abre su página, pulsa **Buscar ficha** y escribe otro título, su ID o la
   dirección de su página en la tienda. Los juegos retirados de la tienda pueden no estar.
 - La nota es la media de los jugadores, pasada de 5 estrellas a 100 puntos. La compañía es la que
@@ -237,14 +280,14 @@ hacer una al momento, descargarla, subirla y restaurarla.
   nuevo, y las consolas que se conectaron después tienen que volver a hacerlo. Antes se guarda una copia de lo
   que había, por si quieres deshacerlo.
 - **En otro servidor.** Usa la misma `VAULT5_SECRET_KEY` y una versión de Vault5 igual o posterior. Con otra
-  clave habría que escribir de nuevo las credenciales de los orígenes.
+  clave habría que escribir de nuevo las credenciales de los orígenes y la dirección de los avisos.
 
 Trata el fichero como una contraseña: contiene las cuentas y las credenciales cifradas de los orígenes.
 
 ## API
 
-Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…" } }`. Las rutas de la
-consola piden `Authorization: Bearer <token de la consola>` y las de administración, el que devuelve
+Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…" } }`. El mensaje va en español o
+en inglés según `Accept-Language` y, si no se indica, en el idioma del servidor. Las rutas de la consola piden `Authorization: Bearer <token de la consola>` y las de administración, el que devuelve
 `POST /api/v1/login` a un administrador.
 
 | Método y ruta                                | Acceso  | Uso                                                                               |
@@ -268,9 +311,11 @@ consola piden `Authorization: Bearer <token de la consola>` y las de administrac
 | `GET /api/v1/games/:id/media/:mediaId`       | Firma   | Fondo o captura                                                                   |
 | `GET /api/v1/store/update`                   | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar                    |
 | `GET`, `HEAD /api/v1/store/package/:version` | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                      |
-| `/api/v1/admin/sources`, `games`, `addons`   | Admin   | Orígenes, juegos, actualizaciones y DLC                                           |
+| `/api/v1/admin/sources`, `games`, `addons`   | Admin   | Orígenes, juegos, actualizaciones y DLC. Con `/:id/verify`, comprueba un fichero  |
 | `GET`, `DELETE /api/v1/admin/missing`        | Admin   | Paquetes que ya no están en su origen, y quitarlos                                |
-| `GET`, `PATCH /api/v1/admin/settings`        | Admin   | Cada cuánto se escanea y se hacen copias                                          |
+| `GET`, `PATCH /api/v1/admin/settings`        | Admin   | Idioma, y cada cuánto se escanea y se hacen copias                                |
+| `GET`, `PUT /api/v1/admin/notifications`     | Admin   | Avisos en el móvil. Con `/test`, envía uno de prueba                              |
+| `GET /api/v1/admin/stats`                    | Admin   | Espacio por origen, duplicados y lo más instalado                                 |
 | `/api/v1/admin/collections`                  | Admin   | Colecciones y su orden                                                            |
 | `/api/v1/admin/backups`                      | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar      |
 | `/api/v1/admin/devices`, `users`             | Admin   | Consolas y cuentas                                                                |

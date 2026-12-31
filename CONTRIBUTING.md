@@ -1,77 +1,108 @@
-# Ramas, commits y versiones
+# Branches, commits and versions
 
-## Primera subida a GitHub
+**English** | [Español](CONTRIBUTING.es.md)
 
-El repositorio local está listo, pero no tiene remoto. Crea un repositorio vacío en GitHub, sin README
-ni licencia, y súbelo:
+## First push to GitHub
+
+The local repository is ready, but it has no remote. Create an empty repository on GitHub, without a README or
+license, and push it:
 
 ```sh
-git remote add origin https://github.com/TU-USUARIO/vault5.git
+git remote add origin https://github.com/YOUR-USER/vault5.git
 git push -u origin main --follow-tags
 ```
 
-Después, en la configuración del repositorio:
+Then, in the repository settings:
 
-1. **Actions > General > Workflow permissions**: activa _Allow GitHub Actions to create and approve
-   pull requests_. Sin esto, release-please no puede preparar versiones.
-2. **Secrets and variables > Actions**: añade `DOCKERHUB_TOKEN` con un token de Docker Hub (**Account
-   settings > Personal access tokens**, con permisos _Read, Write, Delete_). Sin él, la imagen no se
-   publica y todo lo demás funciona. La cuenta y el nombre de la imagen están en
+1. **Actions > General > Workflow permissions**: turn on _Allow GitHub Actions to create and approve pull
+   requests_. Without it, release-please can't prepare versions.
+2. **Secrets and variables > Actions**: add `DOCKERHUB_TOKEN` with a Docker Hub token (**Account settings >
+   Personal access tokens**, with _Read, Write, Delete_ permissions). Without it, the image is not published
+   and everything else works. The account and image name are in
    [docker-hub.yml](.github/workflows/docker-hub.yml).
-3. **Rules**: protege `main` exigiendo pull request y que pase la CI.
+3. **Rules**: protect `main` by requiring a pull request and a passing CI.
 
-## Trabajar en un cambio
+## Work on a change
 
-`main` siempre está lista para publicarse. Cada cambio va en una rama corta que sale de ella:
+`main` is always ready to be published. Each change goes in a short branch that starts from it:
 
 ```sh
-git switch -c feat/filtro-por-region
-git commit -m "feat(tienda): filtra el catálogo por región"
-git push -u origin feat/filtro-por-region
+git switch -c feat/filter-by-region
+git commit -m "feat(store): filter the catalogue by region / filtra el catálogo por región"
+git push -u origin feat/filter-by-region
 ```
 
-Abre un pull request y fusiónalo sin aplastar los commits, o cuida el título si usas _squash_: ese
-texto es el que decide la versión.
+Open a pull request and merge it without squashing the commits, or take care with the title if you use
+_squash_: that text is what decides the version.
 
-## Mensajes de commit
+## Commit messages
 
-El formato es `tipo(ámbito): descripción`. Un hook de git lo comprueba al confirmar (lo instala
-`npm install`) y la CI lo repite en cada pull request.
+The format is `type(scope): English description / descripción en español`. Both languages are used because
+these messages become the changelog, the GitHub release notes and what the store shows before updating: there,
+each console sees only its own language. The `/` separator, with a space on each side, must appear only
+once.
 
-| Tipo                                       | Cuándo                     | Efecto en la versión |
-| ------------------------------------------ | -------------------------- | -------------------- |
-| `fix`                                      | Corrige un error           | 0.1.0 → 0.1.1        |
-| `feat`                                     | Añade algo para el usuario | 0.1.0 → 0.2.0        |
-| `feat!` o `BREAKING CHANGE:` en el cuerpo  | Rompe compatibilidad       | 0.1.0 → 0.2.0 (\*)   |
-| `docs`, `test`, `refactor`, `chore`, `ci`… | El resto                   | Ninguno              |
+If a commit has several changes for the user, write each one as its own paragraph in the body, with the same
+format.
 
-(\*) A partir de la 1.0.0 sube la versión mayor. Ámbitos habituales: `backend`, `tienda`, `preview`.
+A git hook checks the format when you commit (`npm install` sets it up) and the CI repeats it on every pull
+request.
 
-## Publicar una versión
+| Type                                       | When                     | Effect on the version |
+| ------------------------------------------ | ------------------------ | --------------------- |
+| `fix`                                      | Fixes a bug              | 0.1.0 → 0.1.1         |
+| `feat`                                     | Adds something for users | 0.1.0 → 0.2.0         |
+| `feat!` or `BREAKING CHANGE:` in the body  | Breaks compatibility     | 0.1.0 → 0.2.0 (\*)    |
+| `docs`, `test`, `refactor`, `chore`, `ci`… | Everything else          | None                  |
 
-[release-please](https://github.com/googleapis/release-please) lo hace a partir de los commits:
+(\*) From 1.0.0 on it bumps the major version. Usual scopes: `server`, `store`, `preview`.
 
-1. Al llegar cambios a `main`, abre o actualiza un pull request con la versión nueva y el
-   `CHANGELOG.md`.
-2. Cuando quieras publicar, fusiónalo. Se crean el tag `vX.Y.Z` y la release de GitHub.
-3. A los pocos minutos, GitHub Actions adjunta a la release el `.pkg` de la aplicación de PS5. A
-   partir de ahí, los servidores la ofrecen a sus consolas, como mucho una hora después.
+## Publish a version
 
-4. También se publica en Docker Hub la imagen del servidor para `amd64` y `arm64`, con la página de
-   [docs/docker-hub.md](docs/docker-hub.md) y los cambios de cada versión. Si falla, repítelo en
+[release-please](https://github.com/googleapis/release-please) does it from the commits:
+
+1. When changes reach `main`, it opens or updates a pull request with the new version and `CHANGELOG.md`.
+2. When you want to publish, merge it. The `vX.Y.Z` tag and the GitHub release are created.
+3. A few minutes later, GitHub Actions attaches the PS5 app `.pkg` to the release. From then on, servers offer
+   it to their consoles, within an hour at most.
+4. The server image is also published on Docker Hub for `amd64` and `arm64`, with the page in
+   [docs/docker-hub.md](docs/docker-hub.md) and the changes in each version. If it fails, repeat it in
    **Actions > Docker Hub > Run workflow**.
 
-GitHub no lanza la CI en los pull requests creados con el token por defecto. Si `main` la exige, cierra
-y vuelve a abrir ese pull request a mano para que se ejecute.
+GitHub doesn't run the CI on pull requests created with the default token. If `main` requires it, close and
+reopen that pull request by hand so that it runs.
 
-La versión del proyecto es la de `package.json` en la raíz. De ella salen la que muestra el backend y
-la de la aplicación de PS5. Las de cada paquete interno no cambian.
+If you correct `CHANGELOG.md`, the notes of the releases already published are updated with it.
 
-## Añadir un tipo de origen
+The project version is the one in the root `package.json`. The backend and the PS5 app take theirs from it.
+The versions of the internal packages don't change.
 
-1. Crea `apps/backend/src/providers/<nombre>.ts` con una clase que implemente `SourceProvider`
-   ([types.ts](apps/backend/src/providers/types.ts)) y su esquema de configuración.
-2. Regístralo en [registry.ts](apps/backend/src/providers/registry.ts), indicando qué campos son
-   secretos para que se guarden cifrados.
-3. Añade su etiqueta y sus campos en `KINDS`, dentro de `apps/backend/panel/panel.js`.
-4. Pruébalo con un servidor real del protocolo, como hacen los tests de `apps/backend/test`.
+## Texts and translations
+
+Texts are written in Spanish where they are used, marked with `t`:
+
+```ts
+t`Versión ${version}`;
+```
+
+The translations use that same text as their key, with `{0}`, `{1}`… in place of the values:
+
+| Part      | Languages                                    | File                                  |
+| --------- | -------------------------------------------- | ------------------------------------- |
+| Store     | English, French, German, Italian, Portuguese | `apps/ps5-store/src/i18n/messages.ts` |
+| Server    | English                                      | `apps/backend/src/messages.ts`        |
+| Web panel | English                                      | `apps/backend/panel/english.js`       |
+
+If one is missing or left over, `npm test` says which. In a module-level constant of the store use `msg` and
+show it with `tr`, because the language can change while it is running.
+
+The documentation is also in both languages: if you change a page, change its other version too.
+
+## Add a type of source
+
+1. Create `apps/backend/src/providers/<name>.ts` with a class that implements `SourceProvider`
+   ([types.ts](apps/backend/src/providers/types.ts)) and its configuration schema.
+2. Register it in [registry.ts](apps/backend/src/providers/registry.ts), stating which fields are secret so
+   that they are stored encrypted.
+3. Add its label and fields to `KINDS`, in `apps/backend/panel/panel.js`.
+4. Test it with a real server for the protocol, as the tests in `apps/backend/test` do.

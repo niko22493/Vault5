@@ -1,5 +1,7 @@
 # Integración con la PS5
 
+[English](ps5-integration.md) | **Español**
+
 La tienda está escrita contra la API documentada de [ps5-react](https://github.com/JVK3R/ps5-react)
 0.2.0. La versión 0.1.0 se ha probado en una consola con **firmware 14.23, kstuff y ShadowMount+**:
 arranca, se conecta al servidor, descarga e instala un paquete pequeño de PS4. En la misma consola
@@ -94,6 +96,12 @@ Para cambiar el orden, sitúate en una descarga en espera y pulsa Triángulo: pa
 
 Mientras hay algo en marcha, la tienda pide a la consola que no entre en reposo. Las descargas se detienen al
 cerrar la tienda y continúan solas al abrirla. Una descarga en pausa sigue en pausa.
+
+### Idioma, sonidos y vibración
+
+En **Servidores > Ajustes de la tienda**. La tienda usa el idioma de la consola si es español, inglés, francés,
+alemán, italiano o portugués, y si no, inglés; puedes elegir otro. Las descripciones de los juegos se ven en el
+idioma en que las guardó tu servidor.
 
 ## Compilar
 
@@ -248,6 +256,8 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] Guardar en un disco USB (0.10.0): que la tienda lo encuentre en `/mnt/usb` o `/mnt/ext`, pueda escribir en
       él e instale desde ahí (`disks.ts`).
 - [ ] El límite de velocidad en la consola (0.10.0).
+- [ ] Los sonidos y la vibración del mando al navegar (0.11.0).
+- [ ] Que la tienda se abra en el idioma de la consola (0.11.0).
 - [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
 - [ ] Instalar una actualización y un DLC después de su juego.
 - [ ] Paquetes grandes, de varios GB.

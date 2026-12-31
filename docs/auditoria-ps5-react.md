@@ -1,5 +1,7 @@
 # Auditoría de `ps5-react`
 
+[English](ps5-react-audit.md) | **Español**
+
 Revisión hecha el 30 de diciembre de 2026 leyendo el código y la documentación de
 [JVK3R/ps5-react](https://github.com/JVK3R/ps5-react) (rama `main`, versión 0.2.0). Ese repositorio
 continúa el original de half144, que ya no está disponible. No se ha ejecutado nada en una consola.

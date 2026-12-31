@@ -1,186 +1,191 @@
 # Vault5
 
-Catálogo self-hosted para tus paquetes de PS4 y PS5, con una aplicación homebrew para la consola.
-El servidor corre en Docker, reúne los ficheros que tienes en tu NAS, en un FTP o en la web, y la PS5
-los descarga e instala con el mando.
+**English** | [Español](README.es.md)
 
-> **Estado: en desarrollo.** Se ha probado en una PS5 con firmware 14.23, kstuff-ng y ShadowMount+: se
-> instala como paquete, conecta con el servidor, y descarga e instala juegos. Las funciones más nuevas aún
-> no se han probado en la consola: la lista está en [docs/integracion-ps5.md](docs/integracion-ps5.md).
+Self-hosted catalogue for your PS4 and PS5 packages, with a homebrew app for the console. The server runs
+in Docker and gathers the files you keep on your NAS, an FTP server or the web. The PS5 downloads and
+installs them with the controller.
 
-Úsalo con copias de juegos que tengas derecho a usar. Vault5 no incluye contenido ni enlaces a él.
+> **Status: in development.** It has been tested on a PS5 with firmware 14.23, kstuff-ng and ShadowMount+: it
+> installs as a package, connects to the server, and downloads and installs games. The newest features have
+> not been tested on the console yet: see the list in [docs/ps5-integration.md](docs/ps5-integration.md).
 
-## Qué ofrece
+Use it with copies of games you have the right to use. Vault5 includes no content and no links to any.
 
-- **Descubrir:** destacados, tus colecciones, añadidos recientemente, mejor valorados y filas por género.
-- **Biblioteca:** cuadrícula de carátulas con búsqueda, orden y filtros por plataforma y género.
-- **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
-- **Favoritos y descargas:** cola con pausa, reanudación, comprobación del hash y espacio libre. Continúa
-  sola al volver a abrir la tienda y avisa al terminar. Puedes cambiar el orden, limitar la velocidad y
-  elegir el disco, también uno USB.
-- **Paquetes, imágenes y carpetas:** además de `.pkg`, admite `.ffpkg`, `.exfat` y juegos en carpeta, que
-  monta ShadowMount+.
-- **Juegos instalados:** marca los que ya tienes en la consola y los que tienen una versión más nueva en tu
-  servidor. Con ShadowMount+, muestra cuánto ocupan y los desinstala.
-- **Modo directo, en pruebas:** la consola instala mientras descarga, sin guardar antes el paquete.
-- **Actualizaciones y DLC:** se asocian a cada juego y eliges cuáles instalar.
-- **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
-  QR o con usuario y contraseña.
-- **Panel web:** orígenes, colecciones, edición de fichas con búsqueda opcional en PlayStation Store, e
-  instalaciones a distancia en una consola conectada.
-- **Cuentas con permisos:** límite de edad y juegos ocultos en cada una.
-- **Copias de seguridad:** a mano o programadas, y se restauran desde el panel.
-- **Escaneo automático:** los paquetes nuevos entran solos en el catálogo, y avisa de los que ya no están.
-- **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.
+## What it offers
 
-## Arquitectura
+- **Discover:** featured games, your collections, recently added, top rated and rows by genre.
+- **Library:** cover grid with results as you type, sorting, and filters by platform and genre.
+- **Game pages:** description, genre, year, score and a full-screen screenshot carousel.
+- **Favourites and downloads:** a queue with pause, resume, hash check and free space. It carries on by
+  itself when you reopen the store and notifies you when it finishes. You can change the order, limit the
+  speed and choose the drive, including a USB one.
+- **Packages, images and folders:** besides `.pkg`, it supports `.ffpkg`, `.exfat` and games in folders,
+  which ShadowMount+ mounts.
+- **Installed games:** marks the ones already on the console and those with a newer version on your server.
+  With ShadowMount+, it shows how much space they take and uninstalls them.
+- **Direct mode, experimental:** the console installs while downloading, without saving the package first.
+- **Updates and DLC:** linked to each game, so you choose which ones to install.
+- **Six languages:** the store is available in English, Spanish, French, German, Italian and Portuguese, and
+  the web panel in English and Spanish.
+- **Connects without typing addresses:** the console finds the server on your network and you sign in with a
+  QR code or with a username and password.
+- **Web panel:** sources, collections, game editing with optional lookup in PlayStation Store, and remote
+  installs on a connected console.
+- **Phone notifications:** when a new game arrives or an install finishes, through ntfy, Discord or your own
+  service.
+- **Statistics:** space per source, duplicate files and most installed games.
+- **Accounts with permissions:** an age limit and hidden games for each one.
+- **Backups:** by hand or scheduled, restored from the panel.
+- **Automatic scanning:** new packages enter the catalogue by themselves, and it tells you which are gone.
+- **Updates from the console:** the store announces each new version, downloads it and installs it.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph origenes [Tus orígenes]
+  subgraph sources [Your sources]
     HTTP[HTTP / HTTPS]
     SMB[SMB / Samba]
     FTP[FTP / FTPS / SFTP]
-    LOCAL[Carpeta local]
+    LOCAL[Local folder]
   end
-  origenes --> BACKEND[Backend en Docker<br/>API, catálogo y panel web]
-  NAVEGADOR[Tu navegador] -- administrar --> BACKEND
-  BACKEND -- "catálogo y descargas<br/>IP:puerto o HTTPS" --> TIENDA[Tienda en la PS5]
-  TIENDA --> INSTALADOR[Instalador intercambiable]
+  sources --> BACKEND[Backend in Docker<br/>API, catalogue and web panel]
+  BROWSER[Your browser] -- manage --> BACKEND
+  BACKEND -- "catalogue and downloads<br/>IP:port or HTTPS" --> STORE[Store on the PS5]
+  STORE --> INSTALLER[Replaceable installer]
 ```
 
-| Carpeta                  | Contenido                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `apps/backend`           | API REST con Fastify y SQLite, conectores de origen y panel web                                                      |
-| `apps/ps5-store`         | Aplicación para la PS5, escrita con React sobre `ps5-react`                                                          |
-| `apps/preview`           | Vista previa en el navegador, con servidor simulado y panel de pruebas                                               |
-| `packages/contracts`     | Tipos y validación que comparten el backend y la tienda                                                              |
-| `packages/ps5-react-web` | Versión para navegador de la parte de `@ps5-react/core` que usa la tienda                                            |
-| `docs`                   | [Servidor](docs/servidor.md), [PS5](docs/integracion-ps5.md) y [auditoría de ps5-react](docs/auditoria-ps5-react.md) |
+| Folder                   | Contents                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `apps/backend`           | REST API with Fastify and SQLite, source connectors and web panel                                       |
+| `apps/ps5-store`         | PS5 app, written in React on top of `ps5-react`                                                         |
+| `apps/preview`           | Browser preview, with a simulated server and a test panel                                               |
+| `packages/contracts`     | Types and validation shared by the backend and the store                                                |
+| `packages/ps5-react-web` | Browser version of the part of `@ps5-react/core` the store uses                                         |
+| `docs`                   | [Server](docs/server.md), [PS5](docs/ps5-integration.md) and [ps5-react audit](docs/ps5-react-audit.md) |
 
-La consola nunca ve las credenciales de tus orígenes: siempre descarga a través del backend.
+The console never sees the credentials of your sources: it always downloads through the backend.
 
-## Arrancar el servidor con Docker
+## Start the server with Docker
 
-Necesitas Docker con Compose. La imagen está en
-[Docker Hub](https://hub.docker.com/r/niko22493/vault5): en [docs/docker-hub.md](docs/docker-hub.md) tienes
-el `docker-compose.yml` para usarla sin clonar nada y todas las variables.
+You need Docker with Compose. The image is on [Docker Hub](https://hub.docker.com/r/niko22493/vault5):
+[docs/docker-hub.md](docs/docker-hub.md) has the `docker-compose.yml` to use it without cloning anything, and
+every variable.
 
-Para compilarla desde este repositorio:
+To build it from this repository:
 
-1. Copia la configuración de ejemplo:
+1. Copy the example configuration:
 
    ```sh
    cp .env.example .env
    ```
 
-2. En `.env`, escribe la contraseña del administrador en `VAULT5_ADMIN_PASSWORD` y, en
-   `VAULT5_SECRET_KEY`, un valor aleatorio como el que da este comando:
+2. In `.env`, write the administrator password in `VAULT5_ADMIN_PASSWORD` and, in `VAULT5_SECRET_KEY`, a
+   random value like the one this command prints:
 
    ```sh
    docker run --rm node:26-slim node -p "crypto.randomBytes(32).toString('hex')"
    ```
 
-3. Arranca:
+3. Start it:
 
    ```sh
    docker compose up -d --build
    ```
 
-4. Abre `http://IP-DEL-SERVIDOR:8787` y entra con el usuario `admin` y esa contraseña.
-5. En **Orígenes**, añade uno, pulsa **Probar** y luego **Escanear**. Los juegos aparecerán en
-   **Biblioteca**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su
-   ruta.
-6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, géneros y capturas. Envía los
-   ID y títulos a PlayStation Store: [más detalles](docs/servidor.md#fichas-de-los-juegos).
+4. Open `http://SERVER-IP:8787` and sign in with the user `admin` and that password.
+5. In **Sources**, add one, select **Test** and then **Scan**. The games will appear in **Library**. HTTP
+   sources can't be scanned, so there you add each game by its path.
+6. Select **Look up info** in **Library** to fill in descriptions, genres and screenshots. It sends the IDs
+   and titles to PlayStation Store: [more details](docs/server.md#game-info).
 
-En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, las cuentas, los DLC, copias de
-seguridad, actualizaciones y seguridad.
+[docs/server.md](docs/server.md) covers each type of source, accounts, DLC, notifications, backups, updates
+and security.
 
-## Instalar la aplicación en la PS5
+## Install the app on the PS5
 
-Descarga `Vault5-PS5-vX.Y.Z.pkg` de la
-[última versión](https://github.com/niko22493/Vault5/releases/latest) e instálalo como cualquier otro
-paquete. Es un fpkg nativo de PS5 para firmwares hasta el 14.42 y necesita un entorno homebrew que los
-admita, como kstuff-ng 1.06 o posterior.
+Download `Vault5-PS5-vX.Y.Z.pkg` from the
+[latest version](https://github.com/niko22493/Vault5/releases/latest) and install it like any other package.
+It is a native PS5 fpkg for firmware up to 14.42 and needs a homebrew environment that supports them, such as
+kstuff-ng 1.06 or later.
 
-Solo hay que hacerlo una vez: después, la propia tienda avisa de las versiones nuevas y las instala. Si
-usabas la carpeta `PPSA99105` de la 0.3.0 o anterior, bórrala antes. Todo esto se explica en
-[docs/integracion-ps5.md](docs/integracion-ps5.md#instalar-en-la-consola).
+You only do this once: after that, the store itself announces new versions and installs them. If you used the
+`PPSA99105` folder from 0.3.0 or earlier, delete it first. All of this is explained in
+[docs/ps5-integration.md](docs/ps5-integration.md#install-on-the-console).
 
-## Conectar la PS5
+## Connect the PS5
 
-Al abrir la tienda aparecen los servidores de tu red. Elige el tuyo y entra de una de estas dos formas:
+When you open the store, the servers on your network appear. Choose yours and sign in one of two ways:
 
-- **Código QR:** escanéalo con el móvil, inicia sesión y pulsa **Conectar**. También puedes escribir el
-  código a mano en **Consolas > Conectar consola**, en el panel web.
-- **Usuario y contraseña:** escríbelos con el mando.
+- **QR code:** scan it with your phone, sign in and select **Connect**. You can also type the code in
+  **Consoles > Connect console**, in the web panel.
+- **Username and password:** type them with the controller.
 
-Si no aparece, o si está detrás de un dominio, elige **Escribir la dirección**:
+If it doesn't appear, or if it is behind a domain, choose **Enter the address**:
 
-| Dónde está el servidor | Qué escribir          | Requisitos                                   |
-| ---------------------- | --------------------- | -------------------------------------------- |
-| En tu red local        | `192.168.1.20:8787`   | Misma red. Conviene fijar la IP en el router |
-| Detrás de un dominio   | `vault.midominio.com` | HTTPS mediante un proxy inverso              |
+| Where the server is   | What to enter        | Requirements                                       |
+| --------------------- | -------------------- | -------------------------------------------------- |
+| On your local network | `192.168.1.20:8787`  | Same network. Best to reserve the IP on the router |
+| Behind a domain       | `vault.mydomain.com` | HTTPS through a reverse proxy                      |
 
-Fuera de la red local solo se admite HTTPS. Puedes guardar varios servidores y cambiar entre ellos.
-Si pierdes una consola, desconéctala en el apartado **Consolas** del panel.
+Outside the local network only HTTPS is allowed. You can save several servers and switch between them. If you
+lose a console, disconnect it in the **Consoles** section of the panel.
 
-Para usar un dominio, apunta su DNS al servidor, define `VAULT5_DOMAIN` en `.env` y arranca con Caddy,
-que obtiene el certificado:
+To use a domain, point its DNS to the server, set `VAULT5_DOMAIN` in `.env` and start it with Caddy, which
+gets the certificate:
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
 ```
 
-## Vista previa en Windows, Linux y macOS
+## Preview on Windows, Linux and macOS
 
-Permite desarrollar y probar la tienda sin consola. Solo necesitas [Node.js](https://nodejs.org) 24 o
-posterior, y los pasos son iguales en los tres sistemas:
+Lets you develop and try the store without a console. You only need [Node.js](https://nodejs.org) 24 or later,
+and the steps are the same on all three systems:
 
 ```sh
 npm ci
 npm run preview
 ```
 
-Abre <http://localhost:5173>. Los cambios en el código se ven al guardar. A la derecha tienes un panel
-para simular cortes de red, latencia, errores de descarga, hash incorrecto, falta de espacio, juegos ya
-instalados y fallos del instalador.
+Open <http://localhost:5173>. Code changes show up when you save. On the right there is a panel to simulate
+network drops, latency, download errors, wrong hashes, lack of space, already installed games and installer
+failures.
 
-| Mando    | Teclado   | Mando     | Teclado |
-| -------- | --------- | --------- | ------- |
-| Cruceta  | Flechas   | L1 / R1   | Q / E   |
-| Equis    | Intro     | L2        | Z       |
-| Círculo  | Retroceso | Options   | O       |
-| Cuadrado | F         | Triángulo | T       |
+| Controller | Keyboard  | Controller | Keyboard |
+| ---------- | --------- | ---------- | -------- |
+| D-pad      | Arrows    | L1 / R1    | Q / E    |
+| Cross      | Enter     | L2 / R2    | Z / C    |
+| Circle     | Backspace | Options    | O        |
+| Square     | F         | Triangle   | T        |
 
-También puedes conectar un DualSense por USB o Bluetooth y pulsar cualquier botón.
+You can also connect a DualSense by USB or Bluetooth and press any button.
 
-Para probar contra tu servidor en lugar del simulado, añade
-`VAULT5_CORS_ORIGINS=http://localhost:5173` a su `.env`, reinícialo y conéctalo desde **Servidores**.
+To test against your own server instead of the simulated one, add
+`VAULT5_CORS_ORIGINS=http://localhost:5173` to its `.env`, restart it and connect from **Servers**.
 
-Esta vista previa dibuja con el navegador, así que puede haber diferencias con la consola. La nativa
-de `ps5-react` usa el motor real y funciona en macOS, Linux y Windows con WSL 2:
-[cómo usarla](docs/integracion-ps5.md#vista-previa-nativa).
+This preview draws with the browser, so there may be differences from the console. The native one in
+`ps5-react` uses the real engine and works on macOS, Linux and Windows with WSL 2:
+[how to use it](docs/ps5-integration.md#native-preview).
 
-## Desarrollo
+## Development
 
 ```sh
-npm run backend    # Backend sin Docker, con recarga. Lee .env
+npm run backend    # Backend without Docker, with reload. Reads .env
 npm test           # Tests
-npm run check      # Lint, tipos, tests y compilación
+npm run check      # Lint, types, tests and build
 ```
 
-Los commits siguen Conventional Commits y las versiones, SemVer: `fix:` sube el parche y `feat:`, la
-versión menor. El `CHANGELOG.md` y los tags `vX.Y.Z` son automáticos. La guía completa, incluida la
-primera subida a GitHub, está en [CONTRIBUTING.md](CONTRIBUTING.md).
+Commits follow Conventional Commits, in English and Spanish, and versions follow SemVer: `fix:` bumps the
+patch and `feat:` the minor version. `CHANGELOG.md` and the `vX.Y.Z` tags are automatic. The full guide,
+including how to translate, is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licencia
+## License
 
-[GPL-3.0-or-later](LICENSE), la misma que `ps5-react`, con el que se combina la aplicación. Si
-redistribuyes la aplicación compilada, conserva esta atribución: «PS5 React — created by half144 and
-PS5 React contributors». La tipografía Inter usa la
-[SIL Open Font License](apps/ps5-store/src/assets/OFL.txt).
+[GPL-3.0-or-later](LICENSE), the same as `ps5-react`, which the app is combined with. If you redistribute the
+compiled app, keep this attribution: “PS5 React — created by half144 and PS5 React contributors”. The Inter
+typeface uses the [SIL Open Font License](apps/ps5-store/src/assets/OFL.txt).
 
-PlayStation, PS4, PS5 y sus logotipos son marcas de Sony Interactive Entertainment y no están cubiertos
-por esta licencia. Se usan solo para indicar la consola de cada juego. Vault5 no tiene relación con Sony.
+PlayStation, PS4, PS5 and their logos are trademarks of Sony Interactive Entertainment and are not covered by
+this license. They are only used to show each game's console. Vault5 has no relationship with Sony.
