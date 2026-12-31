@@ -97,9 +97,9 @@ function JobRow(props: {
       }}
     >
       {cover === null ? (
-        <Artwork url={null} title={job.title} {...COVER} corner={8} />
+        <Artwork url={null} title={job.title} {...COVER} corner={0} />
       ) : (
-        <BoxArt {...cover} title={job.title} width={COVER.width} corner={8} />
+        <BoxArt {...cover} title={job.title} width={COVER.width} />
       )}
       <View style={{ flex: 1, gap: 10 }}>
         <View style={{ flexDirection: 'row', gap: 16 }}>

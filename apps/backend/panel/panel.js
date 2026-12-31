@@ -180,7 +180,11 @@ const cover = (game) =>
   h(
     'span',
     { class: `cover ${game.platform}` },
-    h('span', { class: 'band' }, platformName(game.platform)),
+    h(
+      'span',
+      { class: 'band' },
+      h('img', { src: `/admin/${game.platform}.svg`, alt: platformName(game.platform) }),
+    ),
     game.coverPath
       ? h('img', { src: game.coverPath, alt: '', loading: 'lazy' })
       : h('span', { class: 'untitled' }, game.title),

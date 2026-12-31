@@ -52,6 +52,8 @@ const PANEL_FILES: Record<string, string> = {
   'panel.css': 'text/css; charset=utf-8',
   'panel.js': 'text/javascript; charset=utf-8',
   'inter.ttf': 'font/ttf',
+  'ps4.svg': 'image/svg+xml',
+  'ps5.svg': 'image/svg+xml',
 };
 
 const text = (max: number) => z.string().trim().max(max);

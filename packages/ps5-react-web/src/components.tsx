@@ -149,7 +149,8 @@ export function Text({ style, numberOfLines, children }: TextProps): ReactElemen
 }
 
 export interface ImageProps {
-  source: { uri: string };
+  /** Una dirección, o una imagen importada, que va dentro de la aplicación. */
+  source: string | { uri: string };
   style?: StyleProp;
   resizeMode?: 'cover' | 'contain' | 'stretch';
   /** En la consola la dibuja la GPU por debajo de lo demás, y así fundirla cuesta muy poco. */
@@ -162,7 +163,7 @@ export function Image({ source, style, resizeMode = 'cover', onLoad, onError }: 
   return (
     <img
       alt=""
-      src={source.uri}
+      src={typeof source === 'string' ? source : source.uri}
       draggable={false}
       style={{ ...toCss(style), objectFit: resizeMode === 'stretch' ? 'fill' : resizeMode }}
       onLoad={onLoad}

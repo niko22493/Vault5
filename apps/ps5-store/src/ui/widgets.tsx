@@ -14,6 +14,7 @@ import {
   type StyleProp,
 } from '@ps5-react/core';
 import { useEffect, useState, type ReactNode } from 'react';
+import { PLATFORM_LOGOS } from '../assets.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
 import type { Platform } from '@vault5/contracts';
@@ -57,7 +58,8 @@ export function Ring({ corner, inset = 0 }: { corner: number; inset?: number }) 
         top: edge,
         right: edge,
         bottom: edge,
-        borderRadius: corner === radius.pill ? corner : corner + RING_GAP,
+        // Una esquina recta sigue siéndolo; una pastilla ya es todo lo redonda que puede ser.
+        borderRadius: corner === 0 || corner === radius.pill ? corner : corner + RING_GAP,
         borderGradient: {
           type: 'radial',
           width: 3,
@@ -233,20 +235,15 @@ export function Score({ value }: { value: number }) {
   );
 }
 
-/** Imagen con esquinas redondeadas. Si falta o falla, muestra el título sobre gris. */
+/** Imagen con esquinas redondeadas, salvo con `corner` 0. Si falta o falla, muestra el título sobre gris. */
 export function Artwork(props: {
   url: string | null;
   title: string;
   width: number;
   height: number;
   corner?: number;
-  /** Debajo de la franja de la caja solo se redondean las esquinas de abajo. */
-  boxed?: boolean;
 }) {
-  const { url, title, width, height, corner = radius.cover, boxed = false } = props;
-  const corners = boxed
-    ? { borderBottomLeftRadius: corner, borderBottomRightRadius: corner }
-    : { borderRadius: corner };
+  const { url, title, width, height, corner = radius.cover } = props;
   const [broken, setBroken] = useState<string | null>(null);
   const missing = url === null || broken === url;
   return (
@@ -254,7 +251,7 @@ export function Artwork(props: {
       style={{
         width,
         height,
-        ...corners,
+        borderRadius: corner,
         overflow: 'hidden',
         backgroundColor: color.raised,
         justifyContent: 'center',
@@ -275,7 +272,7 @@ export function Artwork(props: {
       ) : (
         <Image
           source={{ uri: url }}
-          style={{ width, height, ...corners }}
+          style={{ width, height, borderRadius: corner }}
           onError={() => setBroken(url)}
         />
       )}
@@ -283,24 +280,22 @@ export function Artwork(props: {
   );
 }
 
-const BAND = {
-  ps4: { background: '#0b57b0', ink: '#ffffff' },
-  ps5: { background: '#f5f5f6', ink: '#000000' },
-} as const;
+const BAND = { ps4: '#0b57b0', ps5: '#f5f5f6' } as const;
 
 export const coverHeight = (width: number) => Math.round((width * 4) / 3);
 
-/** Carátula con la franja de la consola arriba, como la caja del juego. */
+/** Carátula con la franja de la consola arriba y esquinas rectas, como la caja del juego. */
 export function BoxArt(props: {
   url: string | null;
   title: string;
   platform: Platform;
   width: number;
-  corner?: number;
 }) {
-  const { url, title, platform, width, corner = radius.cover } = props;
+  const { url, title, platform, width } = props;
   const height = coverHeight(width);
-  const band = Math.round(width * 0.14);
+  const band = Math.round(width * 0.17);
+  // En una miniatura no cabe ninguno: basta el color.
+  const logo = PLATFORM_LOGOS[platform].find((item) => item.height <= width * 0.1);
   return (
     <View style={{ width, height }}>
       <View
@@ -309,19 +304,14 @@ export function BoxArt(props: {
           height: band,
           paddingLeft: Math.round(width * 0.06),
           justifyContent: 'center',
-          borderTopLeftRadius: corner,
-          borderTopRightRadius: corner,
-          backgroundColor: BAND[platform].background,
+          backgroundColor: BAND[platform],
         }}
       >
-        {/* En una miniatura basta el color. */}
-        {width < 140 ? null : (
-          <Text style={[width < 300 ? type.band : type.strong, { color: BAND[platform].ink }]}>
-            {PLATFORM_LABEL[platform]}
-          </Text>
+        {logo === undefined ? null : (
+          <Image source={logo.source} style={{ width: logo.width, height: logo.height }} />
         )}
       </View>
-      <Artwork boxed url={url} title={title} width={width} height={height - band} corner={corner} />
+      <Artwork url={url} title={title} width={width} height={height - band} corner={0} />
     </View>
   );
 }

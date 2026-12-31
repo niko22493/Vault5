@@ -171,3 +171,6 @@ primera subida a GitHub, está en [CONTRIBUTING.md](CONTRIBUTING.md).
 redistribuyes la aplicación compilada, conserva esta atribución: «PS5 React — created by half144 and
 PS5 React contributors». La tipografía Inter usa la
 [SIL Open Font License](apps/ps5-store/src/assets/OFL.txt).
+
+PlayStation, PS4, PS5 y sus logotipos son marcas de Sony Interactive Entertainment y no están cubiertos
+por esta licencia. Se usan solo para indicar la consola de cada juego. Vault5 no tiene relación con Sony.

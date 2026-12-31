@@ -29,7 +29,6 @@ export const type = {
   strong: { fontFamily: inter, fontSize: 25, lineHeight: 34, fontWeight: 700, color: color.text },
   body: { fontFamily: inter, fontSize: 25, lineHeight: 38, color: color.text },
   label: { fontFamily: inter, fontSize: 25, lineHeight: 32, color: color.text },
-  band: { fontFamily: inter, fontSize: 22, lineHeight: 28, fontWeight: 700, color: color.text },
   small: { fontFamily: inter, fontSize: 22, lineHeight: 30, color: color.muted },
 } as const satisfies Record<string, Style>;
 

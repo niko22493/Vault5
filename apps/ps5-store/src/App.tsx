@@ -19,6 +19,7 @@ import {
 } from './services.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
 import { SlideIn } from './ui/motion.tsx';
+import { Splash } from './ui/Splash.tsx';
 import { color, radius, screen, type } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
 
@@ -68,6 +69,7 @@ function Store() {
     side: 0,
   });
   const [open, setOpen] = useState<GameSummary | null>(null);
+  const [started, setStarted] = useState(false);
   const { update, error } = useUpdater();
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
   const [updating, setUpdating] = useState(error !== null);
@@ -81,6 +83,8 @@ function Store() {
   const discover = useMemo(() => client && new Loader(() => client.discover()), [client]);
   const catalog = useMemo(() => client && new Catalog(client), [client]);
   useEffect(() => void catalog?.reload(), [catalog]);
+  // Se pide ya, y no al mostrar la sección, para aprovechar la pantalla de inicio.
+  useEffect(() => void discover?.reload(), [discover]);
   useEffect(() => {
     if (client) void updater.check(client);
   }, [client, updater]);
@@ -89,6 +93,8 @@ function Store() {
     () => (client && activeId !== null ? link.connect(client, activeId) : undefined),
     [client, activeId, link],
   );
+
+  if (!started) return <Splash onEnd={() => setStarted(true)} />;
 
   // Sin servidor solo tienen sentido la cola y los servidores.
   const section: Section = client || chosen === 'queue' ? chosen : 'servers';

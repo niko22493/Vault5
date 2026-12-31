@@ -2,7 +2,7 @@ import type { GameSummary } from '@vault5/contracts';
 import { Pressable, Text, View } from '@ps5-react/core';
 import { memo } from 'react';
 import { formatBytes } from '../domain/format.ts';
-import { color, radius, type } from './theme.ts';
+import { color, type } from './theme.ts';
 import { BoxArt, Ring, Score, coverHeight, useFocused } from './widgets.tsx';
 
 /** Alto de lo que va bajo la carátula: género, dos líneas de título y tamaño. */
@@ -31,7 +31,7 @@ export const GameCard = memo(function GameCard(props: {
     >
       <View style={{ width, height: coverHeight(width) }}>
         <BoxArt url={props.coverUrl} title={game.title} platform={game.platform} width={width} />
-        {focused ? <Ring corner={radius.cover} /> : null}
+        {focused ? <Ring corner={0} /> : null}
       </View>
       <View style={{ height: CARD_TEXT_HEIGHT, paddingTop: 14 }}>
         <Text numberOfLines={1} style={[type.small, { color: color.subtle }]}>
