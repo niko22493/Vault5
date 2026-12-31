@@ -12,6 +12,7 @@ import {
   type SourceProvider,
   type SourceStat,
 } from './types.ts';
+import { t } from '../i18n.ts';
 
 const MAX_REDIRECTS = 5;
 const HEADERS_TIMEOUT_MS = 20_000;
@@ -19,10 +20,13 @@ const HEADERS_TIMEOUT_MS = 20_000;
 const RESERVED_HEADERS = ['host', 'range', 'connection', 'content-length', 'accept-encoding'];
 
 export const httpConfigSchema = z.object({
-  baseUrl: z.url({ protocol: /^https?$/ }).refine((value) => {
-    const url = new URL(value);
-    return url.username === '' && url.password === '';
-  }, 'Las credenciales van en las cabeceras, no en la URL.'),
+  baseUrl: z.url({ protocol: /^https?$/ }).refine(
+    (value) => {
+      const url = new URL(value);
+      return url.username === '' && url.password === '';
+    },
+    { error: () => t`Las credenciales van en las cabeceras, no en la URL.` },
+  ),
   headers: z
     .record(
       z.string().regex(/^[A-Za-z0-9-]{1,128}$/),
@@ -34,7 +38,7 @@ export const httpConfigSchema = z.object({
     .refine(
       (headers) =>
         Object.keys(headers).every((key) => !RESERVED_HEADERS.includes(key.toLowerCase())),
-      `No se pueden fijar estas cabeceras: ${RESERVED_HEADERS.join(', ')}.`,
+      { error: () => t`No se pueden fijar estas cabeceras: ${RESERVED_HEADERS.join(', ')}.` },
     )
     .default({}),
 });
@@ -44,9 +48,9 @@ export type HttpConfig = z.infer<typeof httpConfigSchema>;
  * Los orígenes de la LAN son legítimos aquí, pero las direcciones de enlace
  * local no: en la nube dan acceso a los metadatos y credenciales de la máquina.
  */
-async function assertAllowedTarget(url: URL): Promise<void> {
+export async function assertAllowedTarget(url: URL): Promise<void> {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new SourceError('FORBIDDEN_TARGET', 'Solo se admiten direcciones HTTP y HTTPS.');
+    throw new SourceError('FORBIDDEN_TARGET', t`Solo se admiten direcciones HTTP y HTTPS.`);
   }
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = isIP(host)
@@ -54,7 +58,7 @@ async function assertAllowedTarget(url: URL): Promise<void> {
     : (await lookup(host, { all: true })).map(({ address }) => address);
   const linkLocal = /^(169\.254\.|fe[89ab][0-9a-f]:|::ffff:169\.254\.|::ffff:a9fe:)/i;
   if (addresses.some((address) => linkLocal.test(address))) {
-    throw new SourceError('FORBIDDEN_TARGET', 'La dirección de destino no está permitida.');
+    throw new SourceError('FORBIDDEN_TARGET', t`La dirección de destino no está permitida.`);
   }
 }
 
@@ -71,14 +75,14 @@ export class HttpProvider implements SourceProvider {
     const response = await this.request(this.base, {});
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403) this.assertOk(response);
-    return `El servidor responde (HTTP ${response.status}).`;
+    return t`El servidor responde (HTTP ${response.status}).`;
   }
 
   list(): Promise<SourceEntry[]> {
     return Promise.reject(
       new SourceError(
         'UNSUPPORTED',
-        'HTTP no permite listar carpetas. Añade cada juego indicando su ruta.',
+        t`HTTP no permite listar carpetas. Añade cada juego indicando su ruta.`,
       ),
     );
   }
@@ -110,7 +114,7 @@ export class HttpProvider implements SourceProvider {
     try {
       this.assertOk(response);
       if (range && !response.headers.get('content-range')?.startsWith(`bytes ${range.start}-`)) {
-        throw new SourceError('PROTOCOL', 'El servidor remoto ignoró el rango solicitado.');
+        throw new SourceError('PROTOCOL', t`El servidor remoto ignoró el rango solicitado.`);
       }
       if (response.body === null) return Readable.from([]);
     } catch (error) {
@@ -145,7 +149,7 @@ export class HttpProvider implements SourceProvider {
         });
       } catch (error) {
         if (controller.signal.aborted) {
-          throw new SourceError('UNREACHABLE', `${url.host} tardó demasiado en responder.`);
+          throw new SourceError('UNREACHABLE', t`${url.host} tardó demasiado en responder.`);
         }
         throw toSourceError(error, url.host);
       } finally {
@@ -157,21 +161,21 @@ export class HttpProvider implements SourceProvider {
       await response.body?.cancel();
       const next = new URL(location, url);
       if (url.protocol === 'https:' && next.protocol === 'http:') {
-        throw new SourceError('FORBIDDEN_TARGET', 'El servidor redirige de HTTPS a HTTP.');
+        throw new SourceError('FORBIDDEN_TARGET', t`El servidor redirige de HTTPS a HTTP.`);
       }
       url = next;
     }
-    throw new SourceError('PROTOCOL', 'El servidor remoto redirige demasiadas veces.');
+    throw new SourceError('PROTOCOL', t`El servidor remoto redirige demasiadas veces.`);
   }
 
   private assertOk(response: Response): void {
     if (response.ok) return;
     if (response.status === 401 || response.status === 403) {
-      throw new SourceError('AUTH', 'El servidor remoto rechazó las credenciales.');
+      throw new SourceError('AUTH', t`El servidor remoto rechazó las credenciales.`);
     }
     if (response.status === 404 || response.status === 410) {
-      throw new SourceError('NOT_FOUND', 'El fichero no existe en el servidor remoto.');
+      throw new SourceError('NOT_FOUND', t`El fichero no existe en el servidor remoto.`);
     }
-    throw new SourceError('PROTOCOL', `El servidor remoto respondió HTTP ${response.status}.`);
+    throw new SourceError('PROTOCOL', t`El servidor remoto respondió HTTP ${response.status}.`);
   }
 }

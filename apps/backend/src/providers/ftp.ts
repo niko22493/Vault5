@@ -10,6 +10,7 @@ import {
   type SourceProvider,
   type SourceStat,
 } from './types.ts';
+import { t } from '../i18n.ts';
 
 const TIMEOUT_MS = 30_000;
 
@@ -35,8 +36,8 @@ export class FtpProvider implements SourceProvider {
 
   async check(): Promise<string> {
     const entries = await this.list('');
-    const secure = this.config.security === 'none' ? 'sin cifrar' : 'cifrada';
-    return `Conexión ${secure} correcta: ${entries.length} elementos en la carpeta.`;
+    const secure = this.config.security === 'none' ? t`sin cifrar` : t`cifrada`;
+    return t`Conexión ${secure} correcta: ${entries.length} elementos en la carpeta.`;
   }
 
   list(path: string): Promise<SourceEntry[]> {
@@ -95,7 +96,7 @@ export class FtpProvider implements SourceProvider {
         if (finished) return;
         finished = true;
         if (Number.isFinite(remaining)) {
-          output.destroy(new SourceError('PROTOCOL', 'El fichero terminó antes de lo esperado.'));
+          output.destroy(new SourceError('PROTOCOL', t`El fichero terminó antes de lo esperado.`));
         } else {
           output.end();
         }
@@ -143,9 +144,9 @@ export class FtpProvider implements SourceProvider {
 
   private translate(error: unknown): SourceError {
     if (error instanceof FTPError) {
-      if (error.code === 530) return new SourceError('AUTH', 'Usuario o contraseña incorrectos.');
-      if (error.code === 550) return new SourceError('NOT_FOUND', 'La ruta no existe en el FTP.');
+      if (error.code === 530) return new SourceError('AUTH', t`Usuario o contraseña incorrectos.`);
+      if (error.code === 550) return new SourceError('NOT_FOUND', t`La ruta no existe en el FTP.`);
     }
-    return toSourceError(error, `el FTP ${this.config.host}`);
+    return toSourceError(error, t`el FTP ${this.config.host}`);
   }
 }

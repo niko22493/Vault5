@@ -8,6 +8,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { z } from 'zod';
 import { ApiError, notFound } from './errors.ts';
 import type { ByteRange } from './providers/types.ts';
+import { t, type Language } from './i18n.ts';
 
 const REPOSITORY = 'niko22493/Vault5';
 const LATEST = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
@@ -41,6 +42,14 @@ export interface StoreRelease {
   url: string;
 }
 
+/** Cada novedad está escrita como «inglés / español». Las anteriores a la 0.11, solo en español. */
+export const notesIn = (notes: string[], language: Language): string[] =>
+  notes.map((note) => {
+    const [english = note, spanish] = note.split(' / ');
+    const text = language === 'es' ? (spanish ?? english) : english;
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  });
+
 /** Las novedades del CHANGELOG, sin enlaces, ámbitos ni marcas: en la tele solo se lee texto. */
 export function plainNotes(body: string): string[] {
   return body
@@ -54,10 +63,9 @@ export function plainNotes(body: string): string[] {
         .replace(/^\*\*[^*]+:\*\*\s*/, '')
         .replace(/[*`_]{1,2}/g, '')
         .trim()
-        .slice(0, 200),
+        .slice(0, 400),
     )
     .filter(Boolean)
-    .map((line) => line.charAt(0).toUpperCase() + line.slice(1))
     .slice(0, MAX_NOTES);
 }
 
@@ -122,7 +130,7 @@ export class StoreUpdates {
       this.failure = new ApiError(
         502,
         'UPDATE_UNAVAILABLE',
-        'El servidor no ha podido consultar las versiones en GitHub.',
+        t`El servidor no ha podido consultar las versiones en GitHub.`,
         error,
       );
     }
@@ -174,7 +182,7 @@ export class StoreUpdates {
       throw new ApiError(
         502,
         'UPDATE_UNAVAILABLE',
-        'El servidor no ha podido descargar la actualización de GitHub.',
+        t`El servidor no ha podido descargar la actualización de GitHub.`,
         error,
       );
     }
@@ -190,7 +198,7 @@ export class StoreUpdates {
     read: (range: ByteRange | null) => Readable;
   }> {
     const target = await this.check();
-    if (target?.version !== version) throw notFound('La actualización');
+    if (target?.version !== version) throw notFound(t`La actualización`);
     await this.prepare(target);
     const path = this.pathOf(target);
     return { release: target, read: (range) => createReadStream(path, range ?? {}) };

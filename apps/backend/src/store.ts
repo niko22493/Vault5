@@ -14,6 +14,7 @@ import {
 import { hashToken, newToken, type SecretBox } from './crypto.ts';
 import { imageRatio } from './pkg-metadata.ts';
 import { providerFor, type SourceKind } from './providers/registry.ts';
+import { t } from './i18n.ts';
 
 /**
  * Cada elemento lleva la base de datos a la versión siguiente. Solo se añaden al final: las bases
@@ -139,6 +140,9 @@ export const MIGRATIONS = [
      game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
      PRIMARY KEY (collection_id, game_id)
    ) STRICT;`,
+  `ALTER TABLE addons ADD COLUMN sha256 TEXT;
+   ALTER TABLE addons ADD COLUMN integrity TEXT NOT NULL DEFAULT 'unverified';
+   ALTER TABLE games ADD COLUMN installs INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type UserRole = 'admin' | 'user';
@@ -211,13 +215,33 @@ export interface StoredAddon extends PackageFile {
   titleId: string | null;
   version: string | null;
   sizeBytes: number | null;
+  sha256: string | null;
+  integrity: IntegrityState;
   addedAt: string;
 }
 
-export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt' | 'missing' | 'format'>;
-export type AddonChanges = Partial<
-  Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes'>
+export type NewAddon = Omit<
+  StoredAddon,
+  'id' | 'addedAt' | 'missing' | 'format' | 'sha256' | 'integrity'
 >;
+export type AddonChanges = Partial<
+  Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes' | 'sha256' | 'integrity'>
+>;
+
+/** Lo que hace falta de cada fichero del catálogo para las estadísticas. */
+export interface StoredFile {
+  id: string;
+  sourceId: string;
+  path: string;
+  kind: AddonKind | 'game';
+  /** El juego al que se asocia una actualización o un DLC. */
+  gameId: string | null;
+  title: string;
+  titleId: string | null;
+  version: string | null;
+  platform: Platform | null;
+  sizeBytes: number | null;
+}
 
 export interface Game extends PackageFile {
   title: string;
@@ -328,6 +352,8 @@ const ADDON_COLUMNS = {
   title: 'title',
   version: 'version',
   sizeBytes: 'size_bytes',
+  sha256: 'sha256',
+  integrity: 'integrity',
 } as const satisfies Record<keyof AddonChanges, string>;
 
 const GAME_ORDER: Record<GameSort, string> = {
@@ -387,6 +413,8 @@ function toAddon(row: Row): StoredAddon {
     titleId: row.title_id as string | null,
     version: row.version as string | null,
     sizeBytes: row.size_bytes as number | null,
+    sha256: row.sha256 as string | null,
+    integrity: row.integrity as IntegrityState,
     addedAt: row.added_at as string,
     missing: row.missing === 1,
   };
@@ -412,12 +440,16 @@ function visibleTo(viewer: Viewer): { sql: string; params: SQLInputValue[] } {
   };
 }
 
+/** Sin mayúsculas ni acentos: con el mando se busca «cartografos», no «Cartógrafos». */
+const plain = (text: unknown) =>
+  typeof text === 'string' ? text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase() : null;
+
 const byVersion = (a: string | null, b: string | null) => compareVersions(a ?? '', b ?? '');
 
 function migrate(db: DatabaseSync): void {
   const current = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
   if (current > MIGRATIONS.length) {
-    throw new Error('La base de datos es de una versión de Vault5 más reciente que esta.');
+    throw new Error(t`La base de datos es de una versión de Vault5 más reciente que esta.`);
   }
   for (const [offset, sql] of MIGRATIONS.slice(current).entries()) {
     db.exec(`BEGIN; ${sql} PRAGMA user_version = ${current + offset + 1}; COMMIT;`);
@@ -445,6 +477,7 @@ export class Store {
       db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       // La usa una migración, para las carátulas que ya estaban guardadas.
       db.function('image_ratio', (data) => imageRatio(data as Uint8Array));
+      db.function('plain', { deterministic: true }, plain);
       migrate(db);
       return db;
     } catch (error) {
@@ -645,8 +678,8 @@ export class Store {
     const where: string[] = [];
     const params: SQLInputValue[] = [];
     if (query.search !== '') {
-      where.push(`(title LIKE ? ESCAPE '\\' OR title_id LIKE ? ESCAPE '\\')`);
-      const pattern = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
+      where.push(`(plain(title) LIKE ? ESCAPE '\\' OR title_id LIKE ? ESCAPE '\\')`);
+      const pattern = `%${(plain(query.search) ?? '').replace(/[\\%_]/g, '\\$&')}%`;
       params.push(pattern, pattern);
     }
     if (query.platform !== null) {
@@ -762,6 +795,44 @@ export class Store {
       path: row.path as string,
       format: row.format as GameFormat,
       missing: row.missing === 1,
+    }));
+  }
+
+  /** Todo lo que está en su origen. */
+  listStored(): StoredFile[] {
+    return this.all(
+      `SELECT id, source_id, path, 'game' AS kind, NULL AS game_id, title, title_id, version,
+         platform, size_bytes FROM games WHERE missing = 0
+       UNION ALL SELECT id, source_id, path, kind, game_id, title, title_id, version,
+         NULL, size_bytes FROM addons WHERE missing = 0 ORDER BY title COLLATE NOCASE, path`,
+    ).map((row) => ({
+      id: row.id as string,
+      sourceId: row.source_id as string,
+      path: row.path as string,
+      kind: row.kind as StoredFile['kind'],
+      gameId: row.game_id as string | null,
+      title: row.title as string,
+      titleId: row.title_id as string | null,
+      version: row.version as string | null,
+      platform: row.platform as Platform | null,
+      sizeBytes: row.size_bytes as number | null,
+    }));
+  }
+
+  /** Cuenta una instalación terminada en una consola. */
+  countInstall(gameId: string): void {
+    this.run('UPDATE games SET installs = installs + 1 WHERE id = ?', gameId);
+  }
+
+  mostInstalled(limit: number): { id: string; title: string; installs: number }[] {
+    return this.all(
+      `SELECT id, title, installs FROM games WHERE installs > 0
+       ORDER BY installs DESC, title COLLATE NOCASE LIMIT ?`,
+      limit,
+    ).map((row) => ({
+      id: row.id as string,
+      title: row.title as string,
+      installs: Number(row.installs),
     }));
   }
 
@@ -1128,8 +1199,7 @@ export class Store {
         secrets = JSON.parse(this.box.decrypt(row.secrets as string)) as Record<string, unknown>;
       } catch {
         throw new Error(
-          `No se pueden descifrar las credenciales de «${row.name as string}». ` +
-            '¿Ha cambiado VAULT5_SECRET_KEY?',
+          t`No se pueden descifrar las credenciales de «${row.name as string}». ¿Ha cambiado VAULT5_SECRET_KEY?`,
         );
       }
     }

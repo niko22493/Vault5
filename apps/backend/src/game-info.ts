@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import type { ImageData } from './store.ts';
+import { t, type Language } from './i18n.ts';
 
 export interface GameInfo {
   title: string;
@@ -48,13 +49,19 @@ interface Region {
 const SPAIN: Region = { country: 'ES', language: 'es' };
 const MEXICO: Region = { country: 'MX', language: 'es' };
 const USA: Region = { country: 'US', language: 'en' };
+const UK: Region = { country: 'GB', language: 'en' };
+/** Dónde se busca para cada idioma, por orden: una tienda europea y una americana. */
+const REGIONS: Record<Language, [Region, Region, ...Region[]]> = {
+  es: [SPAIN, MEXICO, USA],
+  en: [UK, USA],
+};
 /** Cada tienda solo conoce los juegos de su región, que es la primera letra del ID de contenido. */
-const HOME_REGIONS: Record<string, Region> = {
-  E: SPAIN,
-  U: MEXICO,
+const homeRegions = ([europe, america]: [Region, Region, ...Region[]]): Record<string, Region> => ({
+  E: europe,
+  U: america,
   J: { country: 'JP', language: 'ja' },
   H: { country: 'HK', language: 'en' },
-};
+});
 
 const CONTENT_ID = /[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}/;
 const TITLE_ID = /^[A-Z]{4}\d{5}$/;
@@ -192,15 +199,17 @@ async function readLimited(response: Response, maxBytes: number): Promise<Buffer
  */
 export class PlayStationInfoProvider implements GameInfoProvider {
   private readonly fetch: typeof fetch;
+  private readonly regions: [Region, Region, ...Region[]];
 
-  constructor(fetchImpl: typeof fetch = fetch) {
+  constructor(fetchImpl: typeof fetch = fetch, language: Language = 'es') {
     this.fetch = fetchImpl;
+    this.regions = REGIONS[language];
   }
 
   async find(game: GameIdentity, signal: AbortSignal): Promise<GameInfo | null> {
     const { contentId, titleId, title } = game;
-    const home = HOME_REGIONS[contentId?.[0] ?? ''];
-    const regions = [...new Set([...(home ? [home] : []), SPAIN, MEXICO, USA])];
+    const home = homeRegions(this.regions)[contentId?.[0] ?? ''];
+    const regions = [...new Set([...(home ? [home] : []), ...this.regions])];
 
     if (contentId !== null) {
       for (const region of regions) {
@@ -241,7 +250,7 @@ export class PlayStationInfoProvider implements GameInfoProvider {
     const page = /store\.playstation\.com\/([a-z]{2})-([a-z]{2})\//i.exec(query);
     const region = page
       ? { language: String(page[1]).toLowerCase(), country: String(page[2]).toUpperCase() }
-      : SPAIN;
+      : this.regions[0];
     const concept = /\/concept\/(\d+)/.exec(query)?.[1];
     const id = query.trim().toUpperCase();
     const contentId = concept
@@ -375,12 +384,12 @@ export class PlayStationInfoProvider implements GameInfoProvider {
     const response = await this.request(url, signal);
     if (response.status === 429 || response.status === 403) {
       throw new Error(
-        'PlayStation Store ha limitado las consultas. Espera unos minutos y vuelve a buscar.',
+        t`PlayStation Store ha limitado las consultas. Espera unos minutos y vuelve a buscar.`,
       );
     }
     if (response.status === 404 || response.status === 204 || isRedirect(response)) return null;
     if (!response.ok) {
-      throw new Error(`PlayStation Store respondió con un error (HTTP ${response.status}).`);
+      throw new Error(t`PlayStation Store respondió con un error (HTTP ${response.status}).`);
     }
     return (await readLimited(response, MAX_BYTES)).toString('utf8');
   }

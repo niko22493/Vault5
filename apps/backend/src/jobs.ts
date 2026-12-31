@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { t } from './i18n.ts';
 
 export type JobState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -65,7 +66,7 @@ export class JobQueue {
       label,
       state: 'queued',
       progress: null,
-      message: 'En espera',
+      message: t`En espera`,
       createdAt: new Date().toISOString(),
       finishedAt: null,
     };
@@ -99,7 +100,7 @@ export class JobQueue {
     try {
       signal.throwIfAborted();
       job.state = 'running';
-      job.message = 'En marcha';
+      job.message = t`En marcha`;
       this.emit(job);
       job.message = await work({
         signal,
@@ -116,7 +117,7 @@ export class JobQueue {
     } catch (error) {
       job.state = signal.aborted ? 'cancelled' : 'failed';
       job.message = signal.aborted
-        ? 'Cancelado'
+        ? t`Cancelado`
         : error instanceof Error
           ? error.message
           : String(error);

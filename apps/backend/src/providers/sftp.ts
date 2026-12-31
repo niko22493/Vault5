@@ -11,6 +11,7 @@ import {
   type SourceProvider,
   type SourceStat,
 } from './types.ts';
+import { t } from '../i18n.ts';
 
 const TIMEOUT_MS = 20_000;
 const SFTP_NO_SUCH_FILE = 2;
@@ -28,11 +29,13 @@ export const sftpConfigSchema = z
     /** Huella `SHA256:…` del servidor. El panel la muestra al probar la conexión. */
     hostFingerprint: z
       .string()
-      .regex(/^SHA256:[A-Za-z0-9+/]{43}$/, 'Formato esperado: SHA256:… (43 caracteres).')
+      .regex(/^SHA256:[A-Za-z0-9+/]{43}$/, {
+        error: () => t`Formato esperado: SHA256:… (43 caracteres).`,
+      })
       .optional(),
   })
   .refine((config) => config.password || config.privateKey, {
-    message: 'Indica una contraseña o una clave privada.',
+    error: () => t`Indica una contraseña o una clave privada.`,
     path: ['password'],
   });
 export type SftpConfig = z.infer<typeof sftpConfigSchema>;
@@ -55,9 +58,9 @@ export class SftpProvider implements SourceProvider {
     session.close();
     const entries = await this.list('');
     const trust = this.config.hostFingerprint
-      ? 'La huella del servidor coincide.'
-      : `Huella sin fijar: ${session.fingerprint}`;
-    return `Conexión correcta: ${entries.length} elementos en la carpeta. ${trust}`;
+      ? t`La huella del servidor coincide.`
+      : t`Huella sin fijar: ${session.fingerprint}`;
+    return t`Conexión correcta: ${entries.length} elementos en la carpeta. ${trust}`;
   }
 
   list(path: string): Promise<SourceEntry[]> {
@@ -170,23 +173,23 @@ export class SftpProvider implements SourceProvider {
   private untrusted(fingerprint: string): SourceError {
     return new SourceError(
       'FORBIDDEN_TARGET',
-      `La huella del servidor no coincide con la guardada. Recibida: ${fingerprint}`,
+      t`La huella del servidor no coincide con la guardada. Recibida: ${fingerprint}`,
     );
   }
 
   private translate(error: unknown): SourceError {
     if (error instanceof Error) {
       if ('level' in error && error.level === 'client-authentication') {
-        return new SourceError('AUTH', 'El servidor SFTP rechazó las credenciales.');
+        return new SourceError('AUTH', t`El servidor SFTP rechazó las credenciales.`);
       }
       const code: unknown = 'code' in error ? error.code : undefined;
       if (code === SFTP_NO_SUCH_FILE) {
-        return new SourceError('NOT_FOUND', 'La ruta no existe en el SFTP.');
+        return new SourceError('NOT_FOUND', t`La ruta no existe en el SFTP.`);
       }
       if (code === SFTP_PERMISSION_DENIED) {
-        return new SourceError('AUTH', 'El usuario no tiene permiso para leer esa ruta.');
+        return new SourceError('AUTH', t`El usuario no tiene permiso para leer esa ruta.`);
       }
     }
-    return toSourceError(error, `el SFTP ${this.config.host}`);
+    return toSourceError(error, t`el SFTP ${this.config.host}`);
   }
 }

@@ -1,6 +1,7 @@
 import type { ApiErrorBody } from '@vault5/contracts';
 import { z } from 'zod';
 import { SourceError, type SourceErrorCode } from './providers/types.ts';
+import { t } from './i18n.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -15,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-export const notFound = (what: string) => new ApiError(404, 'NOT_FOUND', `${what} no existe.`);
+export const notFound = (what: string) => new ApiError(404, 'NOT_FOUND', t`${what} no existe.`);
 
 const SOURCE_STATUS: Record<SourceErrorCode, number> = {
   UNREACHABLE: 502,

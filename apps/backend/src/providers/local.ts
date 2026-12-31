@@ -13,6 +13,7 @@ import {
   type SourceProvider,
   type SourceStat,
 } from './types.ts';
+import { t } from '../i18n.ts';
 
 export const localConfigSchema = z.object({
   /** Subcarpeta de VAULT5_LIBRARY_DIR. Vacía equivale a la biblioteca completa. */
@@ -31,7 +32,7 @@ export class LocalProvider implements SourceProvider {
   }
 
   async check(): Promise<string> {
-    return `Carpeta accesible: ${(await this.list('')).length} elementos.`;
+    return t`Carpeta accesible: ${(await this.list('')).length} elementos.`;
   }
 
   async list(path: string): Promise<SourceEntry[]> {
@@ -55,7 +56,7 @@ export class LocalProvider implements SourceProvider {
 
   async stat(path: string): Promise<SourceStat> {
     const stats = await stat(await this.resolve(path));
-    if (!stats.isFile()) throw new SourceError('NOT_FOUND', 'La ruta no es un fichero.');
+    if (!stats.isFile()) throw new SourceError('NOT_FOUND', t`La ruta no es un fichero.`);
     return {
       size: stats.size,
       modifiedAt: Math.trunc(stats.mtimeMs),
@@ -75,7 +76,7 @@ export class LocalProvider implements SourceProvider {
       const target = await realpath(join(root, joinPath(this.config.path, path)));
       const inside = relative(root, target);
       if (inside.startsWith('..') || isAbsolute(inside)) {
-        throw new SourceError('INVALID_PATH', 'La ruta sale de la biblioteca.');
+        throw new SourceError('INVALID_PATH', t`La ruta sale de la biblioteca.`);
       }
       return target;
     } catch (error) {
@@ -86,11 +87,11 @@ export class LocalProvider implements SourceProvider {
   private translate(error: unknown): SourceError {
     const code = errorCode(error);
     if (code === 'ENOENT' || code === 'ENOTDIR') {
-      return new SourceError('NOT_FOUND', 'La ruta no existe en la biblioteca.');
+      return new SourceError('NOT_FOUND', t`La ruta no existe en la biblioteca.`);
     }
     if (code === 'EACCES' || code === 'EPERM') {
-      return new SourceError('AUTH', 'El servidor no tiene permiso para leer esa ruta.');
+      return new SourceError('AUTH', t`El servidor no tiene permiso para leer esa ruta.`);
     }
-    return toSourceError(error, 'la biblioteca local');
+    return toSourceError(error, t`la biblioteca local`);
   }
 }

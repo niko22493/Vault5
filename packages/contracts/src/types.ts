@@ -60,6 +60,8 @@ export interface Addon {
   title: string;
   version: string | null;
   sizeBytes: number | null;
+  sha256: string | null;
+  integrity: IntegrityState;
   downloadPath: string;
   livePath: string | null;
 }

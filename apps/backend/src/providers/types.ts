@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import { t } from '../i18n.ts';
 
 /** Rango de bytes con ambos extremos incluidos, como en HTTP. */
 export interface ByteRange {
@@ -59,11 +60,11 @@ export class SourceError extends Error {
 export function normalizePath(path: string): string {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f\\]/.test(path)) {
-    throw new SourceError('INVALID_PATH', 'La ruta contiene caracteres no permitidos.');
+    throw new SourceError('INVALID_PATH', t`La ruta contiene caracteres no permitidos.`);
   }
   const parts = path.split('/').filter((part) => part !== '' && part !== '.');
   if (parts.includes('..')) {
-    throw new SourceError('INVALID_PATH', 'La ruta no puede salir de la carpeta del origen.');
+    throw new SourceError('INVALID_PATH', t`La ruta no puede salir de la carpeta del origen.`);
   }
   return parts.join('/');
 }
@@ -99,8 +100,8 @@ export function toSourceError(error: unknown, target: string): SourceError {
   const code = errorCode(error);
   const timedOut = error instanceof Error && /time(d )?out/i.test(`${error.name} ${error.message}`);
   if ((code !== null && NETWORK_CODES.has(code)) || timedOut) {
-    return new SourceError('UNREACHABLE', `No se pudo conectar con ${target}.`, { cause: error });
+    return new SourceError('UNREACHABLE', t`No se pudo conectar con ${target}.`, { cause: error });
   }
   const detail = error instanceof Error ? error.message : String(error);
-  return new SourceError('PROTOCOL', `Error de ${target}: ${detail}`, { cause: error });
+  return new SourceError('PROTOCOL', t`Error de ${target}: ${detail}`, { cause: error });
 }

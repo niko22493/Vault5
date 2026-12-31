@@ -7,6 +7,7 @@ import { ApiError } from './errors.ts';
 import type { Library } from './library.ts';
 import type { ByteRange, SourceStat } from './providers/types.ts';
 import type { PackageFile } from './store.ts';
+import { t } from './i18n.ts';
 
 /**
  * Interpreta `Range`. Devuelve null si hay que enviar el fichero completo, que es
@@ -68,7 +69,7 @@ export async function sendContent(
       const parsed = parseRange(request.headers.range, size);
       if (parsed === 'invalid') {
         reply.header('content-range', `bytes */${size}`);
-        throw new ApiError(416, 'RANGE_NOT_SATISFIABLE', 'El rango solicitado no existe.');
+        throw new ApiError(416, 'RANGE_NOT_SATISFIABLE', t`El rango solicitado no existe.`);
       }
       range = parsed;
     }
@@ -142,7 +143,11 @@ export async function sendLivePackage(
 ): Promise<FastifyReply> {
   const stat = await library.stat(file);
   if (!stat.rangeable || stat.size === null) {
-    throw new ApiError(409, 'NOT_RANGEABLE', 'El origen no permite instalar mientras se descarga.');
+    throw new ApiError(
+      409,
+      'NOT_RANGEABLE',
+      t`El origen no permite instalar mientras se descarga.`,
+    );
   }
   return sendContent(
     {

@@ -4,6 +4,7 @@ import type { Config } from './config.ts';
 import { newCode, newToken, verifyPassword, type SecretBox } from './crypto.ts';
 import { ApiError } from './errors.ts';
 import type { Store, User } from './store.ts';
+import { t } from './i18n.ts';
 
 const WINDOW_MS = 60_000;
 const MAX_FAILURES = 10;
@@ -18,7 +19,7 @@ export class FailureLimiter {
   assertAllowed(key: string): void {
     const entry = this.failures.get(key);
     if (entry && entry.resetAt > Date.now() && entry.count >= MAX_FAILURES) {
-      throw new ApiError(429, 'RATE_LIMITED', 'Demasiados intentos fallidos. Espera un minuto.');
+      throw new ApiError(429, 'RATE_LIMITED', t`Demasiados intentos fallidos. Espera un minuto.`);
     }
   }
 
@@ -50,7 +51,11 @@ export class LoginRequests {
   create(deviceName: string): LoginRequest {
     this.prune();
     if (this.requests.length >= MAX_REQUESTS) {
-      throw new ApiError(429, 'RATE_LIMITED', 'Hay demasiadas consolas esperando. Espera un poco.');
+      throw new ApiError(
+        429,
+        'RATE_LIMITED',
+        t`Hay demasiadas consolas esperando. Espera un poco.`,
+      );
     }
     const [id, code] = [newToken(), newCode()];
     this.requests.push({
@@ -107,7 +112,7 @@ export class Authenticator {
     const user = this.store.findUser(username);
     if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
       this.limiter.fail(ip);
-      throw new ApiError(401, 'INVALID_LOGIN', 'El usuario o la contraseña no son correctos.');
+      throw new ApiError(401, 'INVALID_LOGIN', t`El usuario o la contraseña no son correctos.`);
     }
     return user;
   }
@@ -127,19 +132,19 @@ export class Authenticator {
       if (device) return { kind: 'console', user: device.user, deviceId: device.id };
       this.limiter.fail(request.ip);
     }
-    throw new ApiError(401, 'UNAUTHORIZED', 'Inicia sesión para continuar.');
+    throw new ApiError(401, 'UNAUTHORIZED', t`Inicia sesión para continuar.`);
   }
 
   requireSession(request: FastifyRequest): { user: User; token: string } {
     const principal = this.identify(request);
     if (principal.kind === 'session') return principal;
-    throw new ApiError(403, 'FORBIDDEN', 'Esto se hace desde el navegador, no desde la consola.');
+    throw new ApiError(403, 'FORBIDDEN', t`Esto se hace desde el navegador, no desde la consola.`);
   }
 
   requireAdmin(request: FastifyRequest): User {
     const principal = this.identify(request);
     if (principal.kind === 'session' && principal.user.role === 'admin') return principal.user;
-    throw new ApiError(403, 'FORBIDDEN', 'Esta acción necesita una cuenta de administrador.');
+    throw new ApiError(403, 'FORBIDDEN', t`Esta acción necesita una cuenta de administrador.`);
   }
 }
 
@@ -157,7 +162,7 @@ export function ensureAdmin(
   if (adminPassword === null) {
     if (store.countAdmins() > 0) return;
     throw new Error(
-      'Falta VAULT5_ADMIN_PASSWORD: la contraseña del administrador, de al menos 8 caracteres.',
+      t`Falta VAULT5_ADMIN_PASSWORD: la contraseña del administrador, de al menos 8 caracteres.`,
     );
   }
   const mark = box.sign(JSON.stringify(['admin', adminUser, adminPassword]));

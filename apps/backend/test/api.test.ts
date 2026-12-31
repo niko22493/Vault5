@@ -28,6 +28,9 @@ import { startDiscovery } from '../src/discovery.ts';
 import { MIGRATIONS } from '../src/store.ts';
 import { PNG, fakePackage, fakeSfo } from './fixtures.ts';
 
+/** Con el equipo cargado, el segundo que espera vitest no basta. */
+const waitFor = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000 });
+
 const PASSWORD = 'contraseña de prueba';
 const env = {
   VAULT5_ADMIN_USER: 'nadie',
@@ -109,7 +112,7 @@ async function scanLibrary(): Promise<string> {
   });
   const { id } = source.json<{ id: string }>();
   expect((await call('POST', `/admin/sources/${id}/scan`)).statusCode).toBe(202);
-  await vi.waitFor(() => expect(app.jobs.list()[0]?.state).toBe('completed'));
+  await waitFor(() => expect(app.jobs.list()[0]?.state).toBe('completed'));
   return id;
 }
 
@@ -167,7 +170,7 @@ describe('al venir de la 0.4', () => {
     expect((await call('GET', '/games', { token: 'v5_antiguo' })).statusCode).toBe(200);
     expect((await call('GET', '/admin/devices')).json()).toMatchObject([{ username: 'nadie' }]);
     await call('POST', '/admin/sources/s/scan');
-    await vi.waitFor(() => expect(app.jobs.list()[0]?.state).toBe('completed'));
+    await waitFor(() => expect(app.jobs.list()[0]?.state).toBe('completed'));
     const { items } = parseGamePage((await call('GET', '/games')).json());
     expect(items.map(({ title }) => title)).toEqual(['Mi título', 'Otro']);
     const game = parseGameDetail((await call('GET', '/games/g')).json());
@@ -185,7 +188,7 @@ describe('búsqueda en la red local', () => {
     const { port } = server?.address() ?? { port: 0 };
     client.send('otra cosa', port, '127.0.0.1');
     client.send(DISCOVERY_MESSAGE, port, '127.0.0.1');
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() => expect(answers).toHaveLength(1));
     expect(parseDiscoveryReply(answers[0] ?? '')).toEqual(reply);
     expect(parseDiscoveryReply('{"name":"otro","version":"1","port":80}')).toBeNull();
     client.close();
@@ -336,7 +339,7 @@ describe('actualizaciones y DLC', () => {
   const older = fakePackage({ TITLE: 'Juego de prueba', APP_VER: '01.09', CATEGORY: 'gp' });
   const dlc = fakePackage({ TITLE: 'Traje dorado', CATEGORY: 'ac' });
   const scanned = (count: number) =>
-    vi.waitFor(() =>
+    waitFor(() =>
       expect(app.jobs.list().filter((job) => job.state === 'completed')).toHaveLength(count),
     );
   beforeEach(async () => {
@@ -368,6 +371,37 @@ describe('actualizaciones y DLC', () => {
     await scanned(2);
     expect((await firstGame()).addons.map(({ title }) => title)).toContain('Mapa extra');
     expect((await firstGame()).addons).toHaveLength(4);
+  });
+
+  it('se verifican como los juegos, y un fichero cambiado hay que volver a verificarlo', async () => {
+    const sourceId = await scanLibrary();
+    const first = async () => (await firstGame()).addons[0]!;
+    const { id } = await first();
+    expect(await first()).toMatchObject({ sha256: null, integrity: 'unverified' });
+    const verify = async (state: string) => {
+      const job = (await call('POST', `/admin/addons/${id}/verify`)).json<{ id: string }>();
+      await waitFor(() =>
+        expect(app.jobs.list().find((item) => item.id === job.id)?.state).toBe(state),
+      );
+      return first();
+    };
+    const sha256 = createHash('sha256').update(update).digest('hex');
+    expect(await verify('completed')).toMatchObject({ sha256, integrity: 'verified' });
+    await call('PATCH', `/admin/addons/${id}`, { body: { sha256: 'b'.repeat(64) } });
+    expect((await first()).integrity).toBe('unverified');
+    expect((await verify('failed')).integrity).toBe('mismatch');
+    // Un fichero dañado no se manda a ninguna consola.
+    await connectConsole();
+    const [device] = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    const wanted = { gameId: (await firstGame()).id, game: false, addonIds: [id] };
+    const install = await call('POST', `/admin/devices/${device?.id}/installs`, { body: wanted });
+    expect(install.json()).toMatchObject({ error: { code: 'DAMAGED_FILE' } });
+
+    await writeFile(join(root, 'library/a-parche-nuevo.pkg'), Buffer.concat([update, dlc]));
+    await call('POST', `/admin/sources/${sourceId}/scan`);
+    await waitFor(async () =>
+      expect(await first()).toMatchObject({ sha256: null, integrity: 'unverified' }),
+    );
   });
 
   it('se quedan sueltos al borrar el juego y vuelven con él', async () => {
@@ -493,7 +527,7 @@ describe('catálogo', () => {
     await call('PATCH', `/admin/games/${game.id}`, { body: { title: 'Mi prueba', notes: 'Hola' } });
     await writeFile(join(root, 'library/uno.pkg'), Buffer.concat([pkg, Buffer.alloc(10)]));
     await call('POST', `/admin/sources/${sourceId}/scan`);
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(app.jobs.list().map((job) => job.state)).toEqual(['completed', 'completed']),
     );
     expect(parseGamePage((await call('GET', '/games')).json()).total).toBe(2);
@@ -507,7 +541,7 @@ describe('catálogo', () => {
   const rescan = async (sourceId: string, state = 'completed') => {
     const { id } = (await call('POST', `/admin/sources/${sourceId}/scan`)).json<{ id: string }>();
     const job = () => app.jobs.list().find((item) => item.id === id);
-    await vi.waitFor(() => expect(job()?.state).toBe(state));
+    await waitFor(() => expect(job()?.state).toBe(state));
     return job()?.message;
   };
   const total = async (path = '/games') => parseGamePage((await call('GET', path)).json()).total;
@@ -551,6 +585,7 @@ describe('catálogo', () => {
     expect((await call('GET', '/admin/settings')).json()).toEqual({
       scanMinutes: 360,
       backupDays: 7,
+      language: null,
     });
     await call('PATCH', '/admin/settings', { body: { scanMinutes: 0 } });
     app.schedule.check(later);
@@ -583,6 +618,12 @@ describe('catálogo', () => {
     expect(await query('pageSize=1&page=2')).toMatchObject({ total: 2, totalPages: 2, page: 2 });
     expect((await query('q=cusa00002')).items[0]?.title).toBe('Otro');
     expect((await query('q=%25')).total).toBe(0);
+    // Con el mando se escribe sin acentos.
+    await call('PATCH', `/admin/games/${(await firstGame()).id}`, {
+      body: { title: 'Ñandú Ágil' },
+    });
+    expect((await query('q=nandu%20agil')).total).toBe(1);
+    expect((await query('q=ÑANDÚ')).total).toBe(1);
     expect((await query('platform=ps5')).total).toBe(0);
     expect((await call('GET', '/games?pageSize=5000')).statusCode).toBe(400);
   });
@@ -592,7 +633,7 @@ describe('catálogo', () => {
     const { id } = await firstGame();
     const verify = async () => {
       await call('POST', `/admin/games/${id}/verify`);
-      await vi.waitFor(() => expect(app.jobs.list()[0]?.finishedAt).not.toBeNull());
+      await waitFor(() => expect(app.jobs.list()[0]?.finishedAt).not.toBeNull());
       return firstGame();
     };
     expect(await verify()).toMatchObject({ sha256: pkgHash, integrity: 'verified' });
@@ -631,7 +672,7 @@ describe('catálogo', () => {
 
 describe('fichas', () => {
   const finished = () =>
-    vi.waitFor(() => expect(app.jobs.list().every((job) => job.finishedAt)).toBe(true));
+    waitFor(() => expect(app.jobs.list().every((job) => job.finishedAt)).toBe(true));
   const send = (method: 'PUT' | 'POST', url: string, payload = PNG) =>
     app.server.inject({
       method,
@@ -884,7 +925,7 @@ describe('juegos en imagen o carpeta', () => {
     const sourceId = await scanLibrary();
     const scan = async () => {
       const { id } = (await call('POST', `/admin/sources/${sourceId}/scan`)).json<{ id: string }>();
-      await vi.waitFor(() =>
+      await waitFor(() =>
         expect(app.jobs.list().find((job) => job.id === id)?.state).toBe('completed'),
       );
     };

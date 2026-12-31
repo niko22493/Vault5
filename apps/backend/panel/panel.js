@@ -1,4 +1,6 @@
 /** Panel sin dependencias ni compilación. Todo el texto se inserta como texto, nunca como HTML. */
+import { changeLanguage, language, t, translatePage } from './i18n.js';
+
 const API = '/api/v1/admin';
 const TOKEN_KEY = 'vault5-session';
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -38,15 +40,16 @@ async function api(method, path, body) {
     method,
     headers: {
       authorization: `Bearer ${token}`,
+      'accept-language': language,
       ...(body === undefined ? {} : { 'content-type': type }),
     },
     body: body === undefined || isFile ? body : JSON.stringify(body),
   });
   if (response.status === 401 && token !== null)
-    showLogin('La sesión ha caducado. Vuelve a entrar.');
+    showLogin(t`La sesión ha caducado. Vuelve a entrar.`);
   const text = await response.text();
   const data = text === '' ? null : JSON.parse(text);
-  if (!response.ok) throw new Error(data?.error?.message ?? `Error HTTP ${response.status}`);
+  if (!response.ok) throw new Error(data?.error?.message ?? t`Error HTTP ${response.status}`);
   return data;
 }
 
@@ -81,7 +84,7 @@ function openDialog(title, ...content) {
   if (!dialog.open) dialog.showModal();
 }
 const closeDialog = () => $('#dialog').close();
-const cancelButton = () => h('button', { type: 'button', onclick: closeDialog }, 'Cancelar');
+const cancelButton = () => h('button', { type: 'button', onclick: closeDialog }, t`Cancelar`);
 
 function buildForm(submitLabel, onSubmit, fields, cancel) {
   const error = h('p', { class: 'error', role: 'alert' });
@@ -134,16 +137,16 @@ const select = (label, name, options, current) =>
   );
 
 function size(bytes) {
-  if (bytes === null) return 'Desconocido';
-  const units = ['B', 'KB', 'MB', 'GB'];
+  if (bytes === null) return t`Desconocido`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const unit = Math.min(units.length - 1, Math.floor(Math.log10(Math.max(bytes, 1)) / 3));
-  const format = new Intl.NumberFormat('es', { maximumFractionDigits: unit < 2 ? 0 : 1 });
+  const format = new Intl.NumberFormat(language, { maximumFractionDigits: unit < 2 ? 0 : 1 });
   return `${format.format(bytes / 1000 ** unit)} ${units[unit]}`;
 }
 const date = (iso) =>
   iso === null
-    ? 'Nunca'
-    : new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    ? t`Nunca`
+    : new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(
         new Date(iso),
       );
 
@@ -160,22 +163,22 @@ const cards = (items) => h('div', { class: 'cards' }, items);
 // --- Biblioteca ---
 
 const INTEGRITY = {
-  unverified: ['Sin verificar', ''],
-  verified: ['Verificado', 'good'],
-  mismatch: ['El hash no coincide', 'bad'],
+  unverified: [t`Sin verificar`, ''],
+  verified: [t`Verificado`, 'good'],
+  mismatch: [t`El hash no coincide`, 'bad'],
 };
 const PLATFORMS = [
   ['ps5', 'PS5'],
   ['ps4', 'PS4'],
 ];
 const SORTS = [
-  ['title', 'Por título'],
-  ['recent', 'Más recientes'],
-  ['score', 'Mejor valorados'],
-  ['size', 'Más grandes'],
+  ['title', t`Por título`],
+  ['recent', t`Más recientes`],
+  ['score', t`Mejor valorados`],
+  ['size', t`Más grandes`],
 ];
 /** Los juegos que no son un paquete los monta ShadowMount+ en la consola. */
-const FORMATS = { image: 'Imagen de disco', folder: 'Carpeta' };
+const FORMATS = { image: t`Imagen de disco`, folder: t`Carpeta` };
 const AGES = [3, 7, 12, 16, 18];
 const platformName = (platform) => new Map(PLATFORMS).get(platform);
 
@@ -207,7 +210,7 @@ const gameCard = (game) =>
     'a',
     { class: 'game', href: `#juego/${game.id}` },
     cover(game),
-    h('small', {}, game.genres[0] ?? 'Sin género'),
+    h('small', {}, game.genres[0] ?? t`Sin género`),
     game.title,
     h(
       'small',
@@ -215,7 +218,7 @@ const gameCard = (game) =>
       game.score === null ? null : h('span', { class: 'score' }, game.score),
       size(game.sizeBytes),
       game.missing
-        ? h('span', { class: 'bad' }, 'No está en el origen')
+        ? h('span', { class: 'bad' }, t`No está en el origen`)
         : game.integrity === 'mismatch'
           ? h('span', { class: 'bad' }, INTEGRITY.mismatch[0])
           : null,
@@ -233,13 +236,13 @@ function missingNotice(titles) {
       'p',
       {},
       one
-        ? `«${titles[0]}» ya no está en su origen. Las consolas no lo ven, y volverá solo si el fichero reaparece.`
-        : `${titles.length} paquetes ya no están en su origen. Las consolas no los ven, y volverán solos si los ficheros reaparecen.`,
+        ? t`«${titles[0]}» ya no está en su origen. Las consolas no lo ven, y volverá solo si el fichero reaparece.`
+        : t`${titles.length} paquetes ya no están en su origen. Las consolas no los ven, y volverán solos si los ficheros reaparecen.`,
     ),
-    button(one ? 'Quitar' : 'Quitar todos', async () => {
+    button(one ? t`Quitar` : t`Quitar todos`, async () => {
       const shown = titles.slice(0, 10).join('\n');
-      const rest = titles.length > 10 ? `\ny ${titles.length - 10} más` : '';
-      const question = 'Se borrarán del catálogo su ficha y sus imágenes. ¿Quitar?';
+      const rest = titles.length > 10 ? t`\ny ${titles.length - 10} más` : '';
+      const question = t`Se borrarán del catálogo su ficha y sus imágenes. ¿Quitar?`;
       if (!confirm(`${question}\n\n${shown}${rest}`)) return;
       await api('DELETE', '/missing');
       await render();
@@ -278,44 +281,39 @@ async function gamesView() {
   };
   const filtered = catalog.q !== '' || catalog.platform !== '' || catalog.genre !== '';
   const empty = filtered
-    ? 'Ningún juego coincide con los filtros.'
+    ? t`Ningún juego coincide con los filtros.`
     : sources.length === 0
-      ? 'La biblioteca está vacía. Empieza por añadir un origen en la pestaña Orígenes.'
-      : 'La biblioteca está vacía. Escanea un origen o añade un juego por su ruta.';
-  const previous = button('Anterior', goTo(page.page - 1));
-  const next = button('Siguiente', goTo(page.page + 1));
+      ? t`La biblioteca está vacía. Empieza por añadir un origen en la pestaña Orígenes.`
+      : t`La biblioteca está vacía. Escanea un origen o añade un juego por su ruta.`;
+  const previous = button(t`Anterior`, goTo(page.page - 1));
+  const next = button(t`Siguiente`, goTo(page.page + 1));
   previous.disabled = page.page <= 1;
   next.disabled = page.page >= page.totalPages;
   return [
     h(
       'div',
       { class: 'bar' },
-      h(
-        'h2',
-        {},
-        'Biblioteca',
-        h('small', {}, page.total === 1 ? '1 juego' : `${page.total} juegos`),
-      ),
+      h('h2', {}, t`Biblioteca`, h('small', {}, countGames(page.total))),
       h('input', {
         type: 'search',
         name: 'q',
-        'aria-label': 'Buscar juegos',
-        placeholder: 'Título o ID',
+        'aria-label': t`Buscar juegos`,
+        placeholder: t`Título o ID`,
         value: catalog.q,
         onchange: change,
       }),
-      filter('Plataforma', 'platform', [['', 'PS5 y PS4'], ...PLATFORMS]),
+      filter(t`Plataforma`, 'platform', [['', t`PS5 y PS4`], ...PLATFORMS]),
       genres.length === 0
         ? null
-        : filter('Género', 'genre', [
-            ['', 'Todos los géneros'],
+        : filter(t`Género`, 'genre', [
+            ['', t`Todos los géneros`],
             ...genres.map(({ name, count }) => [name, `${name} (${count})`]),
           ]),
-      filter('Orden', 'sort', SORTS),
+      filter(t`Orden`, 'sort', SORTS),
       info.mode !== 'off' && info.missing > 0
-        ? button('Buscar fichas', () => findAllInfo(info))
+        ? button(t`Buscar fichas`, () => findAllInfo(info))
         : null,
-      sources.length > 0 ? button('Añadir juego', addGame, 'primary') : null,
+      sources.length > 0 ? button(t`Añadir juego`, addGame, 'primary') : null,
     ),
     missingNotice(missing),
     loose.length === 0
@@ -324,8 +322,8 @@ async function gamesView() {
           'a',
           { class: 'notice', href: '#sueltos' },
           loose.length === 1
-            ? 'Hay 1 actualización o DLC sin juego. Elige de cuál es.'
-            : `Hay ${loose.length} actualizaciones o DLC sin juego. Elige de cuál es cada uno.`,
+            ? t`Hay 1 actualización o DLC sin juego. Elige de cuál es.`
+            : t`Hay ${loose.length} actualizaciones o DLC sin juego. Elige de cuál es cada uno.`,
         ),
     page.items.length === 0
       ? h('p', { class: 'empty' }, empty)
@@ -335,39 +333,38 @@ async function gamesView() {
           'div',
           { class: 'row pages' },
           previous,
-          `Página ${page.page} de ${page.totalPages}`,
+          t`Página ${page.page} de ${page.totalPages}`,
           next,
         )
       : null,
   ];
 }
 
-const STORE_NOTICE =
-  'La información viene de PlayStation Store. Para buscarla, este servidor le envía el ID y el título de cada juego.';
+const STORE_NOTICE = t`La información viene de PlayStation Store. Para buscarla, este servidor le envía el ID y el título de cada juego.`;
 
 /** Los títulos salen de la red local, así que siempre se avisa antes de buscar. */
 function findAllInfo({ pending, missing }) {
   const failed = Math.max(0, missing - pending);
   openDialog(
-    'Buscar fichas',
+    t`Buscar fichas`,
     h(
       'p',
       {},
-      `Se completarán la descripción, los géneros, la nota y las capturas de los juegos sin ficha. ${STORE_NOTICE}`,
+      t`Se completarán la descripción, los géneros, la nota y las capturas de los juegos sin ficha. ${STORE_NOTICE}`,
     ),
     form(
-      'Buscar fichas',
+      t`Buscar fichas`,
       async (data) => {
         await api('POST', '/info', { retry: pending === 0 || data.has('retry') });
         closeDialog();
-        toast('Búsqueda en marcha. Síguela en Trabajos.');
+        toast(t`Búsqueda en marcha. Síguela en Trabajos.`);
       },
       pending > 0 && failed > 0
         ? h(
             'label',
             { class: 'check' },
             h('input', { type: 'checkbox', name: 'retry' }),
-            `Volver a probar con los ${failed} que no se encontraron`,
+            t`Volver a probar con los ${failed} que no se encontraron`,
           )
         : null,
     ),
@@ -378,20 +375,20 @@ function findAllInfo({ pending, missing }) {
 
 function findGameInfo(game) {
   openDialog(
-    'Buscar ficha',
+    t`Buscar ficha`,
     h('p', { class: 'hint' }, STORE_NOTICE),
     form(
-      'Buscar ficha',
+      t`Buscar ficha`,
       async (data) => {
         await api('POST', `/games/${game.id}/info`, { query: data.get('query') });
         closeDialog();
-        toast('Buscando la ficha…');
+        toast(t`Buscando la ficha…`);
       },
       field(
-        'Título, ID o dirección en PlayStation Store',
+        t`Título, ID o dirección en PlayStation Store`,
         'query',
         { value: game.title, required: true, maxlength: 200 },
-        'Si el resultado es otro juego, escribe su ID (CUSA o PPSA) o pega la dirección de su página en la tienda.',
+        t`Si el resultado es otro juego, escribe su ID (CUSA o PPSA) o pega la dirección de su página en la tienda.`,
       ),
     ),
   );
@@ -403,10 +400,10 @@ function uploadButton(label, method, path, multiple = false) {
   input.addEventListener('change', async () => {
     try {
       for (const file of input.files) {
-        if (file.size > MAX_IMAGE_BYTES) throw new Error(`«${file.name}» ocupa más de 4 MB.`);
+        if (file.size > MAX_IMAGE_BYTES) throw new Error(t`«${file.name}» ocupa más de 4 MB.`);
         await api(method, path, file);
       }
-      toast(input.files.length === 1 ? 'Imagen guardada' : 'Imágenes guardadas');
+      toast(input.files.length === 1 ? t`Imagen guardada` : t`Imágenes guardadas`);
     } catch (error) {
       toast(error.message);
     }
@@ -423,12 +420,11 @@ async function gameView(id) {
   const game = items[0];
   if (!game) {
     return [
-      h('p', { class: 'empty' }, 'Este juego ya no está en la biblioteca.'),
-      h('a', { href: '#biblioteca' }, 'Volver a la biblioteca'),
+      h('p', { class: 'empty' }, t`Este juego ya no está en la biblioteca.`),
+      h('a', { href: '#biblioteca' }, t`Volver a la biblioteca`),
     ];
   }
   const path = `/games/${game.id}`;
-  const [integrity, tone] = INTEGRITY[game.integrity];
   const screenshots = game.media.filter(({ kind }) => kind === 'screenshot');
   const backdrop = game.media.find(({ kind }) => kind === 'backdrop');
   const removeImage = (image) => async () => {
@@ -460,25 +456,23 @@ async function gameView(id) {
           h('span', {}, platformName(game.platform)),
           FORMATS[game.format] ? h('span', {}, FORMATS[game.format]) : null,
           h('span', {}, size(game.sizeBytes)),
-          game.minAge === null ? null : h('span', {}, `Desde ${game.minAge} años`),
-          game.missing
-            ? h('span', { class: 'bad' }, 'No está en el origen')
-            : h('span', { class: tone }, integrity),
+          game.minAge === null ? null : h('span', {}, t`Desde ${game.minAge} años`),
+          fileState(game),
         ),
         h(
           'p',
           { class: game.description === '' ? 'hint' : '' },
           game.description ||
-            'Sin descripción. Búscala en PlayStation Store o escríbela más abajo.',
+            t`Sin descripción. Búscala en PlayStation Store o escríbela más abajo.`,
         ),
         h(
           'div',
           { class: 'row' },
-          button('Instalar en la consola', () => installGame(game), 'primary'),
-          button('Buscar ficha', () => findGameInfo(game)),
-          uploadButton('Cambiar carátula', 'PUT', `${path}/cover`),
-          uploadButton(backdrop ? 'Cambiar fondo' : 'Añadir fondo', 'PUT', `${path}/backdrop`),
-          backdrop ? button('Quitar fondo', removeImage(backdrop)) : null,
+          button(t`Instalar en la consola`, () => installGame(game), 'primary'),
+          button(t`Buscar ficha`, () => findGameInfo(game)),
+          uploadButton(t`Cambiar carátula`, 'PUT', `${path}/cover`),
+          uploadButton(backdrop ? t`Cambiar fondo` : t`Añadir fondo`, 'PUT', `${path}/backdrop`),
+          backdrop ? button(t`Quitar fondo`, removeImage(backdrop)) : null,
         ),
       ),
     ),
@@ -488,11 +482,11 @@ async function gameView(id) {
       h(
         'div',
         { class: 'row' },
-        h('h3', {}, 'Capturas'),
-        uploadButton('Añadir capturas', 'POST', `${path}/screenshots`, true),
+        h('h3', {}, t`Capturas`),
+        uploadButton(t`Añadir capturas`, 'POST', `${path}/screenshots`, true),
       ),
       screenshots.length === 0
-        ? h('p', { class: 'hint' }, 'PNG o JPEG, de 4 MB como máximo.')
+        ? h('p', { class: 'hint' }, t`PNG o JPEG, de 4 MB como máximo.`)
         : h(
             'div',
             { class: 'shots' },
@@ -500,36 +494,36 @@ async function gameView(id) {
               h(
                 'div',
                 { class: 'shot' },
-                h('img', { src: image.path, alt: `Captura ${index + 1}`, loading: 'lazy' }),
-                button('Quitar', removeImage(image)),
+                h('img', { src: image.path, alt: t`Captura ${index + 1}`, loading: 'lazy' }),
+                button(t`Quitar`, removeImage(image)),
               ),
             ),
           ),
     ),
     addonsSection(game),
     collectionsSection(game, collections),
-    h('section', { class: 'section' }, h('h3', {}, 'Datos'), gameForm(game)),
+    h('section', { class: 'section' }, h('h3', {}, t`Datos`), gameForm(game)),
     h(
       'section',
       { class: 'section' },
-      h('h3', {}, 'Fichero'),
+      h('h3', {}, t`Fichero`),
       h('p', { class: 'hint path' }, game.path),
       h(
         'div',
         { class: 'row' },
         game.format === 'folder'
           ? null
-          : button('Verificar integridad', async () => {
+          : button(t`Verificar integridad`, async () => {
               await api('POST', `${path}/verify`);
-              toast('Verificación en marcha. Síguela en Trabajos.');
+              toast(t`Verificación en marcha. Síguela en Trabajos.`);
             }),
         game.format === 'pkg'
-          ? button('Es una actualización o un DLC', () => convertGame(game))
+          ? button(t`Es una actualización o un DLC`, () => convertGame(game))
           : null,
         button(
-          'Quitar de la biblioteca',
+          t`Quitar de la biblioteca`,
           async () => {
-            if (!confirm(`¿Quitar «${game.title}» de la biblioteca? El fichero no se borra.`)) {
+            if (!confirm(t`¿Quitar «${game.title}» de la biblioteca? El fichero no se borra.`)) {
               return;
             }
             await api('DELETE', path);
@@ -545,28 +539,38 @@ async function gameView(id) {
 // --- Actualizaciones y DLC ---
 
 const ADDON_KINDS = [
-  ['update', 'Actualización'],
+  ['update', t`Actualización`],
   ['dlc', 'DLC'],
 ];
 const addonName = (addon) =>
   addon.kind === 'update'
-    ? `Actualización ${addon.version ?? 'sin versión'}`
+    ? t`Actualización ${addon.version ?? t`sin versión`}`
     : `DLC: ${addon.title}`;
+
+/** Si el fichero sigue en su origen y coincide con su hash. */
+const fileState = ({ missing, integrity }) =>
+  missing
+    ? h('span', { class: 'bad' }, t`No está en el origen`)
+    : h('span', { class: INTEGRITY[integrity][1] }, INTEGRITY[integrity][0]);
 
 const addonCard = (addon) =>
   card(
     addonName(addon),
     [
-      addon.missing
-        ? h('p', { class: 'bad' }, 'No está en el origen')
-        : h('p', {}, size(addon.sizeBytes)),
+      h('p', { class: 'facts' }, h('span', {}, size(addon.sizeBytes)), fileState(addon)),
       h('p', { class: 'path' }, addon.path),
     ],
-    button('Editar', () => editAddon(addon)),
+    addon.missing
+      ? null
+      : button(t`Verificar`, async () => {
+          await api('POST', `/addons/${addon.id}/verify`);
+          toast(t`Verificación en marcha. Síguela en Trabajos.`);
+        }),
+    button(t`Editar`, () => editAddon(addon)),
     button(
-      'Quitar',
+      t`Quitar`,
       async () => {
-        if (!confirm(`¿Quitar «${addonName(addon)}»? El fichero no se borra.`)) return;
+        if (!confirm(t`¿Quitar «${addonName(addon)}»? El fichero no se borra.`)) return;
         await api('DELETE', `/addons/${addon.id}`);
         await render();
       },
@@ -581,14 +585,14 @@ const addonsSection = (game) =>
     h(
       'div',
       { class: 'row' },
-      h('h3', {}, 'Actualizaciones y DLC'),
-      button('Añadir paquete', () => addPackage(game)),
+      h('h3', {}, t`Actualizaciones y DLC`),
+      button(t`Añadir paquete`, () => addPackage(game)),
     ),
     game.addons.length === 0
       ? h(
           'p',
           { class: 'hint' },
-          'Al escanear un origen se asocian solos los paquetes con el mismo ID. También puedes añadirlos a mano.',
+          t`Al escanear un origen se asocian solos los paquetes con el mismo ID. También puedes añadirlos a mano.`,
         )
       : cards(game.addons.map(addonCard)),
   );
@@ -609,8 +613,8 @@ function gamePicker(label, except = null) {
   let timer;
   const search = h('input', {
     type: 'search',
-    placeholder: 'Título o ID',
-    'aria-label': 'Buscar el juego',
+    placeholder: t`Título o ID`,
+    'aria-label': t`Buscar el juego`,
     oninput: (event) => {
       window.clearTimeout(timer);
       timer = setTimeout(
@@ -627,29 +631,34 @@ function editAddon(addon) {
   openDialog(
     addonName(addon),
     form(
-      'Guardar cambios',
+      t`Guardar cambios`,
       async (data) => {
         await api('PATCH', `/addons/${addon.id}`, {
           kind: data.get('kind'),
           title: data.get('title'),
           version: data.get('version'),
+          sha256: data.get('sha256'),
           ...(data.get('gameId') ? { gameId: data.get('gameId') } : {}),
         });
         closeDialog();
-        toast('Cambios guardados');
+        toast(t`Cambios guardados`);
         await render();
       },
-      select('Tipo', 'kind', ADDON_KINDS, addon.kind),
-      field('Título', 'title', { value: addon.title, required: true, maxlength: 200 }),
-      field('Versión', 'version', { value: addon.version, maxlength: 20 }),
-      addon.gameId === null ? gamePicker('Juego al que pertenece') : null,
+      select(t`Tipo`, 'kind', ADDON_KINDS, addon.kind),
+      field(t`Título`, 'title', { value: addon.title, required: true, maxlength: 200 }),
+      field(t`Versión`, 'version', { value: addon.version, maxlength: 20 }),
+      field(t`SHA-256 de referencia`, 'sha256', {
+        value: addon.sha256,
+        pattern: '[0-9a-fA-F]{64}',
+      }),
+      addon.gameId === null ? gamePicker(t`Juego al que pertenece`) : null,
     ),
     addon.gameId === null
       ? null
-      : button('Separar de este juego', async () => {
+      : button(t`Separar de este juego`, async () => {
           await api('PATCH', `/addons/${addon.id}`, { gameId: null });
           closeDialog();
-          toast('Separado. Lo encontrarás en la Biblioteca, entre los paquetes sin juego.');
+          toast(t`Separado. Lo encontrarás en la Biblioteca, entre los paquetes sin juego.`);
           await render();
         }),
   );
@@ -657,22 +666,22 @@ function editAddon(addon) {
 
 function convertGame(game) {
   openDialog(
-    'Asociar a otro juego',
+    t`Asociar a otro juego`,
     h(
       'p',
       { class: 'hint' },
-      `«${game.title}» dejará de aparecer como juego y se instalará desde la ficha del que elijas. Se pierden su carátula y sus datos.`,
+      t`«${game.title}» dejará de aparecer como juego y se instalará desde la ficha del que elijas. Se pierden su carátula y sus datos.`,
     ),
     form(
-      'Asociar',
+      t`Asociar`,
       async (data) => {
         const gameId = data.get('gameId');
         await api('POST', `/games/${game.id}/convert`, { gameId, kind: data.get('kind') });
         closeDialog();
         window.location.hash = `juego/${gameId}`;
       },
-      select('Tipo', 'kind', ADDON_KINDS, 'update'),
-      gamePicker('Juego al que pertenece', game.id),
+      select(t`Tipo`, 'kind', ADDON_KINDS, 'update'),
+      gamePicker(t`Juego al que pertenece`, game.id),
     ),
   );
 }
@@ -680,14 +689,14 @@ function convertGame(game) {
 async function looseView() {
   const loose = await api('GET', '/addons');
   return [
-    h('div', { class: 'bar' }, h('h2', {}, 'Paquetes sin juego')),
+    h('div', { class: 'bar' }, h('h2', {}, t`Paquetes sin juego`)),
     h(
       'p',
       { class: 'hint' },
-      'Son actualizaciones y DLC de juegos que no están en la biblioteca, o cuyo ID no coincide. Pulsa Editar para elegir el juego.',
+      t`Son actualizaciones y DLC de juegos que no están en la biblioteca, o cuyo ID no coincide. Pulsa Editar para elegir el juego.`,
     ),
     loose.length === 0
-      ? h('p', { class: 'empty' }, 'No queda ninguno.')
+      ? h('p', { class: 'empty' }, t`No queda ninguno.`)
       : cards(loose.map(addonCard)),
   ];
 }
@@ -719,14 +728,14 @@ function gameChecklist(label, chosen) {
           title,
         ),
       ),
-      ...(shown.length === 0 ? [h('p', { class: 'hint' }, 'Ningún juego coincide.')] : []),
-      ...(total > items.length ? [h('p', { class: 'hint' }, 'Busca para ver los demás.')] : []),
+      ...(shown.length === 0 ? [h('p', { class: 'hint' }, t`Ningún juego coincide.`)] : []),
+      ...(total > items.length ? [h('p', { class: 'hint' }, t`Busca para ver los demás.`)] : []),
     );
   };
   let timer;
   const search = h('input', {
     type: 'search',
-    placeholder: 'Título o ID',
+    placeholder: t`Título o ID`,
     oninput: (event) => {
       window.clearTimeout(timer);
       timer = setTimeout(
@@ -739,7 +748,7 @@ function gameChecklist(label, chosen) {
   return h('div', { class: 'stack' }, h('label', {}, label, search), results);
 }
 
-const countGames = (count) => (count === 1 ? '1 juego' : `${count} juegos`);
+const countGames = (count) => (count === 1 ? t`1 juego` : t`${count} juegos`);
 
 async function collectionsView() {
   const collections = await api('GET', '/collections');
@@ -754,32 +763,32 @@ async function collectionsView() {
     h(
       'div',
       { class: 'bar' },
-      h('h2', {}, 'Colecciones'),
-      button('Crear colección', () => editCollection(null), 'primary'),
+      h('h2', {}, t`Colecciones`),
+      button(t`Crear colección`, () => editCollection(null), 'primary'),
     ),
     h(
       'p',
       { class: 'hint' },
-      'Cada colección es una fila de Descubrir en la consola, en este orden. Las vacías no se ven.',
+      t`Cada colección es una fila de Descubrir en la consola, en este orden. Las vacías no se ven.`,
     ),
     collections.length === 0
       ? h(
           'p',
           { class: 'empty' },
-          'Todavía no hay ninguna. Crea la primera, por ejemplo «Para jugar en familia».',
+          t`Todavía no hay ninguna. Crea la primera, por ejemplo «Para jugar en familia».`,
         )
       : cards(
           collections.map((collection, index) =>
             card(
               collection.name,
               h('p', {}, countGames(collection.gameIds.length)),
-              index > 0 ? button('Subir', move(index, -1)) : null,
-              index < ids.length - 1 ? button('Bajar', move(index, 1)) : null,
-              button('Editar', () => editCollection(collection)),
+              index > 0 ? button(t`Subir`, move(index, -1)) : null,
+              index < ids.length - 1 ? button(t`Bajar`, move(index, 1)) : null,
+              button(t`Editar`, () => editCollection(collection)),
               button(
-                'Eliminar',
+                t`Eliminar`,
                 async () => {
-                  if (!confirm(`¿Eliminar «${collection.name}»? Los juegos no se borran.`)) return;
+                  if (!confirm(t`¿Eliminar «${collection.name}»? Los juegos no se borran.`)) return;
                   await api('DELETE', `/collections/${collection.id}`);
                   await render();
                 },
@@ -794,19 +803,19 @@ async function collectionsView() {
 function editCollection(collection) {
   const chosen = new Set(collection?.gameIds);
   openDialog(
-    collection ? collection.name : 'Crear colección',
+    collection ? collection.name : t`Crear colección`,
     form(
-      collection ? 'Guardar cambios' : 'Crear',
+      collection ? t`Guardar cambios` : t`Crear`,
       async (data) => {
         const body = { name: data.get('name'), gameIds: [...chosen] };
         if (collection) await api('PATCH', `/collections/${collection.id}`, body);
         else await api('POST', '/collections', body);
         closeDialog();
-        toast(collection ? 'Cambios guardados' : 'Colección creada');
+        toast(collection ? t`Cambios guardados` : t`Colección creada`);
         await render();
       },
-      field('Nombre', 'name', { value: collection?.name, required: true, maxlength: 60 }),
-      gameChecklist('Juegos', chosen),
+      field(t`Nombre`, 'name', { value: collection?.name, required: true, maxlength: 60 }),
+      gameChecklist(t`Juegos`, chosen),
     ),
   );
 }
@@ -815,12 +824,12 @@ const collectionsSection = (game, collections) =>
   h(
     'section',
     { class: 'section' },
-    h('h3', {}, 'Colecciones'),
+    h('h3', {}, t`Colecciones`),
     collections.length === 0
       ? h(
           'p',
           { class: 'hint' },
-          'Agrupa juegos en filas propias de Descubrir desde la sección Colecciones.',
+          t`Agrupa juegos en filas propias de Descubrir desde la sección Colecciones.`,
         )
       : h(
           'div',
@@ -842,7 +851,7 @@ const collectionsSection = (game, collections) =>
                     if (target.checked) gameIds.add(game.id);
                     else gameIds.delete(game.id);
                     await api('PATCH', `/collections/${collection.id}`, { gameIds: [...gameIds] });
-                    toast('Cambios guardados');
+                    toast(t`Cambios guardados`);
                   } catch (error) {
                     target.checked = !target.checked;
                     toast(error.message);
@@ -863,30 +872,35 @@ async function installGame(game) {
   const online = [...consoles.values()].filter(({ connected }) => connected);
   if (online.length === 0) {
     openDialog(
-      'Ninguna consola conectada',
-      h('p', {}, 'Abre Vault5 en la PS5 y déjalo en pantalla. En unos segundos aparecerá aquí.'),
+      t`Ninguna consola conectada`,
+      h('p', {}, t`Abre Vault5 en la PS5 y déjalo en pantalla. En unos segundos aparecerá aquí.`),
       h(
         'div',
         { class: 'row' },
-        button('Volver a mirar', () => installGame(game), 'primary'),
+        button(t`Volver a mirar`, () => installGame(game), 'primary'),
         cancelButton(),
       ),
     );
     return;
   }
   // De las actualizaciones basta con la más nueva, que es la primera.
-  const newest = game.addons.find(({ kind }) => kind === 'update');
-  const option = (name, value, label, bytes, checked) =>
-    h(
+  const newest = game.addons.find(
+    ({ kind, integrity }) => kind === 'update' && integrity !== 'mismatch',
+  );
+  const option = (name, value, label, { sizeBytes, integrity }, checked) => {
+    const broken = integrity === 'mismatch';
+    return h(
       'label',
       { class: 'check' },
-      h('input', { type: 'checkbox', name, value, checked }),
-      `${label} (${size(bytes)})`,
+      h('input', { type: 'checkbox', name, value, checked: checked && !broken, disabled: broken }),
+      `${label} (${size(sizeBytes)})`,
+      broken ? h('span', { class: 'bad' }, INTEGRITY.mismatch[0]) : null,
     );
+  };
   openDialog(
-    `Instalar ${game.title}`,
+    t`Instalar ${game.title}`,
     form(
-      'Instalar',
+      t`Instalar`,
       async (data) => {
         const id = data.get('device');
         await api('POST', `/devices/${id}/installs`, {
@@ -895,16 +909,16 @@ async function installGame(game) {
           addonIds: data.getAll('addon'),
         });
         closeDialog();
-        toast(`Enviado a ${consoles.get(id).name}. Síguelo en Consolas.`);
+        toast(t`Enviado a ${consoles.get(id).name}. Síguelo en Consolas.`);
       },
       select(
-        'Consola',
+        t`Consola`,
         'device',
-        online.map(({ id, name, username }) => [id, username ? `${name}, de ${username}` : name]),
+        online.map(({ id, name, username }) => [id, username ? t`${name}, de ${username}` : name]),
       ),
-      option('game', 'on', 'Juego', game.sizeBytes, true),
+      option('game', 'on', t`Juego`, game, true),
       ...game.addons.map((addon) =>
-        option('addon', addon.id, addonName(addon), addon.sizeBytes, addon === newest),
+        option('addon', addon.id, addonName(addon), addon, addon === newest),
       ),
     ),
   );
@@ -919,7 +933,7 @@ function gameForm(game) {
   const number = (value) => (value === '' ? null : Number(value));
   const ages = [...new Set([...AGES, ...(game.minAge === null ? [] : [game.minAge])])];
   const element = pageForm(
-    'Guardar cambios',
+    t`Guardar cambios`,
     async (data) => {
       const { genres, year, score, minAge, ...fields } = Object.fromEntries(data);
       await api('PATCH', `/games/${game.id}`, {
@@ -932,40 +946,40 @@ function gameForm(game) {
         score: number(score),
         minAge: number(minAge),
       });
-      toast('Cambios guardados');
+      toast(t`Cambios guardados`);
       await render();
     },
     h(
       'div',
       { class: 'fields' },
-      field('Título', 'title', { value: game.title, required: true, maxlength: 200 }),
-      field('Géneros', 'genres', { value: game.genres.join(', ') }, 'Separados por comas.'),
-      field('Compañía', 'developer', { value: game.developer, maxlength: 120 }),
-      field('Año', 'year', { value: game.year, type: 'number', min: 1950, max: 2100 }),
+      field(t`Título`, 'title', { value: game.title, required: true, maxlength: 200 }),
+      field(t`Géneros`, 'genres', { value: game.genres.join(', ') }, t`Separados por comas.`),
+      field(t`Compañía`, 'developer', { value: game.developer, maxlength: 120 }),
+      field(t`Año`, 'year', { value: game.year, type: 'number', min: 1950, max: 2100 }),
       field(
-        'Nota',
+        t`Nota`,
         'score',
         { value: game.score, type: 'number', min: 0, max: 100 },
-        'De 0 a 100.',
+        t`De 0 a 100.`,
       ),
-      select('Plataforma', 'platform', PLATFORMS, game.platform),
+      select(t`Plataforma`, 'platform', PLATFORMS, game.platform),
       select(
-        'Edad recomendada',
+        t`Edad recomendada`,
         'minAge',
         [
-          ['', 'Sin indicar'],
-          ...ages.sort((a, b) => a - b).map((age) => [String(age), `Desde ${age} años`]),
+          ['', t`Sin indicar`],
+          ...ages.sort((a, b) => a - b).map((age) => [String(age), t`Desde ${age} años`]),
         ],
         String(game.minAge ?? ''),
       ),
       field('ID', 'titleId', { value: game.titleId, maxlength: 9 }),
-      field('Versión', 'version', { value: game.version, maxlength: 20 }),
-      area('Descripción', 'description', 1000),
-      area('Notas', 'notes', 5000),
+      field(t`Versión`, 'version', { value: game.version, maxlength: 20 }),
+      area(t`Descripción`, 'description', 1000),
+      area(t`Notas`, 'notes', 5000),
       h(
         'div',
         { class: 'wide' },
-        field('SHA-256 de referencia', 'sha256', {
+        field(t`SHA-256 de referencia`, 'sha256', {
           value: game.sha256,
           pattern: '[0-9a-fA-F]{64}',
         }),
@@ -981,7 +995,7 @@ function packageFields() {
   const path = h('input', { name: 'path', required: true });
   const browser = h('div', { class: 'browser', hidden: true });
   const sourceSelect = select(
-    'Origen',
+    t`Origen`,
     'sourceId',
     sources.map((source) => [source.id, source.name]),
   );
@@ -992,8 +1006,8 @@ function packageFields() {
     browser.hidden = false;
     const isGame = folder !== '' && entries.some(({ name }) => name.toLowerCase() === 'eboot.bin');
     browser.replaceChildren(
-      ...(folder === '' ? [] : [button('Subir un nivel', () => browse(parent))]),
-      ...(isGame ? [button('Elegir esta carpeta', () => (path.value = folder))] : []),
+      ...(folder === '' ? [] : [button(t`Subir un nivel`, () => browse(parent))]),
+      ...(isGame ? [button(t`Elegir esta carpeta`, () => (path.value = folder))] : []),
       ...entries
         .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
         .map((entry) =>
@@ -1005,17 +1019,17 @@ function packageFields() {
   };
   return [
     sourceSelect,
-    h('label', {}, 'Ruta dentro del origen', path),
-    button('Explorar carpetas', () => browse('')),
+    h('label', {}, t`Ruta dentro del origen`, path),
+    button(t`Explorar carpetas`, () => browse('')),
     browser,
   ];
 }
 
 function addGame() {
   openDialog(
-    'Añadir juego',
+    t`Añadir juego`,
     form(
-      'Añadir',
+      t`Añadir`,
       async (data) => {
         const optional = ['title', 'sha256'].filter((key) => data.get(key));
         const game = await api('POST', '/games', {
@@ -1024,12 +1038,12 @@ function addGame() {
           ...Object.fromEntries(optional.map((key) => [key, data.get(key)])),
         });
         closeDialog();
-        toast('Juego añadido');
+        toast(t`Juego añadido`);
         window.location.hash = `juego/${game.id}`;
       },
       ...packageFields(),
-      field('Título', 'title', {}, 'Si lo dejas vacío, se lee del paquete o del nombre.'),
-      field('SHA-256 de referencia', 'sha256', { pattern: '[0-9a-fA-F]{64}' }, 'Opcional.'),
+      field(t`Título`, 'title', {}, t`Si lo dejas vacío, se lee del paquete o del nombre.`),
+      field(t`SHA-256 de referencia`, 'sha256', { pattern: '[0-9a-fA-F]{64}' }, t`Opcional.`),
     ),
   );
 }
@@ -1037,9 +1051,9 @@ function addGame() {
 async function addPackage(game) {
   await loadSources();
   openDialog(
-    'Añadir actualización o DLC',
+    t`Añadir actualización o DLC`,
     form(
-      'Añadir',
+      t`Añadir`,
       async (data) => {
         await api('POST', `/games/${game.id}/addons`, {
           sourceId: data.get('sourceId'),
@@ -1047,11 +1061,11 @@ async function addPackage(game) {
           kind: data.get('kind') || null,
         });
         closeDialog();
-        toast('Paquete añadido');
+        toast(t`Paquete añadido`);
         await render();
       },
       ...packageFields(),
-      select('Tipo', 'kind', [['', 'Detectar'], ...ADDON_KINDS], ''),
+      select(t`Tipo`, 'kind', [['', t`Detectar`], ...ADDON_KINDS], ''),
     ),
   );
 }
@@ -1061,93 +1075,93 @@ async function addPackage(game) {
 const text = (label, name, attributes, hint) => ({ label, name, attributes, hint });
 const KINDS = {
   http: {
-    label: 'HTTP o HTTPS',
+    label: t`HTTP o HTTPS`,
     fields: [
       text(
-        'Dirección base',
+        t`Dirección base`,
         'baseUrl',
         { type: 'url', required: true },
-        'Las rutas de los juegos parten de aquí.',
+        t`Las rutas de los juegos parten de aquí.`,
       ),
       text(
-        'Cabeceras',
+        t`Cabeceras`,
         'headers',
         { secret: true, multiline: true },
-        'Una por línea. Ejemplo: Authorization: Bearer abc',
+        t`Una por línea. Ejemplo: Authorization: Bearer abc`,
       ),
     ],
   },
   smb: {
-    label: 'SMB o Samba',
+    label: t`SMB o Samba`,
     fields: [
-      text('Servidor', 'host', { required: true }),
-      text('Recurso compartido', 'share', { required: true }),
-      text('Carpeta', 'path'),
-      text('Usuario', 'username', { required: true }),
-      text('Contraseña', 'password', { secret: true, type: 'password' }),
-      text('Dominio', 'domain'),
-      text('Puerto', 'port', { type: 'number', placeholder: '445' }),
+      text(t`Servidor`, 'host', { required: true }),
+      text(t`Recurso compartido`, 'share', { required: true }),
+      text(t`Carpeta`, 'path'),
+      text(t`Usuario`, 'username', { required: true }),
+      text(t`Contraseña`, 'password', { secret: true, type: 'password' }),
+      text(t`Dominio`, 'domain'),
+      text(t`Puerto`, 'port', { type: 'number', placeholder: '445' }),
     ],
   },
   ftp: {
-    label: 'FTP o FTPS',
+    label: t`FTP o FTPS`,
     fields: [
-      text('Servidor', 'host', { required: true }),
-      text('Puerto', 'port', { type: 'number', placeholder: '21' }),
-      text('Carpeta', 'path'),
-      text('Usuario', 'username', { placeholder: 'anonymous' }),
-      text('Contraseña', 'password', { secret: true, type: 'password' }),
-      text('Cifrado', 'security', {
+      text(t`Servidor`, 'host', { required: true }),
+      text(t`Puerto`, 'port', { type: 'number', placeholder: '21' }),
+      text(t`Carpeta`, 'path'),
+      text(t`Usuario`, 'username', { placeholder: 'anonymous' }),
+      text(t`Contraseña`, 'password', { secret: true, type: 'password' }),
+      text(t`Cifrado`, 'security', {
         options: [
-          ['none', 'Ninguno (FTP)'],
-          ['explicit', 'FTPS explícito'],
-          ['implicit', 'FTPS implícito'],
+          ['none', t`Ninguno (FTP)`],
+          ['explicit', t`FTPS explícito`],
+          ['implicit', t`FTPS implícito`],
         ],
       }),
-      text('Comprobar el certificado del servidor', 'verifyCertificate', { checkbox: true }),
+      text(t`Comprobar el certificado del servidor`, 'verifyCertificate', { checkbox: true }),
     ],
   },
   sftp: {
     label: 'SFTP',
     fields: [
-      text('Servidor', 'host', { required: true }),
-      text('Puerto', 'port', { type: 'number', placeholder: '22' }),
-      text('Carpeta', 'path'),
-      text('Usuario', 'username', { required: true }),
-      text('Contraseña', 'password', { secret: true, type: 'password' }),
-      text('Clave privada', 'privateKey', { secret: true, multiline: true }),
-      text('Contraseña de la clave', 'passphrase', { secret: true, type: 'password' }),
+      text(t`Servidor`, 'host', { required: true }),
+      text(t`Puerto`, 'port', { type: 'number', placeholder: '22' }),
+      text(t`Carpeta`, 'path'),
+      text(t`Usuario`, 'username', { required: true }),
+      text(t`Contraseña`, 'password', { secret: true, type: 'password' }),
+      text(t`Clave privada`, 'privateKey', { secret: true, multiline: true }),
+      text(t`Contraseña de la clave`, 'passphrase', { secret: true, type: 'password' }),
       text(
-        'Huella del servidor',
+        t`Huella del servidor`,
         'hostFingerprint',
         {},
-        'Prueba la conexión para verla y cópiala aquí.',
+        t`Prueba la conexión para verla y cópiala aquí.`,
       ),
     ],
   },
   local: {
-    label: 'Carpeta del servidor',
-    fields: [text('Subcarpeta', 'path', {}, 'Dentro de la biblioteca montada en el contenedor.')],
+    label: t`Carpeta del servidor`,
+    fields: [text(t`Subcarpeta`, 'path', {}, t`Dentro de la biblioteca montada en el contenedor.`)],
   },
 };
 
 const loadSources = async () => (sources = await api('GET', '/sources'));
 
 const SCAN_TIMES = [
-  ['0', 'Solo a mano'],
-  ['15', 'Cada 15 minutos'],
-  ['60', 'Cada hora'],
-  ['360', 'Cada 6 horas'],
-  ['1440', 'Cada día'],
+  ['0', t`Solo a mano`],
+  ['15', t`Cada 15 minutos`],
+  ['60', t`Cada hora`],
+  ['360', t`Cada 6 horas`],
+  ['1440', t`Cada día`],
 ];
 
 async function sourcesView() {
   const [settings] = await Promise.all([api('GET', '/settings'), loadSources()]);
-  const scanTime = select('Escanear solo', 'scan', SCAN_TIMES, String(settings.scanMinutes));
+  const scanTime = select(t`Escanear solo`, 'scan', SCAN_TIMES, String(settings.scanMinutes));
   $('select', scanTime).addEventListener('change', async (event) => {
     try {
       await api('PATCH', '/settings', { scanMinutes: Number(event.target.value) });
-      toast('Cambios guardados');
+      toast(t`Cambios guardados`);
     } catch (error) {
       toast(error.message);
       await render();
@@ -1157,14 +1171,14 @@ async function sourcesView() {
     h(
       'div',
       { class: 'bar' },
-      h('h2', {}, 'Orígenes'),
-      button('Añadir origen', () => editSource(null), 'primary'),
+      h('h2', {}, t`Orígenes`),
+      button(t`Añadir origen`, () => editSource(null), 'primary'),
     ),
     sources.length === 0
       ? h(
           'p',
           { class: 'empty' },
-          'Un origen es el sitio donde están los paquetes: una carpeta, un NAS o un servidor web. Añade el primero para llenar el catálogo.',
+          t`Un origen es el sitio donde están los paquetes: una carpeta, un NAS o un servidor web. Añade el primero para llenar el catálogo.`,
         )
       : cards(
           sources.map((source) =>
@@ -1179,22 +1193,28 @@ async function sourcesView() {
                     [source.config.host, source.config.share, source.config.path]
                       .filter(Boolean)
                       .join('/') ||
-                    'toda la biblioteca',
+                    t`toda la biblioteca`,
                 ),
                 source.kind === 'http'
                   ? null
-                  : h('p', {}, `Último escaneo: ${date(source.scannedAt).toLowerCase()}`),
+                  : h(
+                      'p',
+                      {},
+                      source.scannedAt === null
+                        ? t`Todavía no se ha escaneado.`
+                        : t`Último escaneo: ${date(source.scannedAt)}`,
+                    ),
               ],
-              button('Probar', async () =>
+              button(t`Probar`, async () =>
                 toast((await api('POST', `/sources/${source.id}/test`)).message),
               ),
               source.kind === 'http'
                 ? null
-                : button('Escanear', async () => {
+                : button(t`Escanear`, async () => {
                     await api('POST', `/sources/${source.id}/scan`);
-                    toast('Escaneo en marcha. Síguelo en Trabajos.');
+                    toast(t`Escaneo en marcha. Síguelo en Trabajos.`);
                   }),
-              button('Editar', () => editSource(source)),
+              button(t`Editar`, () => editSource(source)),
             ),
           ),
         ),
@@ -1206,7 +1226,7 @@ async function sourcesView() {
           h(
             'p',
             { class: 'hint' },
-            'Al escanear entran los paquetes nuevos y se avisa de los que ya no están.',
+            t`Al escanear entran los paquetes nuevos y se avisa de los que ya no están.`,
           ),
         )
       : null,
@@ -1216,10 +1236,10 @@ async function sourcesView() {
 function sourceField({ label, name, attributes = {}, hint = null }, source) {
   const { secret, multiline, options, checkbox, ...rest } = attributes;
   // Un campo con valor de ejemplo ya indica qué se usa si se deja vacío.
-  const caption = rest.required || rest.placeholder ? label : `${label} (opcional)`;
+  const caption = rest.required || rest.placeholder ? label : t`${label} (opcional)`;
   const value = secret ? undefined : source?.config[name];
   const stored = secret && source?.storedSecrets.includes(name);
-  const help = stored ? 'Hay un valor guardado. Déjalo vacío para conservarlo.' : hint;
+  const help = stored ? t`Hay un valor guardado. Déjalo vacío para conservarlo.` : hint;
   if (options) return select(label, name, options, value);
   if (checkbox) {
     return h(
@@ -1257,7 +1277,7 @@ function readSource(kind, data) {
       config.headers = Object.fromEntries(
         lines.map((line) => {
           const at = line.indexOf(':');
-          if (at < 1) throw new Error(`Falta «:» en la cabecera «${line}».`);
+          if (at < 1) throw new Error(t`Falta «:» en la cabecera «${line}».`);
           return [line.slice(0, at).trim(), line.slice(at + 1).trim()];
         }),
       );
@@ -1270,7 +1290,7 @@ function readSource(kind, data) {
 
 function editSource(source, kind = source?.kind ?? 'smb') {
   const kindSelect = select(
-    'Tipo',
+    t`Tipo`,
     'kind',
     Object.entries(KINDS).map(([value, { label }]) => [value, label]),
     kind,
@@ -1279,28 +1299,28 @@ function editSource(source, kind = source?.kind ?? 'smb') {
     editSource(null, event.target.value),
   );
   openDialog(
-    source ? source.name : 'Añadir origen',
+    source ? source.name : t`Añadir origen`,
     form(
-      source ? 'Guardar cambios' : 'Añadir',
+      source ? t`Guardar cambios` : t`Añadir`,
       async (data) => {
         const body = { name: data.get('name'), config: readSource(kind, data) };
         if (source) await api('PATCH', `/sources/${source.id}`, body);
         else await api('POST', '/sources', { ...body, kind });
         closeDialog();
-        toast(source ? 'Cambios guardados' : 'Origen añadido. Pruébalo antes de escanear.');
+        toast(source ? t`Cambios guardados` : t`Origen añadido. Pruébalo antes de escanear.`);
         await render();
       },
       source ? null : kindSelect,
-      field('Nombre', 'name', { required: true, value: source?.name }),
+      field(t`Nombre`, 'name', { required: true, value: source?.name }),
       ...KINDS[kind].fields.map((definition) => sourceField(definition, source)),
     ),
     source &&
       button(
-        'Eliminar origen',
+        t`Eliminar origen`,
         async () => {
           if (
             !confirm(
-              `¿Eliminar «${source.name}» y quitar sus juegos del catálogo? Los ficheros no se borran.`,
+              t`¿Eliminar «${source.name}» y quitar sus juegos del catálogo? Los ficheros no se borran.`,
             )
           )
             return;
@@ -1353,14 +1373,14 @@ async function devicesView() {
     h(
       'div',
       { class: 'bar' },
-      h('h2', {}, 'Consolas'),
-      button('Conectar consola', connectConsole, 'primary'),
+      h('h2', {}, t`Consolas`),
+      button(t`Conectar consola`, connectConsole, 'primary'),
     ),
     list.length === 0
       ? h(
           'p',
           { class: 'empty' },
-          'Todavía no hay consolas. Abre Vault5 en la PS5, elige este servidor y entra con el QR o con tu cuenta.',
+          t`Todavía no hay consolas. Abre Vault5 en la PS5, elige este servidor y entra con el QR o con tu cuenta.`,
         )
       : cards(
           list.map((device) =>
@@ -1371,33 +1391,33 @@ async function devicesView() {
                   'p',
                   { class: device.connected ? 'good' : '' },
                   device.connected
-                    ? 'Conectada'
+                    ? t`Conectada`
                     : device.lastSeenAt === null
-                      ? 'Sin conexión. Todavía no se ha usado.'
-                      : `Sin conexión. Último uso: ${date(device.lastSeenAt)}.`,
+                      ? t`Sin conexión. Todavía no se ha usado.`
+                      : t`Sin conexión. Último uso: ${date(device.lastSeenAt)}.`,
                 ),
                 h(
                   'p',
                   {},
                   [
-                    device.username && `Cuenta: ${device.username}.`,
-                    `Añadida: ${date(device.createdAt)}.`,
+                    device.username && t`Cuenta: ${device.username}.`,
+                    t`Añadida: ${date(device.createdAt)}.`,
                   ]
                     .filter(Boolean)
                     .join(' '),
                 ),
                 device.pending > 0
-                  ? h('p', {}, 'Esperando a que la consola recoja lo que le has mandado.')
+                  ? h('p', {}, t`Esperando a que la consola recoja lo que le has mandado.`)
                   : null,
                 device.jobs.length > 0
                   ? h('div', { class: 'stack jobs' }, device.jobs.map(consoleJob))
                   : null,
               ],
               button(
-                'Desconectar',
+                t`Desconectar`,
                 async () => {
                   if (
-                    !confirm(`¿Quitar el acceso a «${device.name}»? Tendrá que volver a entrar.`)
+                    !confirm(t`¿Quitar el acceso a «${device.name}»? Tendrá que volver a entrar.`)
                   ) {
                     return;
                   }
@@ -1414,11 +1434,11 @@ async function devicesView() {
 
 function connectConsole() {
   openDialog(
-    'Conectar consola',
+    t`Conectar consola`,
     h(
       'p',
       {},
-      'En la PS5, abre Vault5, entra en Servidores y elige este servidor. Escanea el QR con el móvil o escribe aquí el código que aparece debajo.',
+      t`En la PS5, abre Vault5, entra en Servidores y elige este servidor. Escanea el QR con el móvil o escribe aquí el código que aparece debajo.`,
     ),
     codeForm(cancelButton()),
   );
@@ -1426,7 +1446,7 @@ function connectConsole() {
 
 const codeForm = (cancel) =>
   buildForm(
-    'Continuar',
+    t`Continuar`,
     async (data) => {
       const code = data
         .get('code')
@@ -1437,7 +1457,7 @@ const codeForm = (cancel) =>
       window.location.hash = `entrar/${code}`;
     },
     [
-      field('Código', 'code', {
+      field(t`Código`, 'code', {
         required: true,
         maxlength: 12,
         placeholder: 'ABCD 2345',
@@ -1451,8 +1471,8 @@ const codeForm = (cancel) =>
 async function approveView(code) {
   if (code === '') {
     return [
-      h('div', { class: 'bar' }, h('h2', {}, 'Conectar una consola')),
-      h('p', { class: 'hint' }, 'Escribe el código que muestra Vault5 en la PS5.'),
+      h('div', { class: 'bar' }, h('h2', {}, t`Conectar una consola`)),
+      h('p', { class: 'hint' }, t`Escribe el código que muestra Vault5 en la PS5.`),
       h('div', { class: 'narrow' }, codeForm(null)),
     ];
   }
@@ -1461,25 +1481,25 @@ async function approveView(code) {
     await api('POST', `/api/v1/login-requests/${encodeURIComponent(code)}`, { approve });
     $('#view').replaceChildren(
       h('h2', {}, message),
-      h('p', { class: 'hint' }, 'Ya puedes cerrar esta página.'),
+      h('p', { class: 'hint' }, t`Ya puedes cerrar esta página.`),
     );
   };
   return [
     h(
       'div',
       { class: 'stack narrow' },
-      h('h2', {}, `¿Conectar «${deviceName}»?`),
+      h('h2', {}, t`¿Conectar «${deviceName}»?`),
       h(
         'p',
         {},
-        `Podrá ver la biblioteca e instalar juegos con la cuenta de ${account.username}. Comprueba que la consola muestra este código:`,
+        t`Podrá ver la biblioteca e instalar juegos con la cuenta de ${account.username}. Comprueba que la consola muestra este código:`,
       ),
       h('p', { class: 'code' }, `${code.slice(0, 4)} ${code.slice(4)}`),
       h(
         'div',
         { class: 'row' },
-        button('Conectar', answer(true, 'Consola conectada'), 'primary'),
-        button('No es mía', answer(false, 'Acceso rechazado')),
+        button(t`Conectar`, answer(true, t`Consola conectada`), 'primary'),
+        button(t`No es mía`, answer(false, t`Acceso rechazado`)),
       ),
     ),
   ];
@@ -1488,18 +1508,18 @@ async function approveView(code) {
 // --- Cuentas ---
 
 const ROLES = [
-  ['user', 'Usuario'],
-  ['admin', 'Administrador'],
+  ['user', t`Usuario`],
+  ['admin', t`Administrador`],
 ];
 
 /** Una frase con lo que no puede ver una cuenta. */
 function limits({ maxAge, hiddenGames }) {
   const hidden = hiddenGames.length;
   const parts = [
-    maxAge === null ? null : `Solo ve juegos hasta ${maxAge} años`,
-    hidden === 0 ? null : `${countGames(hidden)} ${hidden === 1 ? 'oculto' : 'ocultos'}`,
+    maxAge === null ? null : t`Solo ve juegos hasta ${maxAge} años`,
+    hidden === 0 ? null : hidden === 1 ? t`1 juego oculto` : t`${hidden} juegos ocultos`,
   ].filter(Boolean);
-  return parts.length === 0 ? 'Ve toda la biblioteca.' : `${parts.join('. ')}.`;
+  return parts.length === 0 ? t`Ve toda la biblioteca.` : `${parts.join('. ')}.`;
 }
 
 async function usersView() {
@@ -1508,31 +1528,31 @@ async function usersView() {
     h(
       'div',
       { class: 'bar' },
-      h('h2', {}, 'Cuentas'),
-      button('Añadir cuenta', () => editUser(null), 'primary'),
+      h('h2', {}, t`Cuentas`),
+      button(t`Añadir cuenta`, () => editUser(null), 'primary'),
     ),
     h(
       'p',
       { class: 'hint' },
-      'Los usuarios entran desde la consola para ver e instalar los juegos. Los administradores, además, usan este panel.',
+      t`Los usuarios entran desde la consola para ver e instalar los juegos. Los administradores, además, usan este panel.`,
     ),
     cards(
       users.map((user) =>
         card(
           user.username,
           [
-            h('p', {}, `${new Map(ROLES).get(user.role)}. Creada: ${date(user.createdAt)}.`),
+            h('p', {}, t`${new Map(ROLES).get(user.role)}. Creada: ${date(user.createdAt)}.`),
             user.role === 'user' ? h('p', {}, limits(user)) : null,
           ],
-          button('Editar', () => editUser(user)),
+          button(t`Editar`, () => editUser(user)),
           user.username === account.username
             ? null
             : button(
-                'Eliminar',
+                t`Eliminar`,
                 async () => {
                   if (
                     !confirm(
-                      `¿Eliminar la cuenta de «${user.username}» y desconectar sus consolas?`,
+                      t`¿Eliminar la cuenta de «${user.username}» y desconectar sus consolas?`,
                     )
                   ) {
                     return;
@@ -1550,34 +1570,34 @@ async function usersView() {
 
 function editUser(user) {
   const hidden = new Set(user?.hiddenGames);
-  const roles = select('Tipo de cuenta', 'role', ROLES, user?.role ?? 'user');
+  const roles = select(t`Tipo de cuenta`, 'role', ROLES, user?.role ?? 'user');
   const permissions = h(
     'fieldset',
     { class: 'stack' },
-    h('legend', {}, 'Qué puede ver'),
+    h('legend', {}, t`Qué puede ver`),
     select(
-      'Límite de edad',
+      t`Límite de edad`,
       'maxAge',
       [
-        ['', 'Sin límite'],
-        ...AGES.slice(0, -1).map((age) => [String(age), `Juegos hasta ${age} años`]),
+        ['', t`Sin límite`],
+        ...AGES.slice(0, -1).map((age) => [String(age), t`Juegos hasta ${age} años`]),
       ],
       String(user?.maxAge ?? ''),
     ),
     h(
       'p',
       { class: 'hint' },
-      'Con un límite tampoco ve los juegos sin edad indicada. La edad se lee del paquete o de PlayStation Store, y se puede cambiar en cada ficha.',
+      t`Con un límite tampoco ve los juegos sin edad indicada. La edad se lee del paquete o de PlayStation Store, y se puede cambiar en cada ficha.`,
     ),
-    gameChecklist('Juegos ocultos', hidden),
+    gameChecklist(t`Juegos ocultos`, hidden),
   );
   const update = () => (permissions.hidden = $('select', roles).value === 'admin');
   $('select', roles).addEventListener('change', update);
   update();
   openDialog(
-    user ? user.username : 'Añadir cuenta',
+    user ? user.username : t`Añadir cuenta`,
     form(
-      user ? 'Guardar cambios' : 'Añadir',
+      user ? t`Guardar cambios` : t`Añadir`,
       async (data) => {
         const password = data.get('password');
         const own = user?.username === account.username;
@@ -1592,23 +1612,23 @@ function editUser(user) {
         else await api('POST', '/users', { ...body, username: data.get('username') });
         closeDialog();
         // Cambiar la contraseña cierra las sesiones, también esta.
-        if (own && password) return showLogin('Contraseña cambiada. Entra con la nueva.', false);
-        toast(user ? 'Cambios guardados' : 'Cuenta añadida');
+        if (own && password) return showLogin(t`Contraseña cambiada. Entra con la nueva.`, false);
+        toast(user ? t`Cambios guardados` : t`Cuenta añadida`);
         await render();
       },
       user
         ? null
-        : field('Usuario', 'username', {
+        : field(t`Usuario`, 'username', {
             required: true,
             maxlength: 40,
             autocomplete: 'off',
             autocapitalize: 'none',
           }),
       field(
-        user ? 'Contraseña nueva' : 'Contraseña',
+        user ? t`Contraseña nueva` : t`Contraseña`,
         'password',
         { type: 'password', required: !user, minlength: 8, autocomplete: 'new-password' },
-        user ? 'Déjala vacía para no cambiarla.' : 'Al menos 8 caracteres.',
+        user ? t`Déjala vacía para no cambiarla.` : t`Al menos 8 caracteres.`,
       ),
       roles,
       permissions,
@@ -1619,23 +1639,23 @@ function editUser(user) {
 // --- Trabajos ---
 
 const JOB_STATES = {
-  queued: 'En espera',
-  running: 'En marcha',
-  completed: 'Completado',
-  failed: 'Error',
-  cancelled: 'Cancelado',
+  queued: t`En espera`,
+  running: t`En marcha`,
+  completed: t`Completado`,
+  failed: t`Error`,
+  cancelled: t`Cancelado`,
 };
 
 async function jobsView() {
   for (const job of await api('GET', '/jobs')) jobs.set(job.id, job);
   const list = [...jobs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return [
-    h('div', { class: 'bar' }, h('h2', {}, 'Trabajos')),
+    h('div', { class: 'bar' }, h('h2', {}, t`Trabajos`)),
     list.length === 0
       ? h(
           'p',
           { class: 'empty' },
-          'Aquí verás los escaneos, las verificaciones y las búsquedas de fichas.',
+          t`Aquí verás los escaneos, las verificaciones y las búsquedas de fichas.`,
         )
       : cards(
           list.map((job) =>
@@ -1652,7 +1672,7 @@ async function jobsView() {
                   : null,
               ],
               job.finishedAt === null
-                ? button('Cancelar', () => api('DELETE', `/jobs/${job.id}`))
+                ? button(t`Cancelar`, () => api('DELETE', `/jobs/${job.id}`))
                 : null,
             ),
           ),
@@ -1663,24 +1683,24 @@ async function jobsView() {
 // --- Copias de seguridad ---
 
 const BACKUP_KINDS = {
-  manual: 'Hecha a mano',
-  auto: 'Automática',
-  previa: 'Hecha antes de restaurar otra',
-  subida: 'Subida desde un fichero',
+  manual: t`Hecha a mano`,
+  auto: t`Automática`,
+  previa: t`Hecha antes de restaurar otra`,
+  subida: t`Subida desde un fichero`,
 };
 const BACKUP_TIMES = [
-  ['0', 'Solo a mano'],
-  ['1', 'Cada día'],
-  ['7', 'Cada semana'],
-  ['30', 'Cada mes'],
+  ['0', t`Solo a mano`],
+  ['1', t`Cada día`],
+  ['7', t`Cada semana`],
+  ['30', t`Cada mes`],
 ];
 
 /** Con un enlace normal no se podría enviar la sesión. */
 async function downloadBackup({ name }) {
   const response = await fetch(`${API}/backups/${name}`, {
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, 'accept-language': language },
   });
-  if (!response.ok) throw new Error(`No se pudo descargar la copia (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(t`No se pudo descargar la copia (HTTP ${response.status}).`);
   const url = URL.createObjectURL(await response.blob());
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -1688,28 +1708,28 @@ async function downloadBackup({ name }) {
 
 function restoreBackup(backup) {
   openDialog(
-    '¿Restaurar esta copia?',
+    t`¿Restaurar esta copia?`,
     h(
       'p',
       {},
-      `El catálogo, las imágenes, las cuentas, los orígenes y los ajustes volverán a estar como el ${date(backup.createdAt)}.`,
+      t`El catálogo, las imágenes, las cuentas, los orígenes y los ajustes volverán a estar como el ${date(backup.createdAt)}.`,
     ),
     h(
       'p',
       { class: 'hint' },
-      'Antes se guarda una copia de lo que hay ahora. Al terminar tendrás que entrar con la contraseña que tenías entonces, y las consolas conectadas después tendrán que volver a entrar.',
+      t`Antes se guarda una copia de lo que hay ahora. Al terminar tendrás que entrar con la contraseña que tenías entonces, y las consolas conectadas después tendrán que volver a entrar.`,
     ),
-    form('Restaurar', async () => {
+    form(t`Restaurar`, async () => {
       await api('POST', `/backups/${backup.name}/restore`);
       closeDialog();
-      showLogin('Copia restaurada. Vuelve a entrar.', false);
+      showLogin(t`Copia restaurada. Vuelve a entrar.`, false);
     }),
   );
 }
 
 function uploadBackup() {
   const input = h('input', { type: 'file', accept: '.sqlite' });
-  const label = h('button', { type: 'button', onclick: () => input.click() }, 'Subir copia');
+  const label = h('button', { type: 'button', onclick: () => input.click() }, t`Subir copia`);
   input.addEventListener('change', async () => {
     const [file] = input.files;
     if (!file) return;
@@ -1717,7 +1737,7 @@ function uploadBackup() {
     try {
       // Sin tipo: el navegador podría darle uno que el servidor no espera.
       await api('POST', '/backups/upload', file.slice(0, file.size, 'application/octet-stream'));
-      toast('Copia subida. Ya puedes restaurarla.');
+      toast(t`Copia subida. Ya puedes restaurarla.`);
     } catch (error) {
       toast(error.message);
     }
@@ -1728,11 +1748,11 @@ function uploadBackup() {
 
 async function backupsView() {
   const [backups, settings] = await Promise.all([api('GET', '/backups'), api('GET', '/settings')]);
-  const schedule = select('Hacer copias', 'backup', BACKUP_TIMES, String(settings.backupDays));
+  const schedule = select(t`Hacer copias`, 'backup', BACKUP_TIMES, String(settings.backupDays));
   $('select', schedule).addEventListener('change', async (event) => {
     try {
       await api('PATCH', '/settings', { backupDays: Number(event.target.value) });
-      toast('Cambios guardados');
+      toast(t`Cambios guardados`);
     } catch (error) {
       toast(error.message);
       await render();
@@ -1742,13 +1762,13 @@ async function backupsView() {
     h(
       'div',
       { class: 'bar' },
-      h('h2', {}, 'Copias de seguridad'),
+      h('h2', {}, t`Copias de seguridad`),
       uploadBackup(),
       button(
-        'Hacer copia ahora',
+        t`Hacer copia ahora`,
         async () => {
           await api('POST', '/backups');
-          toast('Copia hecha');
+          toast(t`Copia hecha`);
           await render();
         },
         'primary',
@@ -1757,21 +1777,21 @@ async function backupsView() {
     h(
       'p',
       { class: 'hint' },
-      'Guardan el catálogo, las imágenes, las cuentas, los orígenes y los ajustes, pero no los juegos. Descarga alguna de vez en cuando: si se rompe el disco del servidor, se pierden con él. Para usarla en otro servidor hace falta la misma VAULT5_SECRET_KEY.',
+      t`Guardan el catálogo, las imágenes, las cuentas, los orígenes y los ajustes, pero no los juegos. Descarga alguna de vez en cuando: si se rompe el disco del servidor, se pierden con él. Para usarla en otro servidor hace falta la misma VAULT5_SECRET_KEY.`,
     ),
     backups.length === 0
-      ? h('p', { class: 'empty' }, 'Todavía no hay ninguna copia.')
+      ? h('p', { class: 'empty' }, t`Todavía no hay ninguna copia.`)
       : cards(
           backups.map((backup) =>
             card(
               date(backup.createdAt),
               h('p', {}, `${BACKUP_KINDS[backup.kind]}. ${size(backup.sizeBytes)}.`),
-              button('Restaurar', () => restoreBackup(backup)),
-              button('Descargar', () => downloadBackup(backup)),
+              button(t`Restaurar`, () => restoreBackup(backup)),
+              button(t`Descargar`, () => downloadBackup(backup)),
               button(
-                'Eliminar',
+                t`Eliminar`,
                 async () => {
-                  if (!confirm(`¿Eliminar la copia del ${date(backup.createdAt)}?`)) return;
+                  if (!confirm(t`¿Eliminar la copia del ${date(backup.createdAt)}?`)) return;
                   await api('DELETE', `/backups/${backup.name}`);
                   await render();
                 },
@@ -1787,8 +1807,238 @@ async function backupsView() {
       h(
         'p',
         { class: 'hint' },
-        'Se conservan las 7 últimas automáticas. Las demás no se borran solas.',
+        t`Se conservan las 7 últimas automáticas. Las demás no se borran solas.`,
       ),
+    ),
+  ];
+}
+
+// --- Estadísticas ---
+
+/** Un nombre, su valor y una barra que lo compara con el mayor. */
+const measure = (title, detail, value, max) =>
+  h(
+    'div',
+    {},
+    h('p', { class: 'measure' }, title, h('span', {}, detail)),
+    h('progress', { max, value, 'aria-hidden': 'true' }),
+  );
+
+const countAddons = (count) =>
+  count === 1 ? t`1 actualización o DLC` : t`${count} actualizaciones y DLC`;
+
+const duplicateFile = (file) =>
+  h(
+    'li',
+    {},
+    h(
+      file.gameId === null ? 'span' : 'a',
+      { href: file.gameId === null ? null : `#juego/${file.gameId}` },
+      file.sourceName,
+    ),
+    `, ${size(file.sizeBytes)}`,
+    h('span', { class: 'path hint' }, file.path),
+  );
+
+const duplicateName = ([{ kind, title, version }]) =>
+  kind === 'update'
+    ? `${title}: ${addonName({ kind, title, version })}`
+    : kind === 'dlc'
+      ? addonName({ kind, title })
+      : title;
+
+async function statsView() {
+  const { sources: origins, duplicates, installed } = await api('GET', '/stats');
+  const total = origins.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+  const largest = Math.max(1, ...origins.map(({ sizeBytes }) => sizeBytes));
+  return [
+    h('div', { class: 'bar' }, h('h2', {}, t`Estadísticas`, h('small', {}, size(total)))),
+    h(
+      'section',
+      { class: 'section' },
+      h('h3', {}, t`Espacio por origen`),
+      origins.length === 0
+        ? h('p', { class: 'hint' }, t`Todavía no hay ningún origen.`)
+        : h(
+            'div',
+            { class: 'measures' },
+            origins.map(({ name, games, addons, sizeBytes }) =>
+              measure(
+                h('strong', {}, name),
+                [
+                  countGames(games),
+                  ...(addons === 0 ? [] : [countAddons(addons)]),
+                  size(sizeBytes),
+                ].join(', '),
+                sizeBytes,
+                largest,
+              ),
+            ),
+          ),
+    ),
+    h(
+      'section',
+      { class: 'section' },
+      h('h3', {}, t`Lo más instalado`),
+      installed.length === 0
+        ? h(
+            'p',
+            { class: 'hint' },
+            t`Aquí saldrán los juegos que se instalen en las consolas a partir de ahora.`,
+          )
+        : h(
+            'div',
+            { class: 'measures' },
+            installed.map(({ id, title, installs }) =>
+              measure(
+                h('a', { href: `#juego/${id}` }, title),
+                installs === 1 ? t`1 instalación` : t`${installs} instalaciones`,
+                installs,
+                installed[0].installs,
+              ),
+            ),
+          ),
+    ),
+    h(
+      'section',
+      { class: 'section' },
+      h('h3', {}, t`Duplicados`),
+      h(
+        'p',
+        { class: 'hint' },
+        duplicates.length === 0
+          ? t`No hay ningún juego ni ninguna actualización repetidos.`
+          : t`Ficheros con el mismo ID, título o versión. Vault5 no borra nada: si alguno sobra, bórralo en su origen.`,
+      ),
+      cards(
+        duplicates.map((group) =>
+          card(duplicateName(group), h('ul', { class: 'copies' }, group.map(duplicateFile))),
+        ),
+      ),
+    ),
+  ];
+}
+
+// --- Ajustes ---
+
+const NOTICE_SERVICES = [
+  ['ntfy', 'ntfy'],
+  ['discord', 'Discord'],
+  ['json', t`Otro servicio, con JSON`],
+];
+const NOTICE_HELP = {
+  ntfy: t`Instala la aplicación ntfy en el móvil, suscríbete a un tema con un nombre difícil de adivinar y escribe aquí su dirección, como https://ntfy.sh/mi-tema.`,
+  discord: t`En Discord, abre los ajustes del canal, entra en Integraciones y crea un webhook. Copia aquí su URL.`,
+  json: t`Recibirá un POST con los campos «event», «title» y «message». Sirve, por ejemplo, para Home Assistant o Gotify.`,
+};
+const NOTICE_EVENTS = [
+  ['game', t`Cuando un escaneo encuentra juegos nuevos`],
+  ['installed', t`Cuando termina una instalación en una consola`],
+  ['failed', t`Cuando falla una instalación`],
+];
+
+function noticesForm(notices) {
+  const help = h('p', { class: 'hint' }, NOTICE_HELP[notices.format]);
+  const service = select(t`Servicio`, 'format', NOTICE_SERVICES, notices.format);
+  $('select', service).addEventListener('change', (event) => {
+    help.textContent = NOTICE_HELP[event.target.value];
+  });
+  const element = pageForm(
+    t`Guardar cambios`,
+    async (data) => {
+      const url = data.get('url');
+      await api('PUT', '/notifications', {
+        ...(url === '' ? {} : { url }),
+        format: data.get('format'),
+        events: data.getAll('events'),
+      });
+      toast(t`Cambios guardados`);
+      await render();
+    },
+    service,
+    help,
+    field(
+      t`Dirección`,
+      'url',
+      { type: 'url', autocomplete: 'off', required: notices.host === null },
+      notices.host === null
+        ? t`El servicio que elijas verá los títulos de los juegos.`
+        : t`Guardada, en ${notices.host}. Déjala vacía para conservarla.`,
+    ),
+    h(
+      'fieldset',
+      { class: 'stack' },
+      h('legend', {}, t`Avisar`),
+      NOTICE_EVENTS.map(([value, label]) =>
+        h(
+          'label',
+          { class: 'check' },
+          h('input', {
+            type: 'checkbox',
+            name: 'events',
+            value,
+            checked: notices.events.includes(value),
+          }),
+          label,
+        ),
+      ),
+    ),
+  );
+  if (notices.host !== null) {
+    $('.row', element).append(
+      button(t`Enviar uno de prueba`, async () => {
+        await api('POST', '/notifications/test');
+        toast(t`Aviso enviado. Mira el móvil.`);
+      }),
+      button(
+        t`Dejar de avisar`,
+        async () => {
+          const { format, events } = notices;
+          await api('PUT', '/notifications', { url: null, format, events });
+          await render();
+        },
+        'danger',
+      ),
+    );
+  }
+  return element;
+}
+
+async function settingsView() {
+  const notices = await api('GET', '/notifications');
+  const languages = [
+    ['es', 'Español'],
+    ['en', 'English'],
+  ];
+  const languageField = select(t`Idioma`, 'language', languages, language);
+  $('select', languageField).addEventListener('change', async (event) => {
+    try {
+      await api('PATCH', '/settings', { language: event.target.value });
+      changeLanguage(event.target.value);
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  return [
+    h('div', { class: 'bar' }, h('h2', {}, t`Ajustes`)),
+    h(
+      'section',
+      { class: 'section narrow' },
+      languageField,
+      h(
+        'p',
+        { class: 'hint' },
+        t`El de este panel, los avisos y los escaneos automáticos. Cada consola tiene el suyo.`,
+      ),
+    ),
+    h(
+      'section',
+      { class: 'section narrow' },
+      h('h3', {}, t`Avisos en el móvil`),
+      notices.failure === null
+        ? null
+        : h('p', { class: 'bad' }, t`El último aviso no se pudo enviar. ${notices.failure}`),
+      noticesForm(notices),
     ),
   ];
 }
@@ -1801,7 +2051,7 @@ async function followEvents() {
   while (!controller.signal.aborted) {
     try {
       const response = await fetch(`${API}/events`, {
-        headers: { authorization: `Bearer ${token}` },
+        headers: { authorization: `Bearer ${token}`, 'accept-language': language },
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -1881,6 +2131,8 @@ const views = {
   trabajos: jobsView,
   colecciones: collectionsView,
   copias: backupsView,
+  estadisticas: statsView,
+  ajustes: settingsView,
 };
 
 /** La dirección manda: así funcionan el botón Atrás y los marcadores. Ejemplo: #juego/abc. */
@@ -1928,7 +2180,7 @@ async function render() {
     if (current !== renders) return;
     $('#view').replaceChildren(
       h('p', { class: 'error' }, error.message),
-      button('Reintentar', () => render()),
+      button(t`Reintentar`, () => render()),
     );
   }
 }
@@ -1945,6 +2197,12 @@ function showLogin(message = '', isError = true) {
   $('#login-note').textContent = isError ? '' : message;
 }
 
+/** El servidor habla en el idioma del primer administrador que entra, hasta que se elija otro. */
+async function shareLanguage() {
+  const settings = await api('GET', '/settings');
+  if (settings.language === null) await api('PATCH', '/settings', { language });
+}
+
 function showApp() {
   const isAdmin = account.role === 'admin';
   $('#login').hidden = true;
@@ -1954,12 +2212,14 @@ function showApp() {
   if (!isAdmin) return;
   loadConsoles().catch(() => undefined);
   followEvents();
+  shareLanguage().catch(() => undefined);
   fetch('/api/v1/health')
     .then((response) => response.json())
     .then(({ version }) => ($('#version').textContent = `v${version}`))
     .catch(() => undefined);
 }
 
+translatePage();
 $('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target;

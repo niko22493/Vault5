@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { ApiError, notFound } from './errors.ts';
 import { MIGRATIONS, type Store } from './store.ts';
+import { t } from './i18n.ts';
 
 /** `previa` es la que se hace sola antes de restaurar otra, por si hay que volver atrás. */
 const KINDS = ['manual', 'auto', 'previa', 'subida'] as const;
@@ -54,7 +55,7 @@ function validate(file: string): void {
     // Queda en un solo fichero, sin los que acompañan a una base de datos en uso.
     db.exec('PRAGMA trusted_schema = OFF; PRAGMA journal_mode = DELETE;');
     if (all('PRAGMA integrity_check')[0]?.integrity_check !== 'ok') {
-      throw invalid('La copia está dañada.');
+      throw invalid(t`La copia está dañada.`);
     }
     const objects = all('SELECT type, name FROM sqlite_schema');
     const has = (name: string) =>
@@ -62,16 +63,16 @@ function validate(file: string): void {
     const version = Number(all('PRAGMA user_version')[0]?.user_version ?? 0);
     const strange = objects.some(({ type }) => type !== 'table' && type !== 'index');
     if (version < 1 || strange || !has('games') || !has('sources')) {
-      throw invalid('El fichero no es una copia de Vault5.');
+      throw invalid(t`El fichero no es una copia de Vault5.`);
     }
     if (version > MIGRATIONS.length) {
       throw invalid(
-        'La copia es de una versión de Vault5 más reciente. Actualiza antes el servidor.',
+        t`La copia es de una versión de Vault5 más reciente. Actualiza antes el servidor.`,
       );
     }
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw invalid('El fichero no es una copia de Vault5, o está dañado.');
+    throw invalid(t`El fichero no es una copia de Vault5, o está dañado.`);
   } finally {
     db?.close();
   }
@@ -161,8 +162,8 @@ export class Backups {
         if (start.length < HEADER.length) start = Buffer.concat([start, chunk]);
         const wrong =
           start.length >= HEADER.length && !start.subarray(0, HEADER.length).equals(HEADER);
-        if (wrong) failure ??= invalid('El fichero no es una copia de Vault5.');
-        if (size > MAX_UPLOAD_BYTES) failure ??= invalid('El fichero es demasiado grande.');
+        if (wrong) failure ??= invalid(t`El fichero no es una copia de Vault5.`);
+        if (size > MAX_UPLOAD_BYTES) failure ??= invalid(t`El fichero es demasiado grande.`);
         done(null, failure ? undefined : chunk);
       },
     });
@@ -185,7 +186,7 @@ export class Backups {
         throw new ApiError(
           409,
           'JOBS_RUNNING',
-          'Hay trabajos en marcha. Espera a que terminen o cancélalos antes de restaurar.',
+          t`Hay trabajos en marcha. Espera a que terminen o cancélalos antes de restaurar.`,
         );
       };
       assertIdle();
@@ -242,7 +243,7 @@ export class Backups {
 
   private async find(name: string): Promise<Backup> {
     const backup = (await this.list()).find((item) => item.name === name);
-    if (!backup) throw notFound('La copia');
+    if (!backup) throw notFound(t`La copia`);
     return backup;
   }
 }

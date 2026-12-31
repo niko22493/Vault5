@@ -11,6 +11,7 @@ import {
   type SourceProvider,
   type SourceStat,
 } from './types.ts';
+import { t } from '../i18n.ts';
 
 /** 64 KiB es el máximo que consume un solo crédito SMB2. */
 const CHUNK = 64 * 1024;
@@ -20,7 +21,9 @@ const WINDOW = 8;
 export const smbConfigSchema = z.object({
   host: z.string().min(1).max(253),
   port: z.coerce.number().int().min(1).max(65535).default(445),
-  share: z.string().regex(/^[^/\\]{1,80}$/, 'Escribe solo el nombre del recurso compartido.'),
+  share: z.string().regex(/^[^/\\]{1,80}$/, {
+    error: () => t`Escribe solo el nombre del recurso compartido.`,
+  }),
   path: z.string().default(''),
   domain: z.string().default(''),
   username: z.string().min(1),
@@ -35,7 +38,7 @@ async function readFully(file: SmbFile, offset: number, length: number): Promise
   while (read < length) {
     const part = await file.read(offset + read, length - read);
     if (part.length === 0) {
-      throw new SourceError('PROTOCOL', 'El fichero terminó antes de lo esperado.');
+      throw new SourceError('PROTOCOL', t`El fichero terminó antes de lo esperado.`);
     }
     parts.push(part);
     read += part.length;
@@ -73,7 +76,7 @@ export class SmbProvider implements SourceProvider {
 
   async check(): Promise<string> {
     const entries = await this.withSession((session) => session.list(joinPath(this.config.path)));
-    return `Conexión correcta: ${entries.length} elementos en la carpeta.`;
+    return t`Conexión correcta: ${entries.length} elementos en la carpeta.`;
   }
 
   list(path: string): Promise<SourceEntry[]> {
@@ -91,7 +94,7 @@ export class SmbProvider implements SourceProvider {
   stat(path: string): Promise<SourceStat> {
     return this.withSession(async (session) => {
       const stats = await session.stat(joinPath(this.config.path, path));
-      if (stats.isDirectory) throw new SourceError('NOT_FOUND', 'La ruta es una carpeta.');
+      if (stats.isDirectory) throw new SourceError('NOT_FOUND', t`La ruta es una carpeta.`);
       return { size: stats.size, modifiedAt: stats.modifiedAt, etag: null, rangeable: true };
     });
   }
@@ -140,15 +143,15 @@ export class SmbProvider implements SourceProvider {
   private translate(error: unknown): SourceError {
     const code = errorCode(error);
     if (error instanceof Error && error.name === 'SmbAuthError') {
-      return new SourceError('AUTH', 'Usuario o contraseña incorrectos.', { cause: error });
+      return new SourceError('AUTH', t`Usuario o contraseña incorrectos.`, { cause: error });
     }
     if (code === 'EACCES') {
-      return new SourceError('AUTH', 'El usuario no tiene permiso para leer esa ruta.');
+      return new SourceError('AUTH', t`El usuario no tiene permiso para leer esa ruta.`);
     }
-    if (code === 'ENOENT') return new SourceError('NOT_FOUND', 'La ruta no existe en el recurso.');
+    if (code === 'ENOENT') return new SourceError('NOT_FOUND', t`La ruta no existe en el recurso.`);
     if (code === 'ENXIO') {
-      return new SourceError('NOT_FOUND', `No existe el recurso «${this.config.share}».`);
+      return new SourceError('NOT_FOUND', t`No existe el recurso «${this.config.share}».`);
     }
-    return toSourceError(error, `el servidor SMB ${this.config.host}`);
+    return toSourceError(error, t`el servidor SMB ${this.config.host}`);
   }
 }

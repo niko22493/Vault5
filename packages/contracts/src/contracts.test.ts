@@ -83,6 +83,8 @@ describe('validadores', () => {
         title: 'Demo',
         version: '1.04',
         sizeBytes: 5,
+        sha256: 'a'.repeat(64),
+        integrity: 'verified',
         downloadPath: '/api/v1/addons/a1/download',
         livePath: null,
       },

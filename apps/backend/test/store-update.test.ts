@@ -6,7 +6,7 @@ import { parseStoreUpdate } from '@vault5/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type App } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
-import { parseRelease, plainNotes } from '../src/store-update.ts';
+import { notesIn, parseRelease, plainNotes } from '../src/store-update.ts';
 
 const pkg = Buffer.alloc(200_000, 'paquete');
 const digest = createHash('sha256').update(pkg).digest('hex');
@@ -81,10 +81,16 @@ const saved = () => readdir(join(root, 'store-update')).catch(() => []);
 
 describe('versión publicada', () => {
   it('resume las novedades sin marcas de Markdown', () => {
-    expect(plainNotes(BODY)).toEqual([
+    expect(notesIn(plainNotes(BODY), 'es')).toEqual([
       'Actualización desde la consola',
       'Fichas de PlayStation Store',
     ]);
+  });
+
+  it('elige el idioma de cada novedad, y deja como están las que solo tienen uno', () => {
+    const notes = ['live search / búsqueda en directo', 'solo en español'];
+    expect(notesIn(notes, 'es')).toEqual(['Búsqueda en directo', 'Solo en español']);
+    expect(notesIn(notes, 'en')).toEqual(['Live search', 'Solo en español']);
   });
 
   it('ignora una versión sin paquete, sin hash o alojada en otro sitio', () => {

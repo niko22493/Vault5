@@ -5,17 +5,29 @@ import { DISCOVERY_PORT } from '@vault5/contracts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { startDiscovery } from './discovery.ts';
+import { inLanguage } from './i18n.ts';
 import { VERSION } from './version.ts';
 
+function create() {
+  const config = loadConfig(process.env);
+  mkdirSync(config.dataDir, { recursive: true });
+  const databaseFile = join(config.dataDir, 'vault5.sqlite');
+  return { config, ...createApp({ config, databaseFile }) };
+}
+
 function start() {
+  const explain = (error: unknown) => console.error(error instanceof Error ? error.message : error);
   try {
-    const config = loadConfig(process.env);
-    mkdirSync(config.dataDir, { recursive: true });
-    const databaseFile = join(config.dataDir, 'vault5.sqlite');
-    return { config, ...createApp({ config, databaseFile }) };
+    return create();
   } catch (error) {
-    // Un mensaje legible: es el fallo más probable en el primer arranque.
-    console.error(error instanceof Error ? error.message : error);
+    // Un mensaje legible: es el fallo más probable en el primer arranque. Todavía no se sabe en qué
+    // idioma, así que se repite para decirlo también en inglés.
+    explain(error);
+    try {
+      inLanguage('en', create);
+    } catch (again) {
+      explain(again);
+    }
     process.exit(1);
   }
 }

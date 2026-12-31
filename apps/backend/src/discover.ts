@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { Game, Store, Viewer } from './store.ts';
 
 const FEATURED = 5;
@@ -29,7 +30,7 @@ export function buildDiscover(store: Store, now: Date, viewer: Viewer): Discover
   const picks = store.sampleGames(Math.floor(now.getTime() / DAY_MS), ROW_SIZE, viewer);
   const rated = list('score', null).filter((game) => game.score !== null);
   const rows = [
-    { id: 'recent', title: 'Añadidos recientemente', items: recent.slice(0, ROW_SIZE) },
+    { id: 'recent', title: t`Añadidos recientemente`, items: recent.slice(0, ROW_SIZE) },
     // Las eligió alguien a mano, así que se ven aunque tengan un solo juego.
     ...store.listCollections().map(({ id, name }) => ({
       id: `collection:${id}`,
@@ -37,8 +38,8 @@ export function buildDiscover(store: Store, now: Date, viewer: Viewer): Discover
       items: store.listGames({ ...all, sort: 'title', collection: id, pageSize: COLLECTION_SIZE })
         .items,
     })),
-    { id: 'picks', title: 'Quizá te guste', items: picks.length > FEATURED ? picks : [] },
-    { id: 'rated', title: 'Mejor valorados', items: rated.length >= MIN_ROW ? rated : [] },
+    { id: 'picks', title: t`Quizá te guste`, items: picks.length > FEATURED ? picks : [] },
+    { id: 'rated', title: t`Mejor valorados`, items: rated.length >= MIN_ROW ? rated : [] },
     ...store
       .listGenres(viewer)
       .filter(({ count }) => count >= MIN_ROW)

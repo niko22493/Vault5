@@ -1,3 +1,6 @@
+# Builds the image from this repository: cp .env.example .env, fill it in and docker compose up -d --build
+# To use the one published on Docker Hub, without cloning anything: docs/docker-hub.md
+#
 # Compila la imagen desde este repositorio: cp .env.example .env, rellénalo y docker compose up -d --build
 # Para usar la publicada en Docker Hub, sin clonar nada: docs/docker-hub.md
 services:
@@ -10,16 +13,17 @@ services:
     init: true
     ports:
       - '${VAULT5_PORT:-8787}:8787'
-      # Las consolas buscan el servidor siempre en este puerto.
+      # Consoles always look for the server on this port. / Las consolas lo buscan siempre en este puerto.
       - '8787:8787/udp'
     environment:
       VAULT5_ADMIN_USER: ${VAULT5_ADMIN_USER:-admin}
-      VAULT5_ADMIN_PASSWORD: ${VAULT5_ADMIN_PASSWORD:?Defínela en .env, como en .env.example}
-      VAULT5_SECRET_KEY: ${VAULT5_SECRET_KEY:?Copia .env.example como .env y rellénalo}
+      VAULT5_ADMIN_PASSWORD: ${VAULT5_ADMIN_PASSWORD:?Set it in .env, as in .env.example / Defínela en .env, como en .env.example}
+      VAULT5_SECRET_KEY: ${VAULT5_SECRET_KEY:?Copy .env.example to .env and fill it in / Copia .env.example como .env y rellénalo}
       VAULT5_SERVER_NAME: ${VAULT5_SERVER_NAME:-Vault5}
       VAULT5_DISCOVERY: ${VAULT5_DISCOVERY:-on}
       VAULT5_PUBLIC_PORT: ${VAULT5_PORT:-8787}
       VAULT5_GAME_INFO: ${VAULT5_GAME_INFO:-manual}
+      VAULT5_GAME_INFO_LANGUAGE: ${VAULT5_GAME_INFO_LANGUAGE:-es}
       VAULT5_STORE_UPDATES: ${VAULT5_STORE_UPDATES:-on}
       VAULT5_TRUST_PROXY: ${VAULT5_TRUST_PROXY:-false}
       VAULT5_CORS_ORIGINS: ${VAULT5_CORS_ORIGINS:-}

@@ -424,6 +424,30 @@ button.danger {
   border-radius: 16px;
   background: var(--surface);
 }
+.measures {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 46rem;
+}
+.measure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+}
+.measure span {
+  color: var(--muted);
+}
+.copies {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.copies .path {
+  display: block;
+}
 .hint + .cards {
   margin-top: 1.5rem;
 }
@@ -553,6 +577,13 @@ legend {
   }
 }
 
+/* Con nueve secciones, los iconos solo caben en una ventana ancha. */
+@media (max-width: 96rem) {
+  .top nav svg {
+    display: none;
+  }
+}
+
 @media (max-width: 40rem) {
   .top {
     justify-content: space-between;
@@ -564,9 +595,6 @@ legend {
   }
   .top nav a {
     padding-inline: 0.8rem;
-  }
-  .top nav svg {
-    display: none;
   }
   .hero {
     grid-template-columns: 1fr;

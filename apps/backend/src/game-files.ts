@@ -14,6 +14,7 @@ import {
   type PackageMetadata,
 } from './pkg-metadata.ts';
 import type { SourceEntry, SourceProvider } from './providers/types.ts';
+import { t } from './i18n.ts';
 
 const IMAGE = /\.(ffpkg|exfat|ffpfsc?)$/i;
 const PARAMS = 'sce_sys';
@@ -111,7 +112,7 @@ export async function listFolder(provider: SourceProvider, root: string): Promis
           throw new ApiError(
             409,
             'TOO_MANY_FILES',
-            'La carpeta del juego tiene demasiados ficheros.',
+            t`La carpeta del juego tiene demasiados ficheros.`,
           );
         }
       }

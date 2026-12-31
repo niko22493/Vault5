@@ -50,8 +50,19 @@ import {
   type Viewer,
 } from './store.ts';
 import { ScanSchedule } from './scan-schedule.ts';
-import { StoreUpdates } from './store-update.ts';
+import { StoreUpdates, notesIn } from './store-update.ts';
 import { VERSION } from './version.ts';
+import {
+  LANGUAGES,
+  currentLanguage,
+  inLanguage,
+  requestLanguage,
+  setDefaultLanguage,
+  t,
+  type Language,
+} from './i18n.ts';
+import { NOTICE_EVENTS, NOTICE_FORMATS, Notifier } from './notifier.ts';
+import { buildStats } from './stats.ts';
 
 const IMAGE_LINK_MS = 24 * 60 * 60 * 1000;
 /** Una instalación grande puede durar horas, y la cola de la consola guarda la dirección. */
@@ -65,6 +76,8 @@ const PANEL_FILES: Record<string, string> = {
   'index.html': 'text/html; charset=utf-8',
   'panel.css': 'text/css; charset=utf-8',
   'panel.js': 'text/javascript; charset=utf-8',
+  'i18n.js': 'text/javascript; charset=utf-8',
+  'english.js': 'text/javascript; charset=utf-8',
   'inter.ttf': 'font/ttf',
   'ps4.svg': 'image/svg+xml',
   'ps5.svg': 'image/svg+xml',
@@ -75,6 +88,16 @@ const optionalText = (max: number) =>
   text(max)
     .nullable()
     .transform((value) => value || null);
+
+const sha256 = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^([0-9a-f]{64})?$/, {
+    error: () => t`El SHA-256 tiene 64 caracteres hexadecimales.`,
+  })
+  .nullable()
+  .transform((value) => value || null);
 
 const gameFields = z.object({
   title: text(200).min(1),
@@ -92,13 +115,7 @@ const gameFields = z.object({
   year: z.number().int().min(1950).max(2100).nullable(),
   score: z.number().int().min(0).max(100).nullable(),
   minAge: z.number().int().min(0).max(18).nullable(),
-  sha256: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^([0-9a-f]{64})?$/, 'El SHA-256 tiene 64 caracteres hexadecimales.')
-    .nullable()
-    .transform((value) => value || null),
+  sha256,
 });
 const gameChanges = gameFields.partial().strict();
 const newGame = gameFields.partial().extend({ sourceId: z.string(), path: z.string().min(1) });
@@ -156,9 +173,19 @@ const addonChanges = z
     kind: z.enum(ADDON_KINDS),
     title: text(200).min(1),
     version: optionalText(20),
+    sha256,
   })
   .partial()
   .strict();
+
+/** Un hash de referencia distinto invalida la verificación anterior. */
+const withRehash = <T extends { sha256?: string | null | undefined }>(
+  file: { sha256: string | null },
+  changes: T,
+) =>
+  changes.sha256 === undefined || changes.sha256 === file.sha256
+    ? changes
+    : { ...changes, integrity: 'unverified' as const };
 
 /** Lo que cuenta la consola solo se muestra en el panel, pero no por eso puede ser enorme. */
 const consoleSync = z.object({
@@ -189,6 +216,7 @@ export interface App {
   jobs: JobQueue;
   schedule: ScanSchedule;
   backups: Backups;
+  notifier: Notifier;
 }
 
 export interface AppOptions {
@@ -201,22 +229,34 @@ export interface AppOptions {
   updatesFetch?: typeof fetch;
   /** Las pruebas lo bajan para no esperar por cada contraseña. */
   passwordCost?: number;
+  /** Y estas, para no esperar entre un intento y otro. */
+  noticeRetries?: number[];
 }
 
 export function createApp(options: AppOptions): App {
   const { config, databaseFile, createProvider, infoProvider, updatesFetch } = options;
   const box = new SecretBox(config.secretKey);
   const store = new Store(databaseFile, box);
+  /** null hasta que alguien lo elige o entra en el panel. */
+  const savedLanguage = () =>
+    LANGUAGES.find((item) => item === store.getSetting('language')) ?? null;
+  const applyLanguage = () => setDefaultLanguage(savedLanguage() ?? 'es');
+  applyLanguage();
+  const notifier = new Notifier(store, box, options.noticeRetries);
   const jobs = new JobQueue();
   const library = new Library(
     store,
     jobs,
     createProvider ?? defaultProviderFactory(config.libraryDir),
     {
-      provider: config.gameInfo === 'off' ? null : (infoProvider ?? new PlayStationInfoProvider()),
+      provider:
+        config.gameInfo === 'off'
+          ? null
+          : (infoProvider ?? new PlayStationInfoProvider(fetch, config.gameInfoLanguage)),
       automatic: config.gameInfo === 'auto',
       ...(infoProvider ? { pauseMs: 0 } : {}),
     },
+    (titles) => notifier.newGames(titles),
   );
   const hash = (value: string) => hashPassword(value, options.passwordCost);
   try {
@@ -229,10 +269,18 @@ export function createApp(options: AppOptions): App {
   const auth = new Authenticator(store);
   const loginRequests = new LoginRequests();
   const consoles = new ConsoleHub();
+  consoles.events.on('finished', (deviceId, job) => {
+    const device = store.listDevices().find(({ id }) => id === deviceId)?.name ?? '';
+    if (job.state === 'failed') return notifier.failed(job.title, device, job.message);
+    // El de la consola es «perfil:fichero»: las actualizaciones y los DLC no cuentan como el juego.
+    if (job.id.endsWith(`:${job.gameId}`)) store.countInstall(job.gameId);
+    notifier.installed(job.title, device);
+  });
   const backups = new Backups(store, join(dirname(databaseFile), 'backups'), () => {
     // La contraseña de la configuración sigue mandando si cambió después de hacer la copia.
     ensureAdmin(store, box, config, hash);
     library.invalidate();
+    applyLanguage();
     const known = new Set(store.listDevices().map(({ id }) => id));
     for (const id of consoles.ids) if (!known.has(id)) consoles.forget(id);
   });
@@ -262,9 +310,17 @@ export function createApp(options: AppOptions): App {
   server.addHook('onClose', async () => {
     consoles.close();
     schedule.close();
-    await Promise.all([jobs.close(), updates?.close(), backups.close()]);
+    await Promise.all([jobs.close(), updates?.close(), backups.close(), notifier.close()]);
     store.close();
   });
+
+  // Primero, para que cualquier respuesta salga en el idioma de quien pregunta. Al leer el cuerpo se
+  // pierde, así que se repite después.
+  for (const hook of ['onRequest', 'preValidation'] as const) {
+    server.addHook(hook, (request: FastifyRequest, _reply: FastifyReply, done: () => void) =>
+      inLanguage(requestLanguage(request.headers['accept-language']), done),
+    );
+  }
 
   server.setErrorHandler((error, request, reply) => {
     const known = describeError(error);
@@ -276,10 +332,10 @@ export function createApp(options: AppOptions): App {
     return reply
       .code(500)
       .type('application/json')
-      .send({ error: { code: 'INTERNAL', message: 'Error interno del servidor.' } });
+      .send({ error: { code: 'INTERNAL', message: t`Error interno del servidor.` } });
   });
   server.setNotFoundHandler((_request, reply) =>
-    reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'La ruta no existe.' } }),
+    reply.code(404).send({ error: { code: 'NOT_FOUND', message: t`La ruta no existe.` } }),
   );
 
   server.addHook('onRequest', async (request, reply) => {
@@ -296,7 +352,8 @@ export function createApp(options: AppOptions): App {
         .code(204)
         .headers({
           'access-control-allow-methods': 'GET, HEAD, POST',
-          'access-control-allow-headers': 'Authorization, Content-Type, Range, If-Range',
+          'access-control-allow-headers':
+            'Authorization, Content-Type, Range, If-Range, Accept-Language',
           'access-control-max-age': '600',
         })
         .send();
@@ -377,6 +434,8 @@ export function createApp(options: AppOptions): App {
     title: addon.title,
     version: addon.version,
     sizeBytes: addon.sizeBytes,
+    sha256: addon.sha256,
+    integrity: addon.integrity,
     downloadPath: `/api/v1/addons/${addon.id}/download`,
     livePath: livePath(addon),
   });
@@ -420,13 +479,13 @@ export function createApp(options: AppOptions): App {
 
   function gameOf(request: { params: unknown }): Game {
     const game = store.getGame(idOf(request));
-    if (!game) throw notFound('El juego');
+    if (!game) throw notFound(t`El juego`);
     return game;
   }
 
   function addonOf(request: { params: unknown }): StoredAddon {
     const addon = store.getAddon(idOf(request));
-    if (!addon) throw notFound('El paquete');
+    if (!addon) throw notFound(t`El paquete`);
     return addon;
   }
 
@@ -435,13 +494,13 @@ export function createApp(options: AppOptions): App {
   /** Como `gameOf`, para la consola: lo que una cuenta no puede ver, para ella no existe. */
   function visibleGame(request: FastifyRequest): Game {
     const game = gameOf(request);
-    if (!store.canSee(viewer(request), game.id)) throw notFound('El juego');
+    if (!store.canSee(viewer(request), game.id)) throw notFound(t`El juego`);
     return game;
   }
 
   function sourceOf(request: { params: unknown }): Source {
     const source = store.getSource(idOf(request));
-    if (!source) throw notFound('El origen');
+    if (!source) throw notFound(t`El origen`);
     return source;
   }
 
@@ -451,7 +510,7 @@ export function createApp(options: AppOptions): App {
       throw new ApiError(
         415,
         'INVALID_IMAGE',
-        'La imagen debe ser PNG o JPEG, de 4 MB y 5 megapíxeles como máximo.',
+        t`La imagen debe ser PNG o JPEG, de 4 MB y 5 megapíxeles como máximo.`,
       );
     }
     return { mime, data: body as Buffer };
@@ -502,7 +561,7 @@ export function createApp(options: AppOptions): App {
     // Entre la aprobación y la entrega se pudo borrar la cuenta.
     return loginRequests.claim(id, (user, name) => {
       if (!store.getUser(user.id))
-        throw new ApiError(401, 'UNAUTHORIZED', 'La cuenta ya no existe.');
+        throw new ApiError(401, 'UNAUTHORIZED', t`La cuenta ya no existe.`);
       return grantAccess(user, name);
     });
   });
@@ -514,7 +573,7 @@ export function createApp(options: AppOptions): App {
     const pending = loginRequests.find(code);
     if (!pending) {
       auth.limiter.fail(request.ip);
-      throw new ApiError(404, 'INVALID_CODE', 'El código no es válido o ha caducado.');
+      throw new ApiError(404, 'INVALID_CODE', t`El código no es válido o ha caducado.`);
     }
     return { user, pending };
   };
@@ -538,10 +597,10 @@ export function createApp(options: AppOptions): App {
     const game = store.getGame(idOf(request));
     const { exp, sig } = z.object({ exp: z.coerce.number(), sig: z.string() }).parse(request.query);
     if (!game || exp < Date.now() || !box.verify(imagePayload(game, version(game), exp), sig)) {
-      throw new ApiError(403, 'INVALID_LINK', 'El enlace de la imagen ha caducado.');
+      throw new ApiError(403, 'INVALID_LINK', t`El enlace de la imagen ha caducado.`);
     }
     const image = read(game);
-    if (!image) throw notFound('La imagen');
+    if (!image) throw notFound(t`La imagen`);
     return reply
       .type(image.mime)
       .header('cache-control', 'private, max-age=86400, immutable')
@@ -576,12 +635,12 @@ export function createApp(options: AppOptions): App {
         .parse(request.params);
       // También pregunta por ficheros que podrían acompañar al paquete, como un «.crc».
       const id = /^([\w-]+)\.pkg$/.exec(file)?.[1];
-      if (id === undefined) throw notFound('El fichero');
+      if (id === undefined) throw notFound(t`El fichero`);
       if (exp < Date.now() || !box.verify(livePayload(id, exp), sig)) {
-        throw new ApiError(403, 'INVALID_LINK', 'El enlace del paquete ha caducado.');
+        throw new ApiError(403, 'INVALID_LINK', t`El enlace del paquete ha caducado.`);
       }
       const found = store.getGame(id) ?? store.getAddon(id);
-      if (found?.format !== 'pkg') throw notFound('El paquete');
+      if (found?.format !== 'pkg') throw notFound(t`El paquete`);
       return sendLivePackage(library, found, request, reply);
     },
   });
@@ -592,7 +651,7 @@ export function createApp(options: AppOptions): App {
     const { '*': file } = z.object({ '*': z.string() }).parse(request.params);
     const name = file || 'index.html';
     const type = Object.hasOwn(PANEL_FILES, name) ? PANEL_FILES[name] : undefined;
-    if (type === undefined) throw notFound('La página');
+    if (type === undefined) throw notFound(t`La página`);
     const path = fileURLToPath(new URL(`../panel/${name}`, import.meta.url));
     return reply
       .type(type)
@@ -650,7 +709,7 @@ export function createApp(options: AppOptions): App {
         const { '*': path } = z.object({ '*': z.string() }).parse(request.params);
         // Solo se sirve lo que está en la lista: así la ruta no puede salir de la carpeta.
         const file = (await library.listFiles(game)).find((item) => item.path === path);
-        if (!file) throw notFound('El fichero');
+        if (!file) throw notFound(t`El fichero`);
         return game.format === 'folder'
           ? sendFolderFile(library, game, file, request, reply)
           : sendPackage(library, game, request, reply);
@@ -667,7 +726,7 @@ export function createApp(options: AppOptions): App {
           throw new ApiError(
             409,
             'NOT_A_PACKAGE',
-            'Este juego no es un paquete. Actualiza la tienda de la consola para instalarlo.',
+            t`Este juego no es un paquete. Actualiza la tienda de la consola para instalarlo.`,
           );
         }
         return sendPackage(library, game, request, reply);
@@ -680,7 +739,7 @@ export function createApp(options: AppOptions): App {
         const addon = addonOf(request);
         const who = viewer(request);
         if (who !== null && !(addon.gameId !== null && store.canSee(who, addon.gameId))) {
-          throw notFound('El paquete');
+          throw notFound(t`El paquete`);
         }
         return sendPackage(library, addon, request, reply);
       },
@@ -693,7 +752,7 @@ export function createApp(options: AppOptions): App {
       (request): { installs: InstallRequest[] } => {
         const principal = auth.identify(request);
         if (principal.kind !== 'console') {
-          throw new ApiError(403, 'FORBIDDEN', 'Esta ruta es solo para la consola.');
+          throw new ApiError(403, 'FORBIDDEN', t`Esta ruta es solo para la consola.`);
         }
         const { jobs: reported, received } = consoleSync.parse(request.body);
         return { installs: consoles.sync(principal.deviceId, reported, received) };
@@ -714,7 +773,12 @@ export function createApp(options: AppOptions): App {
       }
       const { version, notes, sizeBytes, sha256 } = latest;
       const downloadPath = `/api/v1/store/package/${version}`;
-      return { update: { version, notes, sizeBytes, sha256, downloadPath } };
+      return {
+        update: {
+          ...{ version, sizeBytes, sha256, downloadPath },
+          notes: notesIn(notes, currentLanguage()),
+        },
+      };
     });
 
     api.route({
@@ -722,7 +786,7 @@ export function createApp(options: AppOptions): App {
       url: '/api/v1/store/package/:version',
       handler: async (request, reply) => {
         const { version } = z.object({ version: z.string() }).parse(request.params);
-        if (!updates) throw notFound('La actualización');
+        if (!updates) throw notFound(t`La actualización`);
         const { release, read } = await updates.open(version);
         return sendContent(
           {
@@ -774,7 +838,7 @@ export function createApp(options: AppOptions): App {
       });
 
       admin.delete('/sources/:id', (request, reply) => {
-        if (!store.deleteSource(idOf(request))) throw notFound('El origen');
+        if (!store.deleteSource(idOf(request))) throw notFound(t`El origen`);
         library.invalidate();
         return reply.code(204).send();
       });
@@ -794,7 +858,7 @@ export function createApp(options: AppOptions): App {
           throw new ApiError(
             400,
             'SOURCE_UNSUPPORTED',
-            'Un origen HTTP no se puede escanear. Añade cada juego indicando su ruta.',
+            t`Un origen HTTP no se puede escanear. Añade cada juego indicando su ruta.`,
           );
         }
         return reply.code(202).send(library.scan(source));
@@ -808,7 +872,7 @@ export function createApp(options: AppOptions): App {
       admin.post('/games', async (request, reply) => {
         const { sourceId, path, ...overrides } = newGame.parse(request.body);
         const source = store.getSource(sourceId);
-        if (!source) throw notFound('El origen');
+        if (!source) throw notFound(t`El origen`);
         const given = Object.fromEntries(
           Object.entries(overrides).filter(([, value]) => value !== null && value !== undefined),
         );
@@ -817,18 +881,12 @@ export function createApp(options: AppOptions): App {
 
       admin.patch('/games/:id', (request) => {
         const game = gameOf(request);
-        const changes = gameChanges.parse(request.body);
-        // Un hash de referencia distinto invalida la verificación anterior.
-        const rehash = changes.sha256 !== undefined && changes.sha256 !== game.sha256;
-        const updated = store.updateGame(game.id, {
-          ...changes,
-          ...(rehash ? { integrity: 'unverified' as const } : {}),
-        });
-        return toAdminGame(updated as Game);
+        const changes = withRehash(game, gameChanges.parse(request.body));
+        return toAdminGame(store.updateGame(game.id, changes) as Game);
       });
 
       admin.delete('/games/:id', (request, reply) => {
-        if (!store.deleteGame(idOf(request))) throw notFound('El juego');
+        if (!store.deleteGame(idOf(request))) throw notFound(t`El juego`);
         library.invalidate();
         return reply.code(204).send();
       });
@@ -845,7 +903,7 @@ export function createApp(options: AppOptions): App {
           })
           .parse(request.body);
         const source = store.getSource(input.sourceId);
-        if (!source) throw notFound('El origen');
+        if (!source) throw notFound(t`El origen`);
         const addon = await library.importAddon(source, input.path, game, input.kind);
         return reply.code(201).send(toAdminAddon(addon));
       });
@@ -856,14 +914,14 @@ export function createApp(options: AppOptions): App {
           .object({ gameId: z.string(), kind: z.enum(ADDON_KINDS) })
           .parse(request.body);
         const target = store.getGame(input.gameId);
-        if (!target) throw notFound('El juego');
+        if (!target) throw notFound(t`El juego`);
         return toAdminAddon(library.convertToAddon(game, target, input.kind));
       });
 
       admin.patch('/addons/:id', (request) => {
         const addon = addonOf(request);
-        const changes = addonChanges.parse(request.body);
-        if (changes.gameId && !store.getGame(changes.gameId)) throw notFound('El juego');
+        const changes = withRehash(addon, addonChanges.parse(request.body));
+        if (changes.gameId && !store.getGame(changes.gameId)) throw notFound(t`El juego`);
         return toAdminAddon(store.updateAddon(addon.id, changes) as StoredAddon);
       });
 
@@ -875,6 +933,9 @@ export function createApp(options: AppOptions): App {
 
       admin.post('/games/:id/verify', (request, reply) =>
         reply.code(202).send(library.verify(gameOf(request))),
+      );
+      admin.post('/addons/:id/verify', (request, reply) =>
+        reply.code(202).send(library.verify(addonOf(request))),
       );
 
       admin.put('/games/:id/cover', { bodyLimit: MAX_IMAGE_BYTES }, (request) => {
@@ -903,7 +964,7 @@ export function createApp(options: AppOptions): App {
           throw new ApiError(
             409,
             'TOO_MANY_IMAGES',
-            `Cada juego admite ${MAX_SCREENSHOTS} capturas. Quita alguna antes de añadir otra.`,
+            t`Cada juego admite ${MAX_SCREENSHOTS} capturas. Quita alguna antes de añadir otra.`,
           );
         }
         store.addMedia(game.id, 'screenshot', image, 'user');
@@ -913,7 +974,7 @@ export function createApp(options: AppOptions): App {
       admin.delete('/games/:id/media/:mediaId', (request) => {
         const game = gameOf(request);
         const { mediaId } = z.object({ mediaId: z.string() }).parse(request.params);
-        if (!store.deleteMedia(game.id, mediaId)) throw notFound('La imagen');
+        if (!store.deleteMedia(game.id, mediaId)) throw notFound(t`La imagen`);
         return toAdminGame(store.getGame(game.id) as Game);
       });
 
@@ -941,27 +1002,67 @@ export function createApp(options: AppOptions): App {
         return reply.code(204).send();
       });
 
-      const settings = () => ({ scanMinutes: schedule.minutes, backupDays: backups.days });
+      admin.get('/stats', () => buildStats(store));
+
+      const settings = () => ({
+        scanMinutes: schedule.minutes,
+        backupDays: backups.days,
+        language: savedLanguage(),
+      });
       admin.get('/settings', settings);
       admin.patch('/settings', (request) => {
         const input = z
           .object({
             scanMinutes: z.number().refine((value) => SCAN_MINUTES.includes(value)),
             backupDays: z.number().refine((value) => BACKUP_DAYS.includes(value)),
+            language: z.enum(LANGUAGES),
           })
           .partial()
           .strict()
           .parse(request.body);
         if (input.scanMinutes !== undefined) schedule.minutes = input.scanMinutes;
         if (input.backupDays !== undefined) backups.days = input.backupDays;
+        if (input.language !== undefined) {
+          store.setSetting('language', input.language satisfies Language);
+          applyLanguage();
+        }
         return settings();
+      });
+
+      const notices = () => {
+        const { url, format, events } = notifier.settings;
+        // La dirección es como una contraseña: solo se dice a qué servidor va.
+        const host = url === null ? null : new URL(url).host;
+        return { host, format, events, failure: notifier.failure };
+      };
+      admin.get('/notifications', notices);
+      admin.put('/notifications', (request) => {
+        const { url, ...input } = z
+          .object({
+            /** Sin indicar, se conserva la que hay. */
+            url: z
+              .url({ protocol: /^https?$/ })
+              .max(2000)
+              .nullable()
+              .optional(),
+            format: z.enum(NOTICE_FORMATS),
+            events: z.array(z.enum(NOTICE_EVENTS)).max(NOTICE_EVENTS.length),
+          })
+          .strict()
+          .parse(request.body);
+        notifier.settings = { ...input, url: url === undefined ? notifier.settings.url : url };
+        return notices();
+      });
+      admin.post('/notifications/test', async (_request, reply) => {
+        await notifier.test();
+        return reply.code(204).send();
       });
 
       admin.get('/genres', () => store.listGenres(null));
 
       const collectionOf = (id: string): Collection => {
         const collection = store.listCollections().find((item) => item.id === id);
-        if (!collection) throw notFound('La colección');
+        if (!collection) throw notFound(t`La colección`);
         return collection;
       };
       admin.get('/collections', () => store.listCollections());
@@ -1004,7 +1105,7 @@ export function createApp(options: AppOptions): App {
       admin.post('/backups/upload', { bodyLimit: MAX_UPLOAD_BYTES }, async (request, reply) => {
         const { body } = request;
         if (!body || typeof (body as Readable).pipe !== 'function') {
-          throw new ApiError(400, 'INVALID_BACKUP', 'Falta el fichero de la copia.');
+          throw new ApiError(400, 'INVALID_BACKUP', t`Falta el fichero de la copia.`);
         }
         return reply.code(201).send(await backups.upload(body as Readable));
       });
@@ -1033,7 +1134,7 @@ export function createApp(options: AppOptions): App {
       );
       admin.delete('/devices/:id', (request, reply) => {
         const id = idOf(request);
-        if (!store.deleteDevice(id)) throw notFound('La consola');
+        if (!store.deleteDevice(id)) throw notFound(t`La consola`);
         consoles.forget(id);
         return reply.code(204).send();
       });
@@ -1047,21 +1148,31 @@ export function createApp(options: AppOptions): App {
           })
           .parse(request.body);
         const device = store.listDevices().find((item) => item.id === id);
-        if (!device) throw notFound('La consola');
+        if (!device) throw notFound(t`La consola`);
         const game = store.getGame(input.gameId);
-        if (!game) throw notFound('El juego');
+        if (!game) throw notFound(t`El juego`);
         const owner = device.username === null ? null : store.findUser(device.username);
         if (!store.canSee(viewerOf(owner), game.id)) {
           throw new ApiError(
             409,
             'NOT_ALLOWED',
-            `La cuenta de ${device.username} no puede ver este juego. Cámbialo en Cuentas.`,
+            t`La cuenta de ${device.username ?? ''} no puede ver este juego. Cámbialo en Cuentas.`,
           );
         }
-        const known = store.listAddons(game.id).map((addon) => addon.id);
-        const addonIds = input.addonIds.filter((addonId) => known.includes(addonId));
+        const addons = store
+          .listAddons(game.id)
+          .filter((addon) => input.addonIds.includes(addon.id));
+        const addonIds = addons.map((addon) => addon.id);
         if (!input.game && addonIds.length === 0) {
-          throw new ApiError(400, 'INVALID_INPUT', 'Elige al menos un paquete.');
+          throw new ApiError(400, 'INVALID_INPUT', t`Elige al menos un paquete.`);
+        }
+        const files = [...(input.game ? [game] : []), ...addons];
+        if (files.some(({ integrity }) => integrity === 'mismatch')) {
+          throw new ApiError(
+            409,
+            'DAMAGED_FILE',
+            t`El fichero no coincide con su hash de referencia. Revísalo antes de instalarlo.`,
+          );
         }
         consoles.install(id, { gameId: game.id, game: input.game, addonIds });
         return reply.code(202).send();
@@ -1077,19 +1188,19 @@ export function createApp(options: AppOptions): App {
       admin.post('/users', (request, reply) => {
         const input = permissions.extend({ username, password, role }).strict().parse(request.body);
         if (store.findUser(input.username)) {
-          throw new ApiError(409, 'USER_EXISTS', 'Ya hay una cuenta con ese nombre.');
+          throw new ApiError(409, 'USER_EXISTS', t`Ya hay una cuenta con ese nombre.`);
         }
         const user = store.createUser(input.username, hash(input.password), input.role);
         return reply.code(201).send(setPermissions(user.id, input));
       });
       const userOf = (request: { params: unknown }): User => {
         const user = store.getUser(idOf(request));
-        if (!user) throw notFound('La cuenta');
+        if (!user) throw notFound(t`La cuenta`);
         return user;
       };
       const keepOneAdmin = (user: User) => {
         if (user.role === 'admin' && store.countAdmins() < 2) {
-          throw new ApiError(409, 'LAST_ADMIN', 'Tiene que quedar al menos un administrador.');
+          throw new ApiError(409, 'LAST_ADMIN', t`Tiene que quedar al menos un administrador.`);
         }
       };
       admin.patch('/users/:id', (request) => {
@@ -1117,7 +1228,7 @@ export function createApp(options: AppOptions): App {
 
       admin.get('/jobs', () => jobs.list());
       admin.delete('/jobs/:id', (request, reply) => {
-        if (!jobs.cancel(idOf(request))) throw notFound('El trabajo');
+        if (!jobs.cancel(idOf(request))) throw notFound(t`El trabajo`);
         return reply.code(204).send();
       });
 
@@ -1147,5 +1258,5 @@ export function createApp(options: AppOptions): App {
     { prefix: '/api/v1/admin' },
   );
 
-  return { server, store, jobs, schedule, backups };
+  return { server, store, jobs, schedule, backups, notifier };
 }

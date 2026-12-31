@@ -146,10 +146,10 @@ export function parseGameSummary(value: unknown, path = 'game'): GameSummary {
   };
 }
 
-function sha256Of(fields: Fields, path: string): string {
-  const value = string(fields, 'sha256', path);
+function sha256(fields: Fields, key: string, path: string): string {
+  const value = string(fields, key, path);
   if (!/^[0-9a-f]{64}$/.test(value)) {
-    throw new ContractError(`${path}.sha256`, 'un SHA-256 en hexadecimal');
+    throw new ContractError(`${path}.${key}`, 'un SHA-256 en hexadecimal');
   }
   return value;
 }
@@ -162,6 +162,12 @@ function parseAddon(value: unknown, path: string): Addon {
     title: string(fields, 'title', path),
     version: nullableString(fields, 'version', path),
     sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
+    // Un servidor anterior a la 0.11 solo verifica los juegos.
+    sha256: optional(sha256, fields, 'sha256', path),
+    integrity:
+      fields.integrity === undefined
+        ? 'unverified'
+        : oneOf(fields, 'integrity', INTEGRITY_STATES, path),
     downloadPath: serverPath(fields, 'downloadPath', path),
     livePath: optional(serverPath, fields, 'livePath', path),
   };
@@ -175,7 +181,7 @@ export function parseGameDetail(value: unknown): GameDetail {
     screenshots: optional(serverPaths, fields, 'screenshots', 'game') ?? [],
     notes: string(fields, 'notes', 'game'),
     fileName: string(fields, 'fileName', 'game'),
-    sha256: fields.sha256 === null ? null : sha256Of(fields, 'game'),
+    sha256: fields.sha256 === null ? null : sha256(fields, 'sha256', 'game'),
     downloadPath: serverPath(fields, 'downloadPath', 'game'),
     livePath: optional(serverPath, fields, 'livePath', 'game'),
     // Un servidor anterior a la 0.5 no los envía.
@@ -258,7 +264,7 @@ export function parseStoreUpdate(value: unknown): StoreUpdate | null {
     version,
     notes: strings(fields, 'notes', 'update'),
     sizeBytes: count(fields, 'sizeBytes', 'update'),
-    sha256: sha256Of(fields, 'update'),
+    sha256: sha256(fields, 'sha256', 'update'),
     downloadPath: serverPath(fields, 'downloadPath', 'update'),
   };
 }

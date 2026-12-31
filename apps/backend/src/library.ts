@@ -31,6 +31,7 @@ import type {
   Store,
   StoredAddon,
 } from './store.ts';
+import { t } from './i18n.ts';
 
 const STAT_TTL_MS = 30_000;
 /** Una carpeta grande se descarga fichero a fichero durante mucho rato. */
@@ -83,6 +84,14 @@ export interface InfoOptions {
   pauseMs?: number;
 }
 
+/** Lo que ha cambiado un fichero en el catálogo. */
+interface Imported {
+  isNew: boolean;
+  /** El título del juego, si es uno nuevo. */
+  game: string | null;
+}
+const NOTHING: Imported = { isNew: false, game: null };
+
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const finish = () => {
@@ -104,8 +113,16 @@ export class Library {
   private readonly files = new Map<string, { expires: number; list: Promise<GameFile[]> }>();
   /** El último de cada origen. */
   private readonly scans = new Map<string, Job>();
+  private readonly onNewGames: (titles: string[]) => void;
 
-  constructor(store: Store, jobs: JobQueue, createProvider: ProviderFactory, info: InfoOptions) {
+  constructor(
+    store: Store,
+    jobs: JobQueue,
+    createProvider: ProviderFactory,
+    info: InfoOptions,
+    onNewGames: (titles: string[]) => void = () => undefined,
+  ) {
+    this.onNewGames = onNewGames;
     this.store = store;
     this.jobs = jobs;
     this.createProvider = createProvider;
@@ -155,7 +172,7 @@ export class Library {
     if (game.format !== 'folder') {
       const { size } = await this.stat(game);
       if (size === null) {
-        throw new ApiError(409, 'UNKNOWN_SIZE', 'El origen no dice cuánto ocupa el fichero.');
+        throw new ApiError(409, 'UNKNOWN_SIZE', t`El origen no dice cuánto ocupa el fichero.`);
       }
       return [{ path: posix.basename(game.path), sizeBytes: size }];
     }
@@ -199,33 +216,33 @@ export class Library {
   }
 
   /**
-   * Lo que encuentra un escaneo: decide si es un juego o algo que se instala encima de uno. Devuelve
-   * si es nuevo en el catálogo. `listed` es el tamaño que ya dio la lista de la carpeta: si no ha
-   * cambiado, no hace falta abrir el fichero.
+   * Lo que encuentra un escaneo: decide si es un juego o algo que se instala encima de uno. `listed`
+   * es el tamaño que ya dio la lista de la carpeta: si no ha cambiado, no hace falta abrir el fichero.
    */
   private async importPackage(
     source: Source,
     path: string,
     { format: found, size: listed }: Found,
-  ): Promise<boolean> {
+  ): Promise<Imported> {
     const addon = this.store.findAddon(source.id, path);
     let game = this.store.findGame(source.id, path);
     const known = addon ?? (game?.classified ? game : null);
-    if (known && listed !== null && known.sizeBytes === listed) return false;
+    if (known && listed !== null && known.sizeBytes === listed) return NOTHING;
     if (known && found === 'folder') {
       // Recorrerla entera en cada escaneo sería muy lento en una carpeta de red.
       const version = await folderVersion(this.createProvider(source), path);
-      if (version === (game as Game).version) return false;
+      if (version === (game as Game).version) return NOTHING;
     }
     const { size, format, read } = await this.inspect(source, path);
     if (addon) {
-      if (addon.sizeBytes === size) return false;
+      if (addon.sizeBytes === size) return NOTHING;
       const { version } = await read();
-      this.store.updateAddon(addon.id, { sizeBytes: size, version });
+      const unverified = { sha256: null, integrity: 'unverified' as const };
+      this.store.updateAddon(addon.id, { sizeBytes: size, version, ...unverified });
       this.invalidate();
-      return false;
+      return NOTHING;
     }
-    if (game?.classified && game.sizeBytes === size && format !== 'folder') return false;
+    if (game?.classified && game.sizeBytes === size && format !== 'folder') return NOTHING;
     const metadata = await read();
     if (metadata.kind === 'game' || game?.classified) {
       const moved = game ? null : this.store.findMoved(source.id, size, metadata.contentId);
@@ -234,15 +251,15 @@ export class Library {
         game = this.store.updateGame(moved.id, { path });
         this.store.setMissing(moved.id, false);
       }
-      this.saveGame(source, path, { size, format }, metadata, {});
-      return game === null;
+      const { title } = this.saveGame(source, path, { size, format }, metadata, {});
+      return game === null ? { isNew: true, game: title } : NOTHING;
     }
     this.store.transaction(() => {
       // Una versión anterior de Vault5 lo tomó por un juego.
       if (game) this.store.deleteGame(game.id);
       this.saveAddon(source, path, size, metadata, metadata.kind as AddonKind, null);
     });
-    return true;
+    return { isNew: true, game: null };
   }
 
   /**
@@ -259,7 +276,7 @@ export class Library {
     // Un disco desmontado se ve como una carpeta vacía: no es motivo para dar todo por perdido.
     if (found.size === 0 && files.some(({ missing }) => !missing)) {
       throw new Error(
-        'No hay ningún paquete en el origen. Comprueba que el disco está conectado; el catálogo no ha cambiado.',
+        t`No hay ningún paquete en el origen. Comprueba que el disco está conectado; el catálogo no ha cambiado.`,
       );
     }
     for (const file of files) {
@@ -290,7 +307,7 @@ export class Library {
       throw new ApiError(
         409,
         'NOT_A_GAME',
-        'Ese paquete es una actualización o un DLC. Añádelo desde la ficha de su juego.',
+        t`Ese paquete es una actualización o un DLC. Añádelo desde la ficha de su juego.`,
       );
     }
     return this.saveGame(source, path, { size, format }, metadata, overrides);
@@ -308,7 +325,7 @@ export class Library {
       throw new ApiError(
         409,
         'ALREADY_A_GAME',
-        'Ese paquete ya está en la biblioteca como juego. Asócialo desde su propia ficha.',
+        t`Ese paquete ya está en la biblioteca como juego. Asócialo desde su propia ficha.`,
       );
     }
     const existing = this.store.findAddon(source.id, path);
@@ -326,7 +343,7 @@ export class Library {
   /** Convierte un juego de la biblioteca en actualización o DLC de otro. */
   convertToAddon(game: Game, target: Game, kind: AddonKind): StoredAddon {
     if (game.id === target.id) {
-      throw new ApiError(400, 'INVALID_INPUT', 'Un juego no se puede asociar a sí mismo.');
+      throw new ApiError(400, 'INVALID_INPUT', t`Un juego no se puede asociar a sí mismo.`);
     }
     if (game.format !== 'pkg') throw this.onlyPackages();
     return this.store.transaction(() => {
@@ -334,7 +351,7 @@ export class Library {
         this.store.updateAddon(id, { gameId: target.id });
       }
       this.store.deleteGame(game.id);
-      return this.store.createAddon({
+      const { id } = this.store.createAddon({
         gameId: target.id,
         sourceId: game.sourceId,
         path: game.path,
@@ -344,6 +361,8 @@ export class Library {
         version: game.version,
         sizeBytes: game.sizeBytes,
       });
+      const { sha256, integrity } = game;
+      return this.store.updateAddon(id, { sha256, integrity }) as StoredAddon;
     });
   }
 
@@ -351,7 +370,7 @@ export class Library {
     return new ApiError(
       409,
       'NOT_A_PACKAGE',
-      'Una actualización o un DLC tiene que ser un paquete, no una imagen ni una carpeta.',
+      t`Una actualización o un DLC tiene que ser un paquete, no una imagen ni una carpeta.`,
     );
   }
 
@@ -441,7 +460,7 @@ export class Library {
     if (current && current.finishedAt === null) return current;
     this.store.markScanned(source.id);
     const work = this.scanWork(source);
-    const job = this.jobs.add('scan', `Escanear ${source.name}`, work, { replace: automatic });
+    const job = this.jobs.add('scan', t`Escanear ${source.name}`, work, { replace: automatic });
     this.scans.set(source.id, job);
     return job;
   }
@@ -453,7 +472,7 @@ export class Library {
       const pending = [{ path: '', depth: 0 }];
       for (let folder = pending.pop(); folder; folder = pending.pop()) {
         signal.throwIfAborted();
-        report(null, `Buscando juegos: ${files.size} encontrados`);
+        report(null, t`Buscando juegos: ${files.size} encontrados`);
         const entries = await provider.list(folder.path);
         if (folder.path !== '' && isGameFolder(entries)) {
           files.set(normalizePath(folder.path), { format: 'folder', size: null });
@@ -479,25 +498,29 @@ export class Library {
       await this.updateMissing(source, provider, new Set(files.keys()), signal);
       let failed = 0;
       let added = 0;
+      const games: string[] = [];
       for (const [index, [path, found]] of [...files].entries()) {
         signal.throwIfAborted();
-        report(index / files.size, `Leyendo ${posix.basename(path)}`);
+        report(index / files.size, t`Leyendo ${posix.basename(path)}`);
         try {
-          if (await this.importPackage(source, path, found)) added += 1;
+          const { isNew, game } = await this.importPackage(source, path, found);
+          if (isNew) added += 1;
+          if (game !== null) games.push(game);
         } catch {
           // Un paquete ilegible no debe impedir importar los demás.
           failed += 1;
         }
       }
+      this.onNewGames(games);
       const missing = this.store.listFiles(source.id).filter((file) => file.missing).length;
       if (this.info.automatic && this.store.gamesWithoutInfo(false).length > 0) {
         this.findMissingInfo(false);
       }
       return [
-        `${files.size - failed} paquetes en el catálogo`,
-        added > 0 ? `${added} nuevos` : '',
-        missing > 0 ? `${missing} ya no están en el origen` : '',
-        failed > 0 ? `${failed} no se pudieron leer` : '',
+        t`${files.size - failed} paquetes en el catálogo`,
+        added > 0 ? t`${added} nuevos` : '',
+        missing > 0 ? t`${missing} ya no están en el origen` : '',
+        failed > 0 ? t`${failed} no se pudieron leer` : '',
       ]
         .filter(Boolean)
         .join('; ');
@@ -507,30 +530,30 @@ export class Library {
   /** Busca la ficha de un juego. Con `query` manda el usuario y se sustituye lo que hubiera. */
   findInfo(game: Game, query: string | null): Job {
     const provider = this.infoProvider();
-    return this.jobs.add('info', `Buscar ficha de ${game.title}`, async ({ signal, report }) => {
-      report(null, 'Consultando PlayStation Store');
+    return this.jobs.add('info', t`Buscar ficha de ${game.title}`, async ({ signal, report }) => {
+      report(null, t`Consultando PlayStation Store`);
       // Si el usuario no cambia el título propuesto, los ID del paquete son más fiables.
       const known =
         query === null || query === game.title ? await provider.find(game, signal) : null;
       const info = known ?? (query === null ? null : await provider.lookup(query, signal));
       signal.throwIfAborted();
       this.applyInfo(game.id, info, query !== null);
-      if (!info) throw new Error('No se ha encontrado ese juego en PlayStation Store.');
-      return `Ficha de ${info.title}`;
+      if (!info) throw new Error(t`No se ha encontrado ese juego en PlayStation Store.`);
+      return t`Ficha de ${info.title}`;
     });
   }
 
   /** Busca las fichas que faltan. Con `retry` insiste en los juegos que no se encontraron. */
   findMissingInfo(retry: boolean): Job {
     const provider = this.infoProvider();
-    return this.jobs.add('info', 'Buscar fichas', async ({ signal, report }) => {
+    return this.jobs.add('info', t`Buscar fichas`, async ({ signal, report }) => {
       const ids = this.store.gamesWithoutInfo(retry);
       let found = 0;
       let failures = 0;
       for (const [index, id] of ids.entries()) {
         const game = this.store.getGame(id);
         if (!game) continue;
-        report(index / ids.length, `Buscando ${game.title}`);
+        report(index / ids.length, t`Buscando ${game.title}`);
         try {
           const info = await provider.find(game, signal);
           signal.throwIfAborted();
@@ -545,7 +568,7 @@ export class Library {
         if (index < ids.length - 1) await pause(this.info.pauseMs ?? INFO_PAUSE_MS, signal);
         signal.throwIfAborted();
       }
-      return `${found} de ${ids.length} fichas encontradas`;
+      return t`${found} de ${ids.length} fichas encontradas`;
     });
   }
 
@@ -554,7 +577,7 @@ export class Library {
     throw new ApiError(
       409,
       'INFO_DISABLED',
-      'La búsqueda de fichas está desactivada con VAULT5_GAME_INFO.',
+      t`La búsqueda de fichas está desactivada con VAULT5_GAME_INFO.`,
     );
   }
 
@@ -591,14 +614,15 @@ export class Library {
     });
   }
 
-  verify(game: Game): Job {
-    if (game.format === 'folder') {
-      throw new ApiError(409, 'NOT_A_FILE', 'Solo se puede verificar un paquete o una imagen.');
+  /** Calcula el hash de un juego, una actualización o un DLC, y lo compara con el de referencia. */
+  verify(file: Game | StoredAddon): Job {
+    if (file.format === 'folder') {
+      throw new ApiError(409, 'NOT_A_FILE', t`Solo se puede verificar un paquete o una imagen.`);
     }
-    return this.jobs.add('verify', `Verificar ${game.title}`, async ({ signal, report }) => {
-      const provider = this.providerOf(game);
-      const { size } = await provider.stat(game.path);
-      const stream = await provider.open(game.path);
+    return this.jobs.add('verify', t`Verificar ${file.title}`, async ({ signal, report }) => {
+      const provider = this.providerOf(file);
+      const { size } = await provider.stat(file.path);
+      const stream = await provider.open(file.path);
       const hash = createHash('sha256');
       let read = 0;
       const stop = () => stream.destroy(new Error('Cancelado'));
@@ -607,27 +631,31 @@ export class Library {
         for await (const chunk of stream) {
           hash.update(chunk as Buffer);
           read += (chunk as Buffer).length;
-          report(size ? read / size : null, 'Calculando SHA-256');
+          report(size ? read / size : null, t`Calculando SHA-256`);
         }
       } finally {
         signal.removeEventListener('abort', stop);
       }
       signal.throwIfAborted();
       if (size !== null && read !== size) {
-        throw new Error(`Lectura incompleta: ${read} de ${size} bytes.`);
+        throw new Error(t`Lectura incompleta: ${read} de ${size} bytes.`);
       }
 
       const actual = hash.digest('hex');
       // El valor de referencia se relee: pudo cambiar mientras se calculaba.
-      const expected = this.store.getGame(game.id)?.sha256 ?? null;
+      const isAddon = 'kind' in file;
+      const saved = isAddon ? this.store.getAddon(file.id) : this.store.getGame(file.id);
+      const expected = saved?.sha256 ?? null;
       const matches = expected === null || expected === actual;
-      this.store.updateGame(game.id, {
+      const changes = {
         sizeBytes: read,
-        integrity: matches ? 'verified' : 'mismatch',
+        integrity: matches ? ('verified' as const) : ('mismatch' as const),
         ...(expected === null ? { sha256: actual } : {}),
-      });
-      if (!matches) throw new Error(`El hash no coincide. Calculado: ${actual}`);
-      return expected === null ? 'Hash calculado y guardado' : 'El hash coincide';
+      };
+      if (isAddon) this.store.updateAddon(file.id, changes);
+      else this.store.updateGame(file.id, changes);
+      if (!matches) throw new Error(t`El hash no coincide. Calculado: ${actual}`);
+      return expected === null ? t`Hash calculado y guardado` : t`El hash coincide`;
     });
   }
 }
