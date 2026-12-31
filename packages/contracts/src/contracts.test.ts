@@ -60,6 +60,16 @@ describe('validadores', () => {
     fileName: 'demo.pkg',
     sha256: null,
     downloadPath: '/api/v1/games/g1/download',
+    addons: [
+      {
+        id: 'a1',
+        kind: 'update',
+        title: 'Demo',
+        version: '1.04',
+        sizeBytes: 5,
+        downloadPath: '/api/v1/addons/a1/download',
+      },
+    ],
   };
 
   it('acepta una ficha correcta y descarta campos desconocidos', () => {

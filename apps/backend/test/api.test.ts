@@ -1,25 +1,36 @@
 import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { createSocket } from 'node:dgram';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  DISCOVERY_MESSAGE,
+  parseConsoleAccess,
   parseDiscover,
+  parseDiscoveryReply,
   parseGameDetail,
   parseGamePage,
   parseGenres,
   parseHealth,
-  parsePairResult,
+  parseInstallRequests,
+  parseLoginRequest,
+  parseLoginRequestState,
 } from '@vault5/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type App } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { parseRange } from '../src/download.ts';
 import type { GameInfo } from '../src/game-info.ts';
+import { hashPassword, hashToken, verifyPassword } from '../src/crypto.ts';
+import { startDiscovery } from '../src/discovery.ts';
+import { MIGRATIONS } from '../src/store.ts';
 import { PNG, fakePackage } from './fixtures.ts';
 
-const ADMIN = 'admin-token-de-prueba-0123456789abcdef';
+const PASSWORD = 'contraseña de prueba';
 const env = {
-  VAULT5_ADMIN_TOKEN: ADMIN,
+  VAULT5_ADMIN_USER: 'nadie',
+  VAULT5_ADMIN_PASSWORD: PASSWORD,
   VAULT5_SECRET_KEY: 'clave-de-prueba-0123456789abcdefghij',
   VAULT5_CORS_ORIGINS: 'http://localhost:5173',
   LOG_LEVEL: 'silent',
@@ -29,6 +40,8 @@ const pkgHash = createHash('sha256').update(pkg).digest('hex');
 
 let root: string;
 let app: App;
+/** Sesión del administrador. Sobrevive a un reinicio porque se guarda en la base de datos. */
+let admin: string;
 
 const image = { mime: 'image/png', data: PNG };
 const info: GameInfo = {
@@ -47,6 +60,7 @@ const start = (extraEnv: Record<string, string> = {}) =>
   createApp({
     config: loadConfig({ ...env, VAULT5_LIBRARY_DIR: join(root, 'library'), ...extraEnv }),
     databaseFile: join(root, 'vault5.sqlite'),
+    passwordCost: 16,
     infoProvider: {
       find: async ({ title }) => (title === info.title ? info : null),
       lookup: async (query) => ({ ...info, title: query, description: `Ficha de ${query}` }),
@@ -60,6 +74,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'library/sub/Otro CUSA00002 v2.00.pkg'), Buffer.alloc(500, 1));
   await writeFile(join(root, 'library/leeme.txt'), 'no es un paquete');
   app = start();
+  admin = await login('nadie', PASSWORD);
 });
 afterEach(async () => {
   await app.server.close();
@@ -72,7 +87,7 @@ const call = (
   url: string,
   options: { token?: string | null; body?: unknown; headers?: Record<string, string> } = {},
 ) => {
-  const { token = ADMIN, body, headers = {} } = options;
+  const { token = admin, body, headers = {} } = options;
   return app.server.inject({
     method,
     url: `/api/v1${url}`,
@@ -80,6 +95,11 @@ const call = (
     ...(body === undefined ? {} : { payload: body as object }),
   });
 };
+
+async function login(username: string, password: string): Promise<string> {
+  const response = await call('POST', '/login', { token: null, body: { username, password } });
+  return response.json<{ token: string }>().token;
+}
 
 async function scanLibrary(): Promise<string> {
   const source = await call('POST', '/admin/sources', {
@@ -98,18 +118,88 @@ async function firstGame(search = 'prueba') {
   return parseGameDetail((await call('GET', `/games/${summary.id}`)).json());
 }
 
-async function pairConsole(): Promise<string> {
-  const { code } = (await call('POST', '/admin/pairing-codes')).json<{ code: string }>();
-  const body = { code: code.toLowerCase(), deviceName: 'Salón' };
-  return parsePairResult((await call('POST', '/pair', { token: null, body })).json()).token;
+async function connectConsole(username = 'nadie', password = PASSWORD): Promise<string> {
+  const body = { username, password, deviceName: 'Salón' };
+  return parseConsoleAccess((await call('POST', '/console/login', { token: null, body })).json())
+    .token;
 }
 
 describe('configuración', () => {
   it('no arranca con secretos ausentes, cortos o de ejemplo', () => {
-    expect(() => loadConfig({})).toThrow('VAULT5_ADMIN_TOKEN');
+    expect(() => loadConfig({})).toThrow('VAULT5_SECRET_KEY');
     expect(() => loadConfig({ ...env, VAULT5_SECRET_KEY: 'corta' })).toThrow('32');
-    const example = 'cambia-esto-por-un-valor-aleatorio-largo';
-    expect(() => loadConfig({ ...env, VAULT5_ADMIN_TOKEN: example })).toThrow('ejemplo');
+    expect(() => loadConfig({ ...env, VAULT5_ADMIN_PASSWORD: 'corta' })).toThrow('8 caracteres');
+    const example = 'cambia-esto-por-tu-contraseña';
+    expect(() => loadConfig({ ...env, VAULT5_ADMIN_PASSWORD: example })).toThrow('ejemplo');
+  });
+
+  it('exige una contraseña solo si no hay ningún administrador', async () => {
+    await app.server.close();
+    app = start({ VAULT5_ADMIN_PASSWORD: '' });
+    expect((await call('GET', '/admin/users')).statusCode).toBe(200);
+    await app.server.close();
+    await rm(join(root, 'vault5.sqlite'));
+    expect(() => start({ VAULT5_ADMIN_PASSWORD: '' })).toThrow('VAULT5_ADMIN_PASSWORD');
+    app = start();
+  });
+});
+
+describe('al venir de la 0.4', () => {
+  it('conserva las consolas y separa las actualizaciones que se tomaron por juegos', async () => {
+    await app.server.close();
+    await rm(join(root, 'vault5.sqlite'));
+    const patch = fakePackage({ TITLE: 'Juego de prueba', APP_VER: '01.10', CATEGORY: 'gp' });
+    await writeFile(join(root, 'library/parche.pkg'), patch);
+    const old = new DatabaseSync(join(root, 'vault5.sqlite'));
+    for (const sql of MIGRATIONS.slice(0, 2)) old.exec(sql);
+    old.exec(`PRAGMA user_version = 2;
+      INSERT INTO sources VALUES ('s', 'Disco', 'local', '{"path":""}', NULL, '2026-01-01');
+      INSERT INTO devices VALUES ('d', 'PS5', '${hashToken('v5_antiguo')}', '2026-01-01', NULL);
+      INSERT INTO games (id, source_id, path, title, platform, size_bytes, notes, added_at, title_id)
+        VALUES ('g', 's', 'uno.pkg', 'Mi título', 'ps4', ${pkg.length}, 'Mis notas', '2026-01-01', 'CUSA00001'),
+               ('p', 's', 'parche.pkg', 'Parche', 'ps4', ${patch.length}, '', '2026-01-01', 'CUSA00001');`);
+    old.close();
+
+    app = start();
+    admin = await login('nadie', PASSWORD);
+    expect((await call('GET', '/games', { token: 'v5_antiguo' })).statusCode).toBe(200);
+    expect((await call('GET', '/admin/devices')).json()).toMatchObject([{ username: 'nadie' }]);
+    await call('POST', '/admin/sources/s/scan');
+    await vi.waitFor(() => expect(app.jobs.list()[0]?.state).toBe('completed'));
+    const { items } = parseGamePage((await call('GET', '/games')).json());
+    expect(items.map(({ title }) => title)).toEqual(['Mi título', 'Otro']);
+    const game = parseGameDetail((await call('GET', '/games/g')).json());
+    expect(game).toMatchObject({ notes: 'Mis notas', addons: [{ version: '01.10' }] });
+  });
+});
+
+describe('búsqueda en la red local', () => {
+  it('responde solo a la pregunta exacta', async () => {
+    const reply = { name: 'Salón', version: '1.0.0', port: 8787 };
+    const server = await startDiscovery({ host: '127.0.0.1', port: 0, reply }, () => undefined);
+    const client = createSocket('udp4');
+    const answers: string[] = [];
+    client.on('message', (message) => answers.push(message.toString()));
+    const { port } = server?.address() ?? { port: 0 };
+    client.send('otra cosa', port, '127.0.0.1');
+    client.send(DISCOVERY_MESSAGE, port, '127.0.0.1');
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    expect(parseDiscoveryReply(answers[0] ?? '')).toEqual(reply);
+    expect(parseDiscoveryReply('{"name":"otro","version":"1","port":80}')).toBeNull();
+    client.close();
+    server?.close();
+  });
+});
+
+describe('contraseñas', () => {
+  it('se guardan con sal y con el coste recomendado', async () => {
+    const [first, second] = [hashPassword('contraseña'), hashPassword('contraseña', 16)];
+    expect(first).toMatch(/^scrypt\$32768\$/);
+    expect(first.slice(-20)).not.toBe(second.slice(-20));
+    expect(await verifyPassword('contraseña', first)).toBe(true);
+    expect(await verifyPassword('contraseña', second)).toBe(true);
+    expect(await verifyPassword('Contraseña', first)).toBe(false);
+    expect(await verifyPassword('contraseña', null)).toBe(false);
   });
 });
 
@@ -122,27 +212,108 @@ describe('acceso', () => {
     }
   });
 
-  it('empareja una consola con un código de un solo uso', async () => {
-    const { code } = (await call('POST', '/admin/pairing-codes')).json<{ code: string }>();
-    const body = { code, deviceName: 'Salón' };
-    const first = await call('POST', '/pair', { token: null, body });
-    const { token } = parsePairResult(first.json());
-    expect((await call('POST', '/pair', { token: null, body })).statusCode).toBe(401);
-
-    expect((await call('GET', '/games', { token })).statusCode).toBe(200);
-    expect((await call('GET', '/admin/sources', { token })).statusCode).toBe(403);
+  it('entra con usuario y contraseña, sin decir cuál de los dos falla', async () => {
+    const attempt = async (username: string, password: string) =>
+      (await call('POST', '/login', { token: null, body: { username, password } })).json<unknown>();
+    expect(await attempt('NADIE', PASSWORD)).toMatchObject({ username: 'nadie', role: 'admin' });
+    const wrong = await attempt('nadie', 'otra');
+    expect(wrong).toMatchObject({ error: { code: 'INVALID_LOGIN' } });
+    expect(await attempt('no-existe', PASSWORD)).toEqual(wrong);
+    await call('DELETE', '/session');
+    expect((await call('GET', '/session')).statusCode).toBe(401);
   });
 
-  it('una consola revocada pierde el acceso', async () => {
-    const token = await pairConsole();
-    const devices = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
-    await call('DELETE', `/admin/devices/${devices[0]?.id}`);
+  it('una consola conectada ve el catálogo, pero no administra', async () => {
+    const token = await connectConsole();
+    expect((await call('GET', '/games', { token })).statusCode).toBe(200);
+    expect((await call('GET', '/admin/sources', { token })).statusCode).toBe(403);
+    expect((await call('GET', '/session', { token })).statusCode).toBe(403);
+    const [device] = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    expect(device).toMatchObject({ name: 'Salón', username: 'nadie', connected: false });
+    await call('DELETE', `/admin/devices/${device?.id}`);
     expect((await call('GET', '/games', { token })).statusCode).toBe(401);
   });
 
+  it('conecta una consola aprobando su código desde el navegador', async () => {
+    const ask = async () =>
+      parseLoginRequest(
+        (
+          await call('POST', '/console/login-requests', {
+            token: null,
+            body: { deviceName: 'Salón' },
+          })
+        ).json(),
+      );
+    const claim = async (id: string) =>
+      parseLoginRequestState(
+        (await call('POST', '/console/login-requests/claim', { token: null, body: { id } })).json(),
+      );
+    const answer = (code: string, approve: boolean, token = admin) =>
+      call('POST', `/login-requests/${code}`, { token, body: { approve } });
+
+    const first = await ask();
+    expect(first.path).toBe(`/admin/#entrar/${first.code}`);
+    expect(await claim(first.id)).toEqual({ status: 'pending' });
+    expect((await call('GET', `/login-requests/${first.code}`, { token: null })).statusCode).toBe(
+      401,
+    );
+    expect((await call('GET', `/login-requests/${first.code}`)).json()).toEqual({
+      deviceName: 'Salón',
+    });
+    expect((await answer(first.code, true)).statusCode).toBe(204);
+    // Ya respondida: no se puede aprobar dos veces.
+    expect((await answer(first.code, true)).statusCode).toBe(404);
+    const state = await claim(first.id);
+    if (state.status !== 'approved') throw new Error(state.status);
+    expect((await call('GET', '/games', { token: state.token })).statusCode).toBe(200);
+    expect(await claim(first.id)).toEqual({ status: 'denied' });
+
+    const second = await ask();
+    // Una consola no puede dejar entrar a otra.
+    expect((await answer(second.code, true, state.token)).statusCode).toBe(403);
+    await answer(second.code, false);
+    expect(await claim(second.id)).toEqual({ status: 'denied' });
+  });
+
+  it('gestiona las cuentas y conserva siempre un administrador', async () => {
+    const create = (body: object) => call('POST', '/admin/users', { body });
+    const ana = { username: 'Ana', password: 'clave-de-ana', role: 'user' };
+    const { id } = (await create(ana)).json<{ id: string }>();
+    expect((await create({ ...ana, username: 'ANA' })).statusCode).toBe(409);
+    expect((await create({ ...ana, username: 'Eva', password: 'corta' })).statusCode).toBe(400);
+    expect((await call('GET', '/admin/users')).body).not.toContain('scrypt');
+
+    const session = await login('ana', ana.password);
+    expect((await call('GET', '/admin/users', { token: session })).statusCode).toBe(403);
+    const console = await connectConsole('ana', ana.password);
+
+    await call('PATCH', `/admin/users/${id}`, { body: { password: 'otra-clave-de-ana' } });
+    expect((await call('GET', '/session', { token: session })).statusCode).toBe(401);
+    expect((await call('GET', '/games', { token: console })).statusCode).toBe(200);
+    expect((await call('DELETE', `/admin/users/${id}`)).statusCode).toBe(204);
+    expect((await call('GET', '/games', { token: console })).statusCode).toBe(401);
+
+    const [last] = (await call('GET', '/admin/users')).json<{ id: string }[]>();
+    expect((await call('DELETE', `/admin/users/${last?.id}`)).statusCode).toBe(409);
+    const demote = await call('PATCH', `/admin/users/${last?.id}`, { body: { role: 'user' } });
+    expect(demote.statusCode).toBe(409);
+  });
+
+  it('las variables de entorno solo se aplican cuando cambian', async () => {
+    const [user] = (await call('GET', '/admin/users')).json<{ id: string }[]>();
+    await call('PATCH', `/admin/users/${user?.id}`, { body: { password: 'puesta en el panel' } });
+    await app.server.close();
+    app = start();
+    expect(await login('nadie', 'puesta en el panel')).toBeTypeOf('string');
+    await app.server.close();
+    app = start({ VAULT5_ADMIN_PASSWORD: 'recuperada desde fuera' });
+    expect(await login('nadie', 'recuperada desde fuera')).toBeTypeOf('string');
+    expect(await login('nadie', 'puesta en el panel')).toBeUndefined();
+  });
+
   it('frena los intentos repetidos', async () => {
-    const attempt = () =>
-      call('POST', '/pair', { token: null, body: { code: 'AAAAAAAA', deviceName: 'x' } });
+    const body = { username: 'nadie', password: 'incorrecta' };
+    const attempt = () => call('POST', '/login', { token: null, body });
     for (let index = 0; index < 10; index += 1) expect((await attempt()).statusCode).toBe(401);
     expect((await attempt()).statusCode).toBe(429);
   });
@@ -155,6 +326,114 @@ describe('acceso', () => {
     expect(allowed.headers['access-control-allow-headers']).toContain('Authorization');
     const denied = await preflight('https://malo.example');
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
+
+describe('actualizaciones y DLC', () => {
+  const update = fakePackage({ TITLE: 'Juego de prueba', APP_VER: '01.10', CATEGORY: 'gp' });
+  const older = fakePackage({ TITLE: 'Juego de prueba', APP_VER: '01.09', CATEGORY: 'gp' });
+  const dlc = fakePackage({ TITLE: 'Traje dorado', CATEGORY: 'ac' });
+  const scanned = (count: number) =>
+    vi.waitFor(() =>
+      expect(app.jobs.list().filter((job) => job.state === 'completed')).toHaveLength(count),
+    );
+  beforeEach(async () => {
+    await writeFile(join(root, 'library/a-parche-nuevo.pkg'), update);
+    await writeFile(join(root, 'library/z-parche-viejo.pkg'), older);
+    await writeFile(join(root, 'library/a-extra.pkg'), dlc);
+    await writeFile(join(root, 'library/Suelto DLC CUSA09999.pkg'), Buffer.alloc(500, 1));
+  });
+
+  it('los asocia al juego por su ID y los sirve a la consola', async () => {
+    const sourceId = await scanLibrary();
+    const token = await connectConsole();
+    expect(parseGamePage((await call('GET', '/games')).json()).total).toBe(2);
+    const game = await firstGame();
+    expect(game.addons.map(({ kind, title, version }) => [kind, title, version])).toEqual([
+      ['update', 'Juego de prueba', '01.10'],
+      ['update', 'Juego de prueba', '01.09'],
+      ['dlc', 'Traje dorado', null],
+    ]);
+    const download = await call('GET', (game.addons[0]?.downloadPath ?? '').slice(7), { token });
+    expect(download.rawPayload.equals(update)).toBe(true);
+
+    // Volver a escanear no duplica nada ni deshace lo que se cambie a mano.
+    const loose = (await call('GET', '/admin/addons')).json<{ id: string; title: string }[]>();
+    expect(loose).toMatchObject([{ title: 'Suelto', gameId: null }]);
+    const change = { gameId: game.id, title: 'Mapa extra' };
+    await call('PATCH', `/admin/addons/${loose[0]?.id}`, { body: change });
+    await call('POST', `/admin/sources/${sourceId}/scan`);
+    await scanned(2);
+    expect((await firstGame()).addons.map(({ title }) => title)).toContain('Mapa extra');
+    expect((await firstGame()).addons).toHaveLength(4);
+  });
+
+  it('se quedan sueltos al borrar el juego y vuelven con él', async () => {
+    const sourceId = await scanLibrary();
+    await call('DELETE', `/admin/games/${(await firstGame()).id}`);
+    expect((await call('GET', '/admin/addons')).json()).toHaveLength(4);
+    await call('POST', `/admin/sources/${sourceId}/scan`);
+    await scanned(2);
+    expect((await firstGame()).addons).toHaveLength(3);
+  });
+
+  it('un juego que en realidad era un DLC se convierte a mano', async () => {
+    await scanLibrary();
+    const [game, other] = [await firstGame(), await firstGame('Otro')];
+    const convert = (id: string, gameId: string) =>
+      call('POST', `/admin/games/${id}/convert`, { body: { gameId, kind: 'dlc' } });
+    expect((await convert(game.id, game.id)).statusCode).toBe(400);
+    expect((await convert(other.id, game.id)).statusCode).toBe(200);
+    expect(parseGamePage((await call('GET', '/games')).json()).total).toBe(1);
+    expect((await firstGame()).addons.map(({ title }) => title)).toContain('Otro');
+  });
+
+  it('se añaden por su ruta desde la ficha, no como juegos', async () => {
+    const source = await call('POST', '/admin/sources', {
+      body: { name: 'Disco', kind: 'local', config: {} },
+    });
+    const { id: sourceId } = source.json<{ id: string }>();
+    const add = (url: string, path: string) =>
+      call('POST', url, { body: { sourceId, path, kind: null } });
+    const plain = (path: string) => call('POST', '/admin/games', { body: { sourceId, path } });
+    expect((await plain('a-extra.pkg')).json()).toMatchObject({ error: { code: 'NOT_A_GAME' } });
+    const { id } = (await plain('uno.pkg')).json<{ id: string }>();
+    const added = await add(`/admin/games/${id}/addons`, 'a-extra.pkg');
+    expect(added.json()).toMatchObject({ kind: 'dlc', gameId: id });
+    expect((await add(`/admin/games/${id}/addons`, 'uno.pkg')).statusCode).toBe(409);
+  });
+});
+
+describe('instalar desde el panel', () => {
+  it('la consola conectada recoge lo que se le manda y cuenta cómo va', async () => {
+    await scanLibrary();
+    const token = await connectConsole();
+    const game = await firstGame();
+    const sync = async (received: string[] = [], jobs: object[] = []) =>
+      parseInstallRequests(
+        (await call('POST', '/console/sync', { token, body: { received, jobs } })).json(),
+      );
+    const devices = async () => (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    const id = (await devices())[0]?.id;
+    const install = (body: object) => call('POST', `/admin/devices/${id}/installs`, { body });
+    const wanted = { gameId: game.id, game: true, addonIds: ['no-existe'] };
+
+    expect((await install(wanted)).json()).toMatchObject({ error: { code: 'CONSOLE_OFFLINE' } });
+    expect(await sync()).toEqual([]);
+    expect((await install({ ...wanted, game: false })).statusCode).toBe(400);
+    expect((await install(wanted)).statusCode).toBe(202);
+    const [request] = await sync();
+    expect(request).toMatchObject({ gameId: game.id, game: true, addonIds: [] });
+    // Sin confirmar se repite, por si la respuesta se perdió.
+    expect(await sync()).toHaveLength(1);
+    const job = { id: 'x', gameId: game.id, title: 'Juego', state: 'installing' };
+    expect(await sync([request?.id ?? ''], [{ ...job, fraction: 0.5, message: 'Va' }])).toEqual([]);
+    expect(await devices()).toMatchObject([
+      { connected: true, pending: 0, jobs: [{ fraction: 0.5, message: 'Va' }] },
+    ]);
+    // El navegador no puede hacerse pasar por una consola.
+    const fake = await call('POST', '/console/sync', { body: { received: [], jobs: [] } });
+    expect(fake.statusCode).toBe(403);
   });
 });
 
@@ -268,7 +547,7 @@ describe('catálogo', () => {
       app.server.inject({
         method: 'PUT',
         url: `/api/v1/admin/games/${id}/cover`,
-        headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'image/png' },
+        headers: { authorization: `Bearer ${admin}`, 'content-type': 'image/png' },
         payload,
       });
     expect((await put(PNG)).statusCode).toBe(200);
@@ -283,7 +562,7 @@ describe('fichas', () => {
     app.server.inject({
       method,
       url: `/api/v1/admin${url}`,
-      headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'image/png' },
+      headers: { authorization: `Bearer ${admin}`, 'content-type': 'image/png' },
       payload,
     });
 
@@ -358,7 +637,7 @@ describe('fichas', () => {
 
   it('sirve Descubrir, los géneros y los filtros a la consola', async () => {
     await scanLibrary();
-    const token = await pairConsole();
+    const token = await connectConsole();
     await call('POST', '/admin/info');
     await finished();
     const get = async (url: string) => (await call('GET', url, { token })).json<unknown>();
@@ -394,7 +673,7 @@ describe('descarga', () => {
 
   it('entrega completo, por partes y reanuda', async () => {
     await scanLibrary();
-    const token = await pairConsole();
+    const token = await connectConsole();
     const { id } = await firstGame();
     const get = (headers = {}, method: Method = 'GET') =>
       call(method, `/games/${id}/download`, { token, headers });
@@ -436,7 +715,7 @@ describe('por red', () => {
     expect((await fetch(`${base}/admin/constructor`)).status).toBe(404);
 
     const events = await fetch(`${base}/api/v1/admin/events`, {
-      headers: { authorization: `Bearer ${ADMIN}` },
+      headers: { authorization: `Bearer ${admin}` },
     });
     await scanLibrary();
     let received = '';
@@ -455,7 +734,7 @@ describe('por red', () => {
     const base = await app.server.listen({ host: '127.0.0.1', port: 0 });
     const { downloadPath } = await firstGame('grande');
     const response = await fetch(base + downloadPath, {
-      headers: { authorization: `Bearer ${ADMIN}`, range: 'bytes=7-4999990' },
+      headers: { authorization: `Bearer ${admin}`, range: 'bytes=7-4999990' },
     });
     expect(Buffer.from(await response.arrayBuffer()).equals(big.subarray(7, 4_999_991))).toBe(true);
   });

@@ -5,7 +5,7 @@ import {
   metadataFromFileName,
   readPackageMetadata,
 } from '../src/pkg-metadata.ts';
-import { PNG, fakePackage } from './fixtures.ts';
+import { PNG, fakePackage, fakePs5Package } from './fixtures.ts';
 
 const readerOf = (data: Buffer) => async (offset: number, length: number) =>
   data.subarray(offset, offset + length);
@@ -31,6 +31,7 @@ describe('readPackageMetadata', () => {
   it('lee título, versión, icono y fondo de la cabecera', async () => {
     const data = fakePackage({ TITLE: 'Título real', APP_VER: '01.07' }, 0, true);
     expect(await readPackageMetadata('x.pkg', data.length, readerOf(data))).toEqual({
+      kind: 'game',
       title: 'Título real',
       titleId: 'CUSA00001',
       contentId: 'EP0001-CUSA00001_00-VAULT5TESTGAME01',
@@ -39,6 +40,44 @@ describe('readPackageMetadata', () => {
       icon: PNG,
       backdrop: PNG,
     });
+  });
+
+  it('lee los paquetes de PS5', async () => {
+    const param = {
+      contentVersion: '01.002.000',
+      localizedParameters: {
+        defaultLanguage: 'en-US',
+        'en-US': { titleName: 'Title' },
+        'es-ES': { titleName: 'Título' },
+      },
+    };
+    const read = (data: Buffer) => readPackageMetadata('x.pkg', data.length, readerOf(data));
+    expect(await read(fakePs5Package(param))).toMatchObject({
+      kind: 'game',
+      title: 'Título',
+      titleId: 'PPSA00001',
+      version: '01.002.000',
+      platform: 'ps5',
+      icon: PNG,
+    });
+    expect((await read(fakePs5Package(param, { flags: 0x4a020000 }))).kind).toBe('update');
+    expect((await read(fakePs5Package(param, { type: 0x21 }))).kind).toBe('dlc');
+    const broken = fakePs5Package(param);
+    broken.writeBigUInt64LE(10n ** 12n, 0x58);
+    expect((await read(broken)).title).toBe('x');
+  });
+
+  it('distingue actualizaciones y DLC por sus datos y, si no los hay, por el nombre', async () => {
+    const kindOf = async (name: string, data: Buffer) =>
+      (await readPackageMetadata(name, data.length, readerOf(data))).kind;
+    const sfo = (CATEGORY: string) => fakePackage({ TITLE: 'x', CATEGORY });
+    expect(await kindOf('x.pkg', sfo('gp'))).toBe('update');
+    expect(await kindOf('x.pkg', sfo('ac'))).toBe('dlc');
+    expect(await kindOf('Juego update.pkg', sfo('gd'))).toBe('game');
+    const unknown = Buffer.alloc(500, 1);
+    expect(await kindOf('Juego_UPDATE_v1.02.pkg', unknown)).toBe('update');
+    expect(await kindOf('Juego [DLC] Traje.pkg', unknown)).toBe('dlc');
+    expect(await kindOf('Dispatch.pkg', unknown)).toBe('game');
   });
 
   it('recurre al nombre si el formato es otro', async () => {

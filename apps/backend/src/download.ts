@@ -5,7 +5,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ApiError } from './errors.ts';
 import type { Library } from './library.ts';
 import type { ByteRange, SourceStat } from './providers/types.ts';
-import type { Game } from './store.ts';
+import type { PackageFile } from './store.ts';
 
 /**
  * Interpreta `Range`. Devuelve null si hay que enviar el fichero completo, que es
@@ -25,8 +25,8 @@ export function parseRange(header: string | undefined, size: number): ByteRange 
   return start >= size ? 'invalid' : { start, end };
 }
 
-function etagOf(game: Game, stat: SourceStat): string {
-  const identity = JSON.stringify([game.id, game.path, stat.size, stat.modifiedAt, stat.etag]);
+function etagOf(file: PackageFile, stat: SourceStat): string {
+  const identity = JSON.stringify([file.id, file.path, stat.size, stat.modifiedAt, stat.etag]);
   return `"${createHash('sha256').update(identity).digest('hex').slice(0, 32)}"`;
 }
 
@@ -82,20 +82,20 @@ export async function sendContent(
   return reply.send(stream);
 }
 
-export async function sendGame(
+export async function sendPackage(
   library: Library,
-  game: Game,
+  file: PackageFile,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<FastifyReply> {
-  const stat = await library.stat(game);
+  const stat = await library.stat(file);
   return sendContent(
     {
-      fileName: posix.basename(game.path),
+      fileName: posix.basename(file.path),
       size: stat.size,
       rangeable: stat.rangeable,
-      etag: etagOf(game, stat),
-      open: (range) => library.providerOf(game).open(game.path, range ?? undefined),
+      etag: etagOf(file, stat),
+      open: (range) => library.providerOf(file).open(file.path, range ?? undefined),
     },
     request,
     reply,

@@ -1,15 +1,17 @@
+import type { ConsoleAccess, LoginRequest, LoginRequestState } from '@vault5/contracts';
 import type { FastifyRequest } from 'fastify';
-import { newPairingCode, safeEqual } from './crypto.ts';
+import type { Config } from './config.ts';
+import { newCode, newToken, verifyPassword, type SecretBox } from './crypto.ts';
 import { ApiError } from './errors.ts';
-import type { Store } from './store.ts';
-
-export type Role = 'admin' | 'console';
+import type { Store, User } from './store.ts';
 
 const WINDOW_MS = 60_000;
 const MAX_FAILURES = 10;
-const PAIRING_TTL_MS = 10 * 60_000;
+const REQUEST_TTL_MS = 10 * 60_000;
+const MAX_REQUESTS = 100;
+const SESSION_MS = 12 * 60 * 60_000;
 
-/** Frena la fuerza bruta contra tokens y códigos: cuenta solo los intentos fallidos. */
+/** Frena la fuerza bruta contra contraseñas y códigos: cuenta solo los intentos fallidos. */
 export class FailureLimiter {
   private readonly failures = new Map<string, { count: number; resetAt: number }>();
 
@@ -29,50 +31,141 @@ export class FailureLimiter {
   }
 }
 
-/** Códigos de un solo uso para no tener que escribir un token largo con el mando. */
-export class PairingCodes {
-  private readonly codes = new Map<string, number>();
+interface PendingRequest {
+  id: string;
+  code: string;
+  deviceName: string;
+  expires: number;
+  /** Quién la aprobó, false si se rechazó, o null si nadie ha respondido. */
+  answer: User | false | null;
+}
 
-  create(): { code: string; expiresAt: string } {
+/**
+ * Entrada con QR: la consola pide un código, lo enseña y pregunta con su secreto si alguien lo ha
+ * aprobado desde una sesión del panel. Así no hay que escribir la contraseña con el mando.
+ */
+export class LoginRequests {
+  private readonly requests: PendingRequest[] = [];
+
+  create(deviceName: string): LoginRequest {
     this.prune();
-    const code = newPairingCode();
-    const expires = Date.now() + PAIRING_TTL_MS;
-    this.codes.set(code, expires);
-    return { code, expiresAt: new Date(expires).toISOString() };
+    if (this.requests.length >= MAX_REQUESTS) {
+      throw new ApiError(429, 'RATE_LIMITED', 'Hay demasiadas consolas esperando. Espera un poco.');
+    }
+    const [id, code] = [newToken(), newCode()];
+    this.requests.push({
+      id,
+      code,
+      deviceName,
+      expires: Date.now() + REQUEST_TTL_MS,
+      answer: null,
+    });
+    return { id, code, path: `/admin/#entrar/${code}`, expiresIn: REQUEST_TTL_MS / 1000 };
   }
 
-  consume(input: string): boolean {
+  find(code: string): PendingRequest | null {
     this.prune();
-    return this.codes.delete(input.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return this.requests.find((request) => request.code === clean && !request.answer) ?? null;
+  }
+
+  /** La respuesta se entrega una sola vez. */
+  claim(id: string, grant: (user: User, deviceName: string) => ConsoleAccess): LoginRequestState {
+    this.prune();
+    const index = this.requests.findIndex((request) => request.id === id);
+    const request = this.requests[index];
+    if (!request) return { status: 'denied' };
+    if (request.answer === null) return { status: 'pending' };
+    this.requests.splice(index, 1);
+    if (request.answer === false) return { status: 'denied' };
+    return { status: 'approved', ...grant(request.answer, request.deviceName) };
   }
 
   private prune(): void {
-    for (const [code, expires] of this.codes) if (expires <= Date.now()) this.codes.delete(code);
+    for (let index = this.requests.length - 1; index >= 0; index -= 1) {
+      if ((this.requests[index]?.expires ?? 0) <= Date.now()) this.requests.splice(index, 1);
+    }
   }
 }
 
+export type Principal =
+  { kind: 'session'; user: User; token: string } | { kind: 'console'; deviceId: string };
+
 export class Authenticator {
   readonly limiter = new FailureLimiter();
-  private readonly adminToken: string;
   private readonly store: Store;
 
-  constructor(adminToken: string, store: Store) {
-    this.adminToken = adminToken;
+  constructor(store: Store) {
     this.store = store;
   }
 
-  /** El administrador puede usar también las rutas de consola, pero no al revés. */
-  require(request: FastifyRequest, role: Role): void {
+  /** Comprueba usuario y contraseña. El mensaje no dice cuál de los dos falla. */
+  async login(ip: string, username: string, password: string): Promise<User> {
+    this.limiter.assertAllowed(ip);
+    const user = this.store.findUser(username);
+    if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
+      this.limiter.fail(ip);
+      throw new ApiError(401, 'INVALID_LOGIN', 'El usuario o la contraseña no son correctos.');
+    }
+    return user;
+  }
+
+  startSession(user: User): string {
+    return this.store.createSession(user.id, SESSION_MS);
+  }
+
+  /** Una sesión abierta en el navegador o una consola conectada. */
+  identify(request: FastifyRequest): Principal {
     this.limiter.assertAllowed(request.ip);
     const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
     if (token !== undefined) {
-      if (safeEqual(token, this.adminToken)) return;
-      if (this.store.touchDevice(token)) {
-        if (role === 'console') return;
-        throw new ApiError(403, 'FORBIDDEN', 'Esta acción necesita el token de administrador.');
-      }
+      const user = this.store.sessionUser(token);
+      if (user) return { kind: 'session', user, token };
+      const deviceId = this.store.touchDevice(token);
+      if (deviceId !== null) return { kind: 'console', deviceId };
       this.limiter.fail(request.ip);
     }
-    throw new ApiError(401, 'UNAUTHORIZED', 'Falta un token válido.');
+    throw new ApiError(401, 'UNAUTHORIZED', 'Inicia sesión para continuar.');
   }
+
+  requireSession(request: FastifyRequest): { user: User; token: string } {
+    const principal = this.identify(request);
+    if (principal.kind === 'session') return principal;
+    throw new ApiError(403, 'FORBIDDEN', 'Esto se hace desde el navegador, no desde la consola.');
+  }
+
+  requireAdmin(request: FastifyRequest): User {
+    const principal = this.identify(request);
+    if (principal.kind === 'session' && principal.user.role === 'admin') return principal.user;
+    throw new ApiError(403, 'FORBIDDEN', 'Esta acción necesita una cuenta de administrador.');
+  }
+}
+
+/**
+ * Crea o actualiza el administrador de las variables de entorno. Solo actúa cuando cambian: así se
+ * puede cambiar la contraseña en el panel, y recuperar el acceso poniendo otra en la configuración.
+ */
+export function ensureAdmin(
+  store: Store,
+  box: SecretBox,
+  config: Config,
+  hash: (password: string) => string,
+): void {
+  const { adminUser, adminPassword } = config;
+  if (adminPassword === null) {
+    if (store.countAdmins() > 0) return;
+    throw new Error(
+      'Falta VAULT5_ADMIN_PASSWORD: la contraseña del administrador, de al menos 8 caracteres.',
+    );
+  }
+  const mark = box.sign(JSON.stringify(['admin', adminUser, adminPassword]));
+  if (store.getSetting('admin-env') === mark && store.countAdmins() > 0) return;
+  const passwordHash = hash(adminPassword);
+  store.transaction(() => {
+    const existing = store.findUser(adminUser);
+    if (existing) store.updateUser(existing.id, { passwordHash, role: 'admin' });
+    const { id } = existing ?? store.createUser(adminUser, passwordHash, 'admin');
+    store.adoptDevices(id);
+    store.setSetting('admin-env', mark);
+  });
 }

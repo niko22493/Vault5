@@ -2,24 +2,31 @@ import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ADDON_KINDS,
   API_VERSION,
+  CONSOLE_JOB_STATES,
   GAME_SORTS,
   PLATFORMS,
+  type Addon,
+  type ConsoleAccess,
   type Discover,
   type GameDetail,
   type GameSummary,
   type GenreCount,
   type HealthInfo,
+  type InstallRequest,
+  type LoginRequest,
+  type LoginRequestState,
   type Page,
-  type PairResult,
   type StoreUpdate,
 } from '@vault5/contracts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { Authenticator, PairingCodes } from './auth.ts';
-import type { Config } from './config.ts';
-import { SecretBox } from './crypto.ts';
-import { sendContent, sendGame } from './download.ts';
+import { Authenticator, LoginRequests, ensureAdmin } from './auth.ts';
+import { password, username, type Config } from './config.ts';
+import { ConsoleHub, type ConsoleStatus } from './consoles.ts';
+import { SecretBox, hashPassword } from './crypto.ts';
+import { sendContent, sendPackage } from './download.ts';
 import { buildDiscover } from './discover.ts';
 import { ApiError, describeError, notFound } from './errors.ts';
 import { PlayStationInfoProvider, type GameInfoProvider } from './game-info.ts';
@@ -27,7 +34,14 @@ import { JobQueue, type Job } from './jobs.ts';
 import { Library, defaultProviderFactory, type ProviderFactory } from './library.ts';
 import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import { SOURCE_KINDS, providerFor } from './providers/registry.ts';
-import { Store, type Game, type ImageData, type Source } from './store.ts';
+import {
+  Store,
+  type Game,
+  type ImageData,
+  type Source,
+  type StoredAddon,
+  type User,
+} from './store.ts';
 import { StoreUpdates } from './store-update.ts';
 import { VERSION } from './version.ts';
 
@@ -98,6 +112,37 @@ const toGameQuery = (input: unknown) => {
   };
 };
 
+const credentials = z.object({ username: text(40), password: z.string().max(200) });
+const deviceName = text(60).min(1);
+const role = z.enum(['admin', 'user']);
+
+const addonChanges = z
+  .object({
+    gameId: z.string().nullable(),
+    kind: z.enum(ADDON_KINDS),
+    title: text(200).min(1),
+    version: optionalText(20),
+  })
+  .partial()
+  .strict();
+
+/** Lo que cuenta la consola solo se muestra en el panel, pero no por eso puede ser enorme. */
+const consoleSync = z.object({
+  jobs: z
+    .array(
+      z.object({
+        id: z.string().max(200),
+        gameId: z.string().max(100),
+        title: z.string().max(200),
+        state: z.enum(CONSOLE_JOB_STATES),
+        fraction: z.number().min(0).max(1).nullable(),
+        message: z.string().max(500),
+      }),
+    )
+    .max(100),
+  received: z.array(z.string().max(100)).max(100),
+});
+
 const sourceInput = z.object({
   name: text(80).min(1),
   kind: z.enum(SOURCE_KINDS),
@@ -118,6 +163,8 @@ export interface AppOptions {
   infoProvider?: GameInfoProvider;
   /** Con qué se consulta GitHub. */
   updatesFetch?: typeof fetch;
+  /** Las pruebas lo bajan para no esperar por cada contraseña. */
+  passwordCost?: number;
 }
 
 export function createApp(options: AppOptions): App {
@@ -135,8 +182,16 @@ export function createApp(options: AppOptions): App {
       ...(infoProvider ? { pauseMs: 0 } : {}),
     },
   );
-  const auth = new Authenticator(config.adminToken, store);
-  const pairing = new PairingCodes();
+  const hash = (value: string) => hashPassword(value, options.passwordCost);
+  try {
+    ensureAdmin(store, box, config, hash);
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+  const auth = new Authenticator(store);
+  const loginRequests = new LoginRequests();
+  const consoles = new ConsoleHub();
   const updates = config.storeUpdates ? new StoreUpdates(config.dataDir, updatesFetch) : null;
 
   const server = Fastify({
@@ -160,6 +215,7 @@ export function createApp(options: AppOptions): App {
     done(null, body),
   );
   server.addHook('onClose', async () => {
+    consoles.close();
     await Promise.all([jobs.close(), updates?.close()]);
     store.close();
   });
@@ -249,12 +305,30 @@ export function createApp(options: AppOptions): App {
     fileName: posix.basename(game.path),
     sha256: game.sha256,
     downloadPath: `/api/v1/games/${game.id}/download`,
+    addons: store.listAddons(game.id).map(toAddon),
+  });
+
+  const toAddon = (addon: StoredAddon): Addon => ({
+    id: addon.id,
+    kind: addon.kind,
+    title: addon.title,
+    version: addon.version,
+    sizeBytes: addon.sizeBytes,
+    downloadPath: `/api/v1/addons/${addon.id}/download`,
+  });
+
+  const toAdminAddon = (addon: StoredAddon) => ({
+    ...toAddon(addon),
+    gameId: addon.gameId,
+    titleId: addon.titleId,
+    path: addon.path,
   });
 
   const toAdminGame = (game: Game) => ({
     ...toDetail(game),
     sourceId: game.sourceId,
     path: game.path,
+    addons: store.listAddons(game.id).map(toAdminAddon),
     media: store
       .listMedia(game.id)
       .map(({ id, kind }) => ({ id, kind, path: mediaPath(game, id) })),
@@ -280,6 +354,12 @@ export function createApp(options: AppOptions): App {
     const game = store.getGame(idOf(request));
     if (!game) throw notFound('El juego');
     return game;
+  }
+
+  function addonOf(request: { params: unknown }): StoredAddon {
+    const addon = store.getAddon(idOf(request));
+    if (!addon) throw notFound('El paquete');
+    return addon;
   }
 
   function sourceOf(request: { params: unknown }): Source {
@@ -309,16 +389,66 @@ export function createApp(options: AppOptions): App {
     apiVersion: API_VERSION,
   }));
 
-  server.post('/api/v1/pair', (request): PairResult => {
-    auth.limiter.assertAllowed(request.ip);
-    const { code, deviceName } = z
-      .object({ code: text(20), deviceName: text(60).min(1) })
-      .parse(request.body);
-    if (!pairing.consume(code)) {
+  const grantAccess = (user: User, name: string): ConsoleAccess => ({
+    token: store.createDevice(name, user.id),
+    username: user.username,
+  });
+
+  // Sesión del panel. La consola no la usa: su acceso no caduca y no da permisos de administrador.
+  server.post('/api/v1/login', async (request) => {
+    const input = credentials.parse(request.body);
+    const user = await auth.login(request.ip, input.username, input.password);
+    return { token: auth.startSession(user), username: user.username, role: user.role };
+  });
+  server.get('/api/v1/session', (request) => {
+    const { user } = auth.requireSession(request);
+    return { username: user.username, role: user.role };
+  });
+  server.delete('/api/v1/session', (request, reply) => {
+    store.deleteSession(auth.requireSession(request).token);
+    return reply.code(204).send();
+  });
+
+  server.post('/api/v1/console/login', async (request): Promise<ConsoleAccess> => {
+    const input = credentials.extend({ deviceName }).parse(request.body);
+    const user = await auth.login(request.ip, input.username, input.password);
+    return grantAccess(user, input.deviceName);
+  });
+  server.post('/api/v1/console/login-requests', (request, reply) => {
+    const input = z.object({ deviceName }).parse(request.body);
+    const created: LoginRequest = loginRequests.create(input.deviceName);
+    return reply.code(201).send(created);
+  });
+  // El secreto va en el cuerpo para que no acabe en ningún registro de direcciones.
+  server.post('/api/v1/console/login-requests/claim', (request): LoginRequestState => {
+    const { id } = z.object({ id: z.string().max(100) }).parse(request.body);
+    // Entre la aprobación y la entrega se pudo borrar la cuenta.
+    return loginRequests.claim(id, (user, name) => {
+      if (!store.getUser(user.id))
+        throw new ApiError(401, 'UNAUTHORIZED', 'La cuenta ya no existe.');
+      return grantAccess(user, name);
+    });
+  });
+
+  // La página que abre el QR. Cualquier cuenta puede conectar sus propias consolas.
+  const pendingLogin = (request: FastifyRequest) => {
+    const { user } = auth.requireSession(request);
+    const { code } = z.object({ code: z.string().max(20) }).parse(request.params);
+    const pending = loginRequests.find(code);
+    if (!pending) {
       auth.limiter.fail(request.ip);
-      throw new ApiError(401, 'INVALID_CODE', 'El código no es válido o ha caducado.');
+      throw new ApiError(404, 'INVALID_CODE', 'El código no es válido o ha caducado.');
     }
-    return { token: store.createDevice(deviceName), deviceName };
+    return { user, pending };
+  };
+  server.get('/api/v1/login-requests/:code', (request) => ({
+    deviceName: pendingLogin(request).pending.deviceName,
+  }));
+  server.post('/api/v1/login-requests/:code', (request, reply) => {
+    const { user, pending } = pendingLogin(request);
+    const { approve } = z.object({ approve: z.boolean() }).parse(request.body);
+    pending.answer = approve ? user : false;
+    return reply.code(204).send();
   });
 
   // La firma sustituye al token porque <Image> no puede enviar cabeceras en la consola.
@@ -381,7 +511,7 @@ export function createApp(options: AppOptions): App {
   // --- Rutas de la consola ---
 
   server.register(async (api) => {
-    api.addHook('onRequest', async (request) => auth.require(request, 'console'));
+    api.addHook('onRequest', async (request) => void auth.identify(request));
 
     api.get('/api/v1/games', (request): Page<GameSummary> => {
       const page = store.listGames(toGameQuery(request.query));
@@ -404,8 +534,27 @@ export function createApp(options: AppOptions): App {
     api.route({
       method: ['GET', 'HEAD'],
       url: '/api/v1/games/:id/download',
-      handler: (request, reply) => sendGame(library, gameOf(request), request, reply),
+      handler: (request, reply) => sendPackage(library, gameOf(request), request, reply),
     });
+    api.route({
+      method: ['GET', 'HEAD'],
+      url: '/api/v1/addons/:id/download',
+      handler: (request, reply) => sendPackage(library, addonOf(request), request, reply),
+    });
+
+    // Se repite cada pocos segundos: sin esto llenaría el registro.
+    api.post(
+      '/api/v1/console/sync',
+      { logLevel: 'warn' },
+      (request): { installs: InstallRequest[] } => {
+        const principal = auth.identify(request);
+        if (principal.kind !== 'console') {
+          throw new ApiError(403, 'FORBIDDEN', 'Esta ruta es solo para la consola.');
+        }
+        const { jobs: reported, received } = consoleSync.parse(request.body);
+        return { installs: consoles.sync(principal.deviceId, reported, received) };
+      },
+    );
 
     api.get('/api/v1/store/update', async (request): Promise<{ update: StoreUpdate | null }> => {
       const { current, refresh } = z
@@ -450,7 +599,7 @@ export function createApp(options: AppOptions): App {
 
   server.register(
     async (admin) => {
-      admin.addHook('onRequest', async (request) => auth.require(request, 'admin'));
+      admin.addHook('onRequest', async (request) => void auth.requireAdmin(request));
 
       admin.get('/sources', () => store.listSources().map(toAdminSource));
 
@@ -540,6 +689,46 @@ export function createApp(options: AppOptions): App {
         return reply.code(204).send();
       });
 
+      admin.get('/addons', () => store.listAddons(null).map(toAdminAddon));
+
+      admin.post('/games/:id/addons', async (request, reply) => {
+        const game = gameOf(request);
+        const input = z
+          .object({
+            sourceId: z.string(),
+            path: z.string().min(1),
+            kind: z.enum(ADDON_KINDS).nullable().default(null),
+          })
+          .parse(request.body);
+        const source = store.getSource(input.sourceId);
+        if (!source) throw notFound('El origen');
+        const addon = await library.importAddon(source, input.path, game, input.kind);
+        return reply.code(201).send(toAdminAddon(addon));
+      });
+
+      admin.post('/games/:id/convert', (request) => {
+        const game = gameOf(request);
+        const input = z
+          .object({ gameId: z.string(), kind: z.enum(ADDON_KINDS) })
+          .parse(request.body);
+        const target = store.getGame(input.gameId);
+        if (!target) throw notFound('El juego');
+        return toAdminAddon(library.convertToAddon(game, target, input.kind));
+      });
+
+      admin.patch('/addons/:id', (request) => {
+        const addon = addonOf(request);
+        const changes = addonChanges.parse(request.body);
+        if (changes.gameId && !store.getGame(changes.gameId)) throw notFound('El juego');
+        return toAdminAddon(store.updateAddon(addon.id, changes) as StoredAddon);
+      });
+
+      admin.delete('/addons/:id', (request, reply) => {
+        store.deleteAddon(addonOf(request).id);
+        library.invalidate();
+        return reply.code(204).send();
+      });
+
       admin.post('/games/:id/verify', (request, reply) =>
         reply.code(202).send(library.verify(gameOf(request))),
       );
@@ -601,10 +790,72 @@ export function createApp(options: AppOptions): App {
 
       admin.get('/genres', () => store.listGenres());
 
-      admin.get('/devices', () => store.listDevices());
-      admin.post('/pairing-codes', (_request, reply) => reply.code(201).send(pairing.create()));
+      admin.get('/devices', () =>
+        store.listDevices().map((device) => ({ ...device, ...consoles.status(device.id) })),
+      );
       admin.delete('/devices/:id', (request, reply) => {
-        if (!store.deleteDevice(idOf(request))) throw notFound('La consola');
+        const id = idOf(request);
+        if (!store.deleteDevice(id)) throw notFound('La consola');
+        consoles.forget(id);
+        return reply.code(204).send();
+      });
+      admin.post('/devices/:id/installs', (request, reply) => {
+        const id = idOf(request);
+        const input = z
+          .object({
+            gameId: z.string(),
+            game: z.boolean(),
+            addonIds: z.array(z.string()).max(200),
+          })
+          .parse(request.body);
+        if (!store.listDevices().some((device) => device.id === id)) throw notFound('La consola');
+        const game = store.getGame(input.gameId);
+        if (!game) throw notFound('El juego');
+        const known = store.listAddons(game.id).map((addon) => addon.id);
+        const addonIds = input.addonIds.filter((addonId) => known.includes(addonId));
+        if (!input.game && addonIds.length === 0) {
+          throw new ApiError(400, 'INVALID_INPUT', 'Elige al menos un paquete.');
+        }
+        consoles.install(id, { gameId: game.id, game: input.game, addonIds });
+        return reply.code(202).send();
+      });
+
+      admin.get('/users', () => store.listUsers());
+      admin.post('/users', (request, reply) => {
+        const input = z.object({ username, password, role }).strict().parse(request.body);
+        if (store.findUser(input.username)) {
+          throw new ApiError(409, 'USER_EXISTS', 'Ya hay una cuenta con ese nombre.');
+        }
+        const user = store.createUser(input.username, hash(input.password), input.role);
+        return reply.code(201).send(user);
+      });
+      const userOf = (request: { params: unknown }): User => {
+        const user = store.getUser(idOf(request));
+        if (!user) throw notFound('La cuenta');
+        return user;
+      };
+      const keepOneAdmin = (user: User) => {
+        if (user.role === 'admin' && store.countAdmins() < 2) {
+          throw new ApiError(409, 'LAST_ADMIN', 'Tiene que quedar al menos un administrador.');
+        }
+      };
+      admin.patch('/users/:id', (request) => {
+        const user = userOf(request);
+        const input = z.object({ password, role }).partial().strict().parse(request.body);
+        if (input.role === 'user') keepOneAdmin(user);
+        store.updateUser(user.id, {
+          ...(input.role ? { role: input.role } : {}),
+          ...(input.password ? { passwordHash: hash(input.password) } : {}),
+        });
+        return store.getUser(user.id);
+      });
+      admin.delete('/users/:id', (request, reply) => {
+        const user = userOf(request);
+        keepOneAdmin(user);
+        const before = store.listDevices();
+        store.deleteUser(user.id);
+        const left = new Set(store.listDevices().map((device) => device.id));
+        for (const device of before) if (!left.has(device.id)) consoles.forget(device.id);
         return reply.code(204).send();
       });
 
@@ -622,13 +873,18 @@ export function createApp(options: AppOptions): App {
           'cache-control': 'no-store',
           'x-accel-buffering': 'no',
         });
-        const send = (job: Job) => raw.write(`event: job\ndata: ${JSON.stringify(job)}\n\n`);
+        const write = (event: string, data: unknown) =>
+          raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const sendJob = (job: Job) => write('job', job);
+        const sendConsole = (status: ConsoleStatus) => write('console', status);
         raw.write(': conectado\n\n');
         const heartbeat = setInterval(() => raw.write(': sigo aquí\n\n'), 25_000);
-        jobs.events.on('job', send);
+        jobs.events.on('job', sendJob);
+        consoles.events.on('console', sendConsole);
         raw.once('close', () => {
           clearInterval(heartbeat);
-          jobs.events.off('job', send);
+          jobs.events.off('job', sendJob);
+          consoles.events.off('console', sendConsole);
         });
       });
     },

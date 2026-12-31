@@ -4,15 +4,21 @@
  * una librería de esquemas funcione allí.
  */
 import {
+  ADDON_KINDS,
   INTEGRITY_STATES,
   PLATFORMS,
+  type Addon,
+  type ConsoleAccess,
   type Discover,
+  type DiscoveryReply,
   type GameDetail,
   type GameSummary,
   type GenreCount,
   type HealthInfo,
+  type InstallRequest,
+  type LoginRequest,
+  type LoginRequestState,
   type Page,
-  type PairResult,
   type StoreUpdate,
 } from './types.ts';
 
@@ -134,6 +140,18 @@ function sha256Of(fields: Fields, path: string): string {
   return value;
 }
 
+function parseAddon(value: unknown, path: string): Addon {
+  const fields = object(value, path);
+  return {
+    id: string(fields, 'id', path),
+    kind: oneOf(fields, 'kind', ADDON_KINDS, path),
+    title: string(fields, 'title', path),
+    version: nullableString(fields, 'version', path),
+    sizeBytes: fields.sizeBytes === null ? null : count(fields, 'sizeBytes', path),
+    downloadPath: serverPath(fields, 'downloadPath', path),
+  };
+}
+
 export function parseGameDetail(value: unknown): GameDetail {
   const fields = object(value, 'game');
   return {
@@ -144,6 +162,8 @@ export function parseGameDetail(value: unknown): GameDetail {
     fileName: string(fields, 'fileName', 'game'),
     sha256: fields.sha256 === null ? null : sha256Of(fields, 'game'),
     downloadPath: serverPath(fields, 'downloadPath', 'game'),
+    // Un servidor anterior a la 0.5 no los envía.
+    addons: fields.addons === undefined ? [] : list(fields.addons, 'game.addons', parseAddon),
   };
 }
 
@@ -199,10 +219,51 @@ export function parseStoreUpdate(value: unknown): StoreUpdate | null {
   };
 }
 
-export function parsePairResult(value: unknown): PairResult {
-  const fields = object(value, 'pair');
+export function parseConsoleAccess(value: unknown): ConsoleAccess {
+  const fields = object(value, 'access');
   return {
-    token: string(fields, 'token', 'pair'),
-    deviceName: string(fields, 'deviceName', 'pair'),
+    token: string(fields, 'token', 'access'),
+    username: string(fields, 'username', 'access'),
   };
+}
+
+export function parseLoginRequest(value: unknown): LoginRequest {
+  const fields = object(value, 'request');
+  return {
+    id: string(fields, 'id', 'request'),
+    code: string(fields, 'code', 'request'),
+    path: serverPath(fields, 'path', 'request'),
+    expiresIn: count(fields, 'expiresIn', 'request'),
+  };
+}
+
+export function parseLoginRequestState(value: unknown): LoginRequestState {
+  const fields = object(value, 'request');
+  const status = oneOf(fields, 'status', ['pending', 'denied', 'approved'] as const, 'request');
+  return status === 'approved' ? { status, ...parseConsoleAccess(value) } : { status };
+}
+
+/** null si lo que ha respondido en la red no es un servidor Vault5. */
+export function parseDiscoveryReply(text: string): DiscoveryReply | null {
+  try {
+    const fields = object(JSON.parse(text), 'reply');
+    const port = count(fields, 'port', 'reply');
+    if (fields.vault5 !== 1 || port < 1 || port > 65535) return null;
+    const name = string(fields, 'name', 'reply').slice(0, 60);
+    return { name, version: string(fields, 'version', 'reply').slice(0, 20), port };
+  } catch {
+    return null;
+  }
+}
+
+export function parseInstallRequests(value: unknown): InstallRequest[] {
+  return list(object(value, 'sync').installs, 'installs', (item, path) => {
+    const fields = object(item, path);
+    return {
+      id: string(fields, 'id', path),
+      gameId: string(fields, 'gameId', path),
+      game: fields.game === true,
+      addonIds: strings(fields, 'addonIds', path),
+    };
+  });
 }

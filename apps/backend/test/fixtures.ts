@@ -31,33 +31,51 @@ function fakeSfo(values: Record<string, string>): Buffer {
   return Buffer.concat([head, keys, ...data]);
 }
 
+type Entry = [id: number, data: Buffer];
+
+function container(contentId: string, entries: Entry[], type = 0, flags = 0): Buffer {
+  const table = 0x200;
+  const head = Buffer.alloc(0x400);
+  head.writeUInt32BE(0x7f434e54, 0);
+  head.writeUInt32BE(entries.length, 0x10);
+  head.writeUInt32BE(table, 0x18);
+  head.write(contentId, 0x40, 'latin1');
+  head.writeUInt32BE(type, 0x74);
+  head.writeUInt32BE(flags, 0x78);
+  let offset = head.length;
+  entries.forEach(([id, data], index) => {
+    const at = table + index * 32;
+    head.writeUInt32BE(id, at);
+    head.writeUInt32BE(offset, at + 16);
+    head.writeUInt32BE(data.length, at + 20);
+    offset += data.length;
+  });
+  return Buffer.concat([head, ...entries.map(([, data]) => data)]);
+}
+
+/** Paquete de PS5: una cabecera que dice dónde empieza el contenedor. */
+export function fakePs5Package(param: object, { type = 0x20, flags = 0x0a020000 } = {}): Buffer {
+  const head = Buffer.alloc(0x1000);
+  head.writeUInt32BE(0x7f464948, 0);
+  head.writeBigUInt64LE(BigInt(head.length), 0x58);
+  const entries: Entry[] = [
+    [0x2000, Buffer.from(JSON.stringify(param))],
+    [0x1200, PNG],
+  ];
+  return Buffer.concat([
+    head,
+    container('EP0001-PPSA00001_00-VAULT5TESTGAME01', entries, type, flags),
+  ]);
+}
+
 /** Contenedor con la estructura de un paquete de PS4, sin contenido de ningún juego. */
 export function fakePackage(
   sfoValues: Record<string, string>,
   padding = 0,
   withBackdrop = false,
 ): Buffer {
-  const sfo = fakeSfo(sfoValues);
-  const table = 0x200;
-  const head = Buffer.alloc(0x400);
   const images = [0x1200, ...(withBackdrop ? [0x1006] : [])];
-  head.writeUInt32BE(0x7f434e54, 0);
-  head.writeUInt32BE(1 + images.length, 0x10);
-  head.writeUInt32BE(table, 0x18);
-  head.write('EP0001-CUSA00001_00-VAULT5TESTGAME01', 0x40, 'latin1');
-  const entries: [number, number, number][] = [
-    [0x1000, head.length, sfo.length],
-    ...images.map((id, index): [number, number, number] => [
-      id,
-      head.length + sfo.length + index * PNG.length,
-      PNG.length,
-    ]),
-  ];
-  entries.forEach(([id, offset, length], index) => {
-    const at = table + index * 32;
-    head.writeUInt32BE(id, at);
-    head.writeUInt32BE(offset, at + 16);
-    head.writeUInt32BE(length, at + 20);
-  });
-  return Buffer.concat([head, sfo, ...images.map(() => PNG), Buffer.alloc(padding, 7)]);
+  const entries: Entry[] = [[0x1000, fakeSfo(sfoValues)], ...images.map((id): Entry => [id, PNG])];
+  const data = container('EP0001-CUSA00001_00-VAULT5TESTGAME01', entries);
+  return Buffer.concat([data, Buffer.alloc(padding, 7)]);
 }

@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { GameSort, GenreCount, IntegrityState, Page, Platform } from '@vault5/contracts';
+import type {
+  AddonKind,
+  GameSort,
+  GenreCount,
+  IntegrityState,
+  Page,
+  Platform,
+} from '@vault5/contracts';
 import { hashToken, newToken, type SecretBox } from './crypto.ts';
 import { providerFor, type SourceKind } from './providers/registry.ts';
 
-/** Cada elemento lleva la base de datos a la versión siguiente. Nunca se edita uno publicado. */
-/** Solo se añaden al final: las bases de datos existentes ya aplicaron las anteriores. */
+/**
+ * Cada elemento lleva la base de datos a la versión siguiente. Solo se añaden al final: las bases
+ * de datos existentes ya aplicaron los anteriores.
+ */
 export const MIGRATIONS = [
   `CREATE TABLE sources (
      id TEXT PRIMARY KEY,
@@ -67,7 +76,47 @@ export const MIGRATIONS = [
      data BLOB NOT NULL
    ) STRICT;
    CREATE INDEX media_game ON media (game_id, kind, position);`,
+  // Los juegos guardados hasta ahora se vuelven a mirar en el siguiente escaneo: alguno puede ser
+  // en realidad una actualización o un DLC.
+  `CREATE TABLE users (
+     id TEXT PRIMARY KEY,
+     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+     password_hash TEXT NOT NULL,
+     role TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE sessions (
+     token_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     expires_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+   ALTER TABLE devices ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+   ALTER TABLE games ADD COLUMN classified INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE addons (
+     id TEXT PRIMARY KEY,
+     game_id TEXT REFERENCES games(id) ON DELETE SET NULL,
+     source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+     path TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     title TEXT NOT NULL,
+     title_id TEXT,
+     version TEXT,
+     size_bytes INTEGER,
+     added_at TEXT NOT NULL,
+     UNIQUE (source_id, path)
+   ) STRICT;
+   CREATE INDEX addons_game ON addons (game_id);`,
 ];
+
+export type UserRole = 'admin' | 'user';
+
+export interface User {
+  id: string;
+  username: string;
+  role: UserRole;
+  createdAt: string;
+}
 
 /** De dónde salió una imagen. Las del usuario nunca se sustituyen solas. */
 export type ImageOrigin = 'package' | 'provider' | 'user';
@@ -93,10 +142,30 @@ export interface Source {
   createdAt: string;
 }
 
-export interface Game {
+/** Fichero de un origen que se puede descargar: un juego o algo que se instala encima. */
+export interface PackageFile {
   id: string;
   sourceId: string;
   path: string;
+}
+
+export interface StoredAddon extends PackageFile {
+  /** null si todavía no se sabe de qué juego es. */
+  gameId: string | null;
+  kind: AddonKind;
+  title: string;
+  titleId: string | null;
+  version: string | null;
+  sizeBytes: number | null;
+  addedAt: string;
+}
+
+export type NewAddon = Omit<StoredAddon, 'id' | 'addedAt'>;
+export type AddonChanges = Partial<
+  Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes'>
+>;
+
+export interface Game extends PackageFile {
   title: string;
   titleId: string | null;
   contentId: string | null;
@@ -118,13 +187,18 @@ export interface Game {
   coverOrigin: ImageOrigin | null;
   /** Fondo o, si no hay, la primera captura. */
   backdropId: string | null;
+  /** Se ha mirado dentro del paquete que es un juego y no una actualización o un DLC. */
+  classified: boolean;
 }
 
 export type NewGame = Pick<Game, 'sourceId' | 'path' | 'title' | 'platform'> &
   Partial<Pick<Game, 'titleId' | 'contentId' | 'version' | 'sizeBytes' | 'notes' | 'sha256'>>;
 
 export type GameChanges = Partial<
-  Omit<Game, 'id' | 'sourceId' | 'addedAt' | 'coverUpdatedAt' | 'coverOrigin' | 'backdropId'>
+  Omit<
+    Game,
+    'id' | 'sourceId' | 'addedAt' | 'coverUpdatedAt' | 'coverOrigin' | 'backdropId' | 'classified'
+  >
 >;
 
 export interface GameQuery {
@@ -141,6 +215,8 @@ export interface GameQuery {
 export interface Device {
   id: string;
   name: string;
+  /** null en las consolas emparejadas antes de que hubiera cuentas. */
+  username: string | null;
   createdAt: string;
   lastSeenAt: string | null;
 }
@@ -165,6 +241,14 @@ const GAME_COLUMNS = {
   score: 'score',
   infoCheckedAt: 'info_checked_at',
 } as const satisfies Record<keyof GameChanges, string>;
+
+const ADDON_COLUMNS = {
+  gameId: 'game_id',
+  kind: 'kind',
+  title: 'title',
+  version: 'version',
+  sizeBytes: 'size_bytes',
+} as const satisfies Record<keyof AddonChanges, string>;
 
 const GAME_ORDER: Record<GameSort, string> = {
   title: 'title COLLATE NOCASE, id',
@@ -203,8 +287,35 @@ function toGame(row: Row): Game {
     coverUpdatedAt: row.cover_updated_at as number | null,
     coverOrigin: row.cover_origin as ImageOrigin | null,
     backdropId: row.backdrop_id as string | null,
+    classified: row.classified === 1,
   };
 }
+
+function toAddon(row: Row): StoredAddon {
+  return {
+    id: row.id as string,
+    gameId: row.game_id as string | null,
+    sourceId: row.source_id as string,
+    path: row.path as string,
+    kind: row.kind as AddonKind,
+    title: row.title as string,
+    titleId: row.title_id as string | null,
+    version: row.version as string | null,
+    sizeBytes: row.size_bytes as number | null,
+    addedAt: row.added_at as string,
+  };
+}
+
+const toUser = (row: Row): User => ({
+  id: row.id as string,
+  username: row.username as string,
+  role: row.role as UserRole,
+  createdAt: row.created_at as string,
+});
+
+/** «1.10» va después de «1.9». */
+const byVersion = (a: string | null, b: string | null) =>
+  (a ?? '').localeCompare(b ?? '', 'en', { numeric: true });
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -221,6 +332,87 @@ export class Store {
 
   close(): void {
     this.db.close();
+  }
+
+  // --- Cuentas ---
+
+  listUsers(): User[] {
+    return this.all('SELECT * FROM users ORDER BY username').map(toUser);
+  }
+
+  getUser(id: string): User | null {
+    const row = this.get('SELECT * FROM users WHERE id = ?', id);
+    return row ? toUser(row) : null;
+  }
+
+  findUser(username: string): (User & { passwordHash: string }) | null {
+    const row = this.get('SELECT * FROM users WHERE username = ?', username);
+    return row ? { ...toUser(row), passwordHash: row.password_hash as string } : null;
+  }
+
+  countAdmins(): number {
+    return Number(this.get("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'")?.n ?? 0);
+  }
+
+  createUser(username: string, passwordHash: string, role: UserRole): User {
+    const id = randomUUID();
+    this.run(
+      'INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)',
+      id,
+      username,
+      passwordHash,
+      role,
+      new Date().toISOString(),
+    );
+    return this.getUser(id) as User;
+  }
+
+  /** Cambiar la contraseña cierra las sesiones abiertas; las consolas siguen conectadas. */
+  updateUser(id: string, changes: { passwordHash?: string; role?: UserRole }): void {
+    if (changes.role) this.run('UPDATE users SET role = ? WHERE id = ?', changes.role, id);
+    if (changes.passwordHash) {
+      this.run('UPDATE users SET password_hash = ? WHERE id = ?', changes.passwordHash, id);
+      this.run('DELETE FROM sessions WHERE user_id = ?', id);
+    }
+  }
+
+  /** Borra también sus sesiones y sus consolas. */
+  deleteUser(id: string): boolean {
+    return this.run('DELETE FROM users WHERE id = ?', id) > 0;
+  }
+
+  createSession(userId: string, lifetimeMs: number): string {
+    const token = newToken();
+    this.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+    this.run(
+      'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      hashToken(token),
+      userId,
+      Date.now() + lifetimeMs,
+    );
+    return token;
+  }
+
+  sessionUser(token: string): User | null {
+    const row = this.get(
+      `SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id
+       WHERE token_hash = ? AND expires_at > ?`,
+      hashToken(token),
+      Date.now(),
+    );
+    return row ? toUser(row) : null;
+  }
+
+  deleteSession(token: string): void {
+    this.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
+  }
+
+  getSetting(key: string): string | null {
+    return (this.get('SELECT value FROM settings WHERE key = ?', key)?.value as string) ?? null;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
   }
 
   // --- Orígenes ---
@@ -351,8 +543,8 @@ export class Store {
     const id = randomUUID();
     this.run(
       `INSERT INTO games (id, source_id, path, title, title_id, content_id, version, platform,
-         size_bytes, notes, sha256, added_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         size_bytes, notes, sha256, added_at, classified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
       game.sourceId,
       game.path,
@@ -388,6 +580,89 @@ export class Store {
 
   deleteGame(id: string): boolean {
     return this.run('DELETE FROM games WHERE id = ?', id) > 0;
+  }
+
+  markClassified(id: string): void {
+    this.run('UPDATE games SET classified = 1 WHERE id = ?', id);
+  }
+
+  // --- Actualizaciones y DLC ---
+
+  /** Los de un juego o, con null, los que no se sabe de qué juego son. */
+  listAddons(gameId: string | null): StoredAddon[] {
+    const rows =
+      gameId === null
+        ? this.all('SELECT * FROM addons WHERE game_id IS NULL ORDER BY title COLLATE NOCASE')
+        : this.all('SELECT * FROM addons WHERE game_id = ? ORDER BY title COLLATE NOCASE', gameId);
+    const rank = (addon: StoredAddon) => (addon.kind === 'update' ? 0 : 1);
+    return rows
+      .map(toAddon)
+      .sort(
+        (a, b) => rank(a) - rank(b) || (a.kind === 'update' ? byVersion(b.version, a.version) : 0),
+      );
+  }
+
+  getAddon(id: string): StoredAddon | null {
+    const row = this.get('SELECT * FROM addons WHERE id = ?', id);
+    return row ? toAddon(row) : null;
+  }
+
+  findAddon(sourceId: string, path: string): StoredAddon | null {
+    const row = this.get('SELECT * FROM addons WHERE source_id = ? AND path = ?', sourceId, path);
+    return row ? toAddon(row) : null;
+  }
+
+  createAddon(addon: NewAddon): StoredAddon {
+    const id = randomUUID();
+    this.run(
+      `INSERT INTO addons (id, game_id, source_id, path, kind, title, title_id, version,
+         size_bytes, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      addon.gameId,
+      addon.sourceId,
+      addon.path,
+      addon.kind,
+      addon.title,
+      addon.titleId,
+      addon.version,
+      addon.sizeBytes,
+      new Date().toISOString(),
+    );
+    return this.getAddon(id) as StoredAddon;
+  }
+
+  updateAddon(id: string, changes: AddonChanges): StoredAddon | null {
+    const keys = (Object.keys(changes) as (keyof AddonChanges)[]).filter(
+      (key) => changes[key] !== undefined,
+    );
+    if (keys.length > 0) {
+      this.run(
+        `UPDATE addons SET ${keys.map((key) => `${ADDON_COLUMNS[key]} = ?`).join(', ')} WHERE id = ?`,
+        ...keys.map((key) => changes[key] as SQLInputValue),
+        id,
+      );
+    }
+    return this.getAddon(id);
+  }
+
+  deleteAddon(id: string): boolean {
+    return this.run('DELETE FROM addons WHERE id = ?', id) > 0;
+  }
+
+  findGameByTitleId(titleId: string): Game | null {
+    const row = this.get(`${SELECT_GAME} WHERE title_id = ? ORDER BY added_at LIMIT 1`, titleId);
+    return row ? toGame(row) : null;
+  }
+
+  /** Da a un juego recién añadido los paquetes que lo estaban esperando. */
+  adoptAddons(game: Game): void {
+    if (game.titleId === null) return;
+    this.run(
+      'UPDATE addons SET game_id = ? WHERE game_id IS NULL AND title_id = ?',
+      game.id,
+      game.titleId,
+    );
   }
 
   setCover(gameId: string, { mime, data }: ImageData, origin: ImageOrigin): void {
@@ -464,34 +739,39 @@ export class Store {
   // --- Consolas emparejadas ---
 
   listDevices(): Device[] {
-    return this.all('SELECT * FROM devices ORDER BY created_at DESC').map((row) => ({
+    return this.all(
+      `SELECT devices.*, users.username FROM devices LEFT JOIN users ON users.id = devices.user_id
+       ORDER BY devices.created_at DESC`,
+    ).map((row) => ({
       id: row.id as string,
       name: row.name as string,
+      username: row.username as string | null,
       createdAt: row.created_at as string,
       lastSeenAt: row.last_seen_at as string | null,
     }));
   }
 
   /** El token solo se conoce en este momento: en la base de datos queda su resumen. */
-  createDevice(name: string): string {
+  createDevice(name: string, userId: string): string {
     const token = newToken();
     this.run(
-      'INSERT INTO devices (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)',
+      'INSERT INTO devices (id, name, token_hash, created_at, user_id) VALUES (?, ?, ?, ?, ?)',
       randomUUID(),
       name,
       hashToken(token),
       new Date().toISOString(),
+      userId,
     );
     return token;
   }
 
-  /** Devuelve si el token es válido y anota el último uso, como mucho una vez por minuto. */
-  touchDevice(token: string): boolean {
+  /** Consola a la que pertenece el token. Anota el último uso, como mucho una vez por minuto. */
+  touchDevice(token: string): string | null {
     const row = this.get(
       'SELECT id, last_seen_at FROM devices WHERE token_hash = ?',
       hashToken(token),
     );
-    if (!row) return false;
+    if (!row) return null;
     const lastSeen = row.last_seen_at === null ? 0 : Date.parse(row.last_seen_at as string);
     if (Date.now() - lastSeen > 60_000) {
       this.run(
@@ -500,7 +780,12 @@ export class Store {
         row.id as string,
       );
     }
-    return true;
+    return row.id as string;
+  }
+
+  /** Las consolas emparejadas antes de que hubiera cuentas pasan a ser de este usuario. */
+  adoptDevices(userId: string): void {
+    this.run('UPDATE devices SET user_id = ? WHERE user_id IS NULL', userId);
   }
 
   deleteDevice(id: string): boolean {

@@ -8,7 +8,6 @@ import { createApp, type App } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { parseRelease, plainNotes } from '../src/store-update.ts';
 
-const ADMIN = 'admin-token-de-prueba-0123456789abcdef';
 const pkg = Buffer.alloc(200_000, 'paquete');
 const digest = createHash('sha256').update(pkg).digest('hex');
 const BODY = `## [9.1.0](https://github.com/x) (2026-12-31)
@@ -36,6 +35,7 @@ const published = (version = '9.1.0', asset: Record<string, unknown> = {}) => ({
 
 let root: string;
 let app: App;
+let token: string;
 let latest: () => Response;
 let file: () => Response;
 const requests: string[] = [];
@@ -43,13 +43,14 @@ const requests: string[] = [];
 const start = (env: Record<string, string> = {}) =>
   createApp({
     config: loadConfig({
-      VAULT5_ADMIN_TOKEN: ADMIN,
+      VAULT5_ADMIN_PASSWORD: 'contraseña de prueba',
       VAULT5_SECRET_KEY: 'clave-de-prueba-0123456789abcdefghij',
       VAULT5_DATA_DIR: root,
       LOG_LEVEL: 'silent',
       ...env,
     }),
     databaseFile: join(root, 'vault5.sqlite'),
+    passwordCost: 16,
     updatesFetch: async (input) => {
       const url = String(input);
       requests.push(url);
@@ -63,6 +64,7 @@ beforeEach(async () => {
   latest = () => Response.json(published());
   file = () => new Response(pkg);
   app = start();
+  token = app.store.createDevice('PS5', app.store.listUsers()[0]?.id ?? '');
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -73,7 +75,7 @@ afterEach(async () => {
 const get = (url: string, headers: Record<string, string> = {}) =>
   app.server.inject({
     url: `/api/v1${url}`,
-    headers: { authorization: `Bearer ${ADMIN}`, ...headers },
+    headers: { authorization: `Bearer ${token}`, ...headers },
   });
 const saved = () => readdir(join(root, 'store-update')).catch(() => []);
 

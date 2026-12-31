@@ -1,16 +1,19 @@
 /**
- * Metadatos de un paquete: los lee de la cabecera cuando el formato es conocido
- * (contenedor `\x7FCNT` de PS4) y, si no, los deduce del nombre del fichero.
+ * Metadatos de un paquete: los lee de la cabecera cuando el formato es conocido y, si no, los
+ * deduce del nombre del fichero. Los de PS4 son un contenedor `\x7FCNT`; los de PS5 empiezan por
+ * `\x7FFIH` y llevan dentro otro contenedor igual, en la posición que indican en 0x58.
  *
- * Solo se consultan entradas públicas (`param.sfo`, `icon0.png`, `pic1.png` y
- * `pic0.png`), que van sin cifrar. Los paquetes de PS5 usan otro contenedor que no se interpreta aquí: su
- * título y versión salen del nombre y se corrigen desde el panel.
+ * Solo se consultan entradas públicas (`param.sfo`, `param.json`, `icon0.png`, `pic1.png` y
+ * `pic0.png`), que van sin cifrar.
  */
-import type { Platform } from '@vault5/contracts';
+import type { AddonKind, Platform } from '@vault5/contracts';
 
 export type ReadAt = (offset: number, length: number) => Promise<Buffer>;
 
+export type PackageKind = 'game' | AddonKind;
+
 export interface PackageMetadata {
+  kind: PackageKind;
   title: string;
   titleId: string | null;
   contentId: string | null;
@@ -24,11 +27,20 @@ export interface PackageMetadata {
 const HEADER_BYTES = 0x80;
 const ENTRY_BYTES = 32;
 const MAX_ENTRIES = 4096;
+const CNT_MAGIC = 0x7f434e54;
+const FIH_MAGIC = 0x7f464948;
+/** Contenido adicional con y sin datos, primero los de PS4 y después los de PS5. */
+const DLC_TYPES = [0x1b, 0x1c, 0x21, 0x22];
+/** Primera actualización y siguientes, en las marcas de contenido. */
+const UPDATE_FLAGS = 0x40100000;
+const DLC_WORD = /\bdlc\b/i;
+const UPDATE_WORD = /\b(update|upd|patch|parche|actualizaci[oó]n)\b/i;
 const PARAM_SFO = 0x1000;
+const PARAM_JSON = 0x2000;
 const ICON0_PNG = 0x1200;
 const PIC1_PNG = 0x1006;
 const PIC0_PNG = 0x1220;
-const MAX_SFO_BYTES = 64 * 1024;
+const MAX_PARAM_BYTES = 256 * 1024;
 
 /** Límites de las imágenes en la consola, según docs/IMAGES.md de ps5-react. */
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -45,7 +57,9 @@ export function metadataFromFileName(fileName: string): PackageMetadata {
   const titleId = TITLE_ID.exec(base)?.[0].toUpperCase() ?? null;
   const version =
     /(?:^|[^a-z0-9])v?(\d{1,2}\.\d{2,3}(?:\.\d{3})?)(?![\d.])/i.exec(base)?.[1] ?? null;
-  const title = base
+  const words = base.replace(/_/g, ' ');
+  const kind = DLC_WORD.test(words) ? 'dlc' : UPDATE_WORD.test(words) ? 'update' : 'game';
+  const text = base
     .replace(/[[(][^\])]*[\])]/g, ' ')
     .replace(new RegExp(TITLE_ID, 'gi'), ' ')
     .replace(/(^|[^a-z0-9])v?\d{1,2}\.\d{2,3}(\.\d{3})?(?![\d.])/gi, ' ')
@@ -53,7 +67,11 @@ export function metadataFromFileName(fileName: string): PackageMetadata {
     .replace(/\s+-\s+(?=-|$)|^[\s-]+|[\s-]+$/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  // El tipo ya se muestra aparte: no hace falta repetirlo en el título.
+  const short = text.replace(kind === 'dlc' ? DLC_WORD : UPDATE_WORD, ' ').replace(/\s+/g, ' ');
+  const title = kind === 'game' ? text : short.trim() || text;
   return {
+    kind,
     title: title || base,
     titleId,
     contentId: null,
@@ -87,15 +105,43 @@ export function parseSfo(sfo: Buffer): Map<string, string> {
   return values;
 }
 
+/** Título y versión del `param.json` de PS5. */
+function parseParamJson(data: Buffer): { title: string | null; version: string | null } {
+  try {
+    const param = JSON.parse(data.toString('utf8').replace(/\0+$/, '')) as {
+      contentVersion?: unknown;
+      localizedParameters?: Record<string, unknown>;
+    };
+    const { defaultLanguage, ...languages } = param.localizedParameters ?? {};
+    const names = [languages['es-ES'], languages[String(defaultLanguage)], languages['en-US']]
+      .map((language) => (language as { titleName?: unknown } | undefined)?.titleName)
+      .filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+    return {
+      title: names[0]?.trim() ?? null,
+      version: typeof param.contentVersion === 'string' ? param.contentVersion : null,
+    };
+  } catch {
+    return { title: null, version: null };
+  }
+}
+
 export async function readPackageMetadata(
   fileName: string,
-  size: number,
-  readAt: ReadAt,
+  fileSize: number,
+  readFile: ReadAt,
 ): Promise<PackageMetadata> {
   const fallback = metadataFromFileName(fileName);
-  if (size < HEADER_BYTES) return fallback;
-  const header = await readAt(0, HEADER_BYTES);
-  if (header.length < HEADER_BYTES || header.readUInt32BE(0) !== 0x7f434e54) return fallback;
+  if (fileSize < HEADER_BYTES) return fallback;
+  let header = await readFile(0, HEADER_BYTES);
+  let base = 0;
+  if (header.length === HEADER_BYTES && header.readUInt32BE(0) === FIH_MAGIC) {
+    base = Number(header.readBigUInt64LE(0x58));
+    if (base + HEADER_BYTES > fileSize) return fallback;
+    header = await readFile(base, HEADER_BYTES);
+  }
+  if (header.length < HEADER_BYTES || header.readUInt32BE(0) !== CNT_MAGIC) return fallback;
+  const size = fileSize - base;
+  const readAt: ReadAt = (offset, length) => readFile(base + offset, length);
 
   const contentId = header.toString('latin1', 0x40, 0x64).replace(/\0.*$/s, '');
   const validContentId = /^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}$/.test(contentId);
@@ -105,6 +151,11 @@ export async function readPackageMetadata(
     contentId: validContentId ? contentId : null,
     titleId,
     platform: platformOf(titleId),
+    kind: DLC_TYPES.includes(header.readUInt32BE(0x74))
+      ? 'dlc'
+      : (header.readUInt32BE(0x78) & UPDATE_FLAGS) !== 0
+        ? 'update'
+        : fallback.kind,
   };
 
   const entryCount = Math.min(header.readUInt32BE(0x10), MAX_ENTRIES);
@@ -124,11 +175,23 @@ export async function readPackageMetadata(
     return null;
   };
 
-  const sfoBytes = await readEntry(PARAM_SFO, MAX_SFO_BYTES);
+  const sfoBytes = await readEntry(PARAM_SFO, MAX_PARAM_BYTES);
   if (sfoBytes) {
     const sfo = parseSfo(sfoBytes);
     result.title = sfo.get('TITLE') || result.title;
     result.version = sfo.get('APP_VER') || sfo.get('VERSION') || result.version;
+    // Lo dice el propio paquete, así que manda sobre las marcas y el nombre.
+    const category = sfo.get('CATEGORY') ?? '';
+    if (category.startsWith('gd')) result.kind = 'game';
+    else if (category.startsWith('gp')) result.kind = 'update';
+    else if (category === 'ac') result.kind = 'dlc';
+  } else {
+    const json = await readEntry(PARAM_JSON, MAX_PARAM_BYTES);
+    if (json) {
+      const { title, version } = parseParamJson(json);
+      result.title = title ?? result.title;
+      result.version = version ?? result.version;
+    }
   }
   const readImage = async (wanted: number): Promise<Buffer | null> => {
     const image = await readEntry(wanted, MAX_IMAGE_BYTES);

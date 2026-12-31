@@ -26,6 +26,10 @@
         <rect x="3" y="5" width="18" height="12" rx="2" />
         <path d="M8.5 20.5h7" />
       </symbol>
+      <symbol id="user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8.5" r="4" />
+        <path d="M4.5 20c.8-4 3.8-6 7.500-6s6.700 2 7.500 6" />
+      </symbol>
       <symbol id="job" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="8.5" />
         <path d="M12 7v5l3.5 2" />
@@ -37,13 +41,17 @@
         <h1 class="brand">
           <svg class="mark"><use href="#mark" /></svg>Vault5
         </h1>
-        <label>
-          Token de administrador
-          <input name="token" type="password" autocomplete="off" required />
-        </label>
-        <p class="hint">
-          Es el valor de <code>VAULT5_ADMIN_TOKEN</code> en el fichero .env del servidor.
+        <p id="login-reason" class="hint" hidden>
+          Entra con tu cuenta para conectar la consola que muestra el código.
         </p>
+        <label>
+          Usuario
+          <input name="username" autocomplete="username" autocapitalize="none" required />
+        </label>
+        <label>
+          Contraseña
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
         <button class="primary">Entrar</button>
         <p class="error" role="alert"></p>
       </form>
@@ -63,6 +71,9 @@
           >
           <a href="#consolas"
             ><svg><use href="#console" /></svg>Consolas</a
+          >
+          <a href="#cuentas"
+            ><svg><use href="#user" /></svg>Cuentas</a
           >
           <a href="#trabajos"
             ><svg><use href="#job" /></svg>Trabajos</a

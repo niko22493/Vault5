@@ -1,12 +1,22 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
+import type { AddonKind } from '@vault5/contracts';
 import { ApiError } from './errors.ts';
 import type { GameInfo, GameInfoProvider } from './game-info.ts';
 import type { Job, JobQueue } from './jobs.ts';
-import { readPackageMetadata, type ReadAt } from './pkg-metadata.ts';
+import { readPackageMetadata, type PackageMetadata, type ReadAt } from './pkg-metadata.ts';
 import { providerFor } from './providers/registry.ts';
 import { normalizePath, type SourceProvider, type SourceStat } from './providers/types.ts';
-import type { Game, GameChanges, MediaKind, NewGame, Source, Store } from './store.ts';
+import type {
+  Game,
+  GameChanges,
+  MediaKind,
+  NewGame,
+  PackageFile,
+  Source,
+  Store,
+  StoredAddon,
+} from './store.ts';
 
 const STAT_TTL_MS = 30_000;
 const MAX_SCAN_DEPTH = 8;
@@ -71,22 +81,22 @@ export class Library {
     return this.createProvider(source);
   }
 
-  providerOf(game: Game): SourceProvider {
-    const source = this.store.getSource(game.sourceId);
-    if (!source) throw new Error(`El juego ${game.id} no tiene origen.`);
+  providerOf(file: PackageFile): SourceProvider {
+    const source = this.store.getSource(file.sourceId);
+    if (!source) throw new Error(`El paquete ${file.id} no tiene origen.`);
     return this.createProvider(source);
   }
 
   /** La consola abre varias conexiones a la vez; esto evita un `stat` remoto por cada una. */
-  stat(game: Game): Promise<SourceStat> {
-    const cached = this.stats.get(game.id);
+  stat(file: PackageFile): Promise<SourceStat> {
+    const cached = this.stats.get(file.id);
     if (cached && cached.expires > Date.now()) return cached.stat;
     for (const [id, entry] of this.stats) {
       if (entry.expires <= Date.now()) this.stats.delete(id);
     }
-    const stat = this.providerOf(game).stat(game.path);
-    stat.catch(() => this.stats.delete(game.id));
-    this.stats.set(game.id, { expires: Date.now() + STAT_TTL_MS, stat });
+    const stat = this.providerOf(file).stat(file.path);
+    stat.catch(() => this.stats.delete(file.id));
+    this.stats.set(file.id, { expires: Date.now() + STAT_TTL_MS, stat });
     return stat;
   }
 
@@ -95,24 +105,144 @@ export class Library {
     this.stats.clear();
   }
 
-  /** Crea o actualiza un juego. Lo que el usuario indique prevalece sobre lo detectado. */
+  private async inspect(
+    source: Source,
+    path: string,
+  ): Promise<{ size: number | null; read: () => Promise<PackageMetadata> }> {
+    const provider = this.createProvider(source);
+    const stat = await provider.stat(path);
+    // Sin rangos habría que descargar el paquete entero para leer la cabecera.
+    const readAt: ReadAt = (offset, length) => readRange(provider, path, offset, length);
+    const size = stat.rangeable ? (stat.size ?? 0) : 0;
+    return {
+      size: stat.size,
+      read: () => readPackageMetadata(posix.basename(path), size, readAt),
+    };
+  }
+
+  /** Lo que encuentra un escaneo: decide si es un juego o algo que se instala encima de uno. */
+  private async importPackage(source: Source, rawPath: string): Promise<void> {
+    const path = normalizePath(rawPath);
+    const { size, read } = await this.inspect(source, path);
+    const addon = this.store.findAddon(source.id, path);
+    if (addon) {
+      if (addon.sizeBytes === size) return;
+      const { version } = await read();
+      this.store.updateAddon(addon.id, { sizeBytes: size, version });
+      this.invalidate();
+      return;
+    }
+    const game = this.store.findGame(source.id, path);
+    if (game?.classified && game.sizeBytes === size) return;
+    const metadata = await read();
+    if (metadata.kind === 'game' || game?.classified) {
+      this.saveGame(source, path, size, metadata, {});
+      return;
+    }
+    this.store.transaction(() => {
+      // Una versión anterior de Vault5 lo tomó por un juego.
+      if (game) this.store.deleteGame(game.id);
+      this.saveAddon(source, path, size, metadata, metadata.kind as AddonKind, null);
+    });
+  }
+
+  /** Añade un juego por su ruta. Lo que el usuario indique prevalece sobre lo detectado. */
   async importGame(
     source: Source,
     rawPath: string,
     overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>> = {},
   ): Promise<Game> {
     const path = normalizePath(rawPath);
-    const provider = this.createProvider(source);
-    const stat = await provider.stat(path);
-    const existing = this.store.findGame(source.id, path);
-    if (existing && existing.sizeBytes === stat.size && Object.keys(overrides).length === 0) {
-      return existing;
+    const { size, read } = await this.inspect(source, path);
+    const metadata = await read();
+    if (metadata.kind !== 'game' || this.store.findAddon(source.id, path)) {
+      throw new ApiError(
+        409,
+        'NOT_A_GAME',
+        'Ese paquete es una actualización o un DLC. Añádelo desde la ficha de su juego.',
+      );
     }
+    return this.saveGame(source, path, size, metadata, overrides);
+  }
 
-    // Sin rangos habría que descargar el paquete entero para leer la cabecera.
-    const readAt: ReadAt = (offset, length) => readRange(provider, path, offset, length);
-    const size = stat.rangeable ? (stat.size ?? 0) : 0;
-    const metadata = await readPackageMetadata(posix.basename(path), size, readAt);
+  /** Asocia un paquete a un juego, aunque por sus datos no parezca suyo. */
+  async importAddon(
+    source: Source,
+    rawPath: string,
+    game: Game,
+    kind: AddonKind | null,
+  ): Promise<StoredAddon> {
+    const path = normalizePath(rawPath);
+    if (this.store.findGame(source.id, path)) {
+      throw new ApiError(
+        409,
+        'ALREADY_A_GAME',
+        'Ese paquete ya está en la biblioteca como juego. Asócialo desde su propia ficha.',
+      );
+    }
+    const existing = this.store.findAddon(source.id, path);
+    if (existing) {
+      const changes = { gameId: game.id, ...(kind ? { kind } : {}) };
+      return this.store.updateAddon(existing.id, changes) as StoredAddon;
+    }
+    const { size, read } = await this.inspect(source, path);
+    const metadata = await read();
+    const detected = metadata.kind === 'game' ? 'update' : metadata.kind;
+    return this.saveAddon(source, path, size, metadata, kind ?? detected, game.id);
+  }
+
+  /** Convierte un juego de la biblioteca en actualización o DLC de otro. */
+  convertToAddon(game: Game, target: Game, kind: AddonKind): StoredAddon {
+    if (game.id === target.id) {
+      throw new ApiError(400, 'INVALID_INPUT', 'Un juego no se puede asociar a sí mismo.');
+    }
+    return this.store.transaction(() => {
+      for (const { id } of this.store.listAddons(game.id)) {
+        this.store.updateAddon(id, { gameId: target.id });
+      }
+      this.store.deleteGame(game.id);
+      return this.store.createAddon({
+        gameId: target.id,
+        sourceId: game.sourceId,
+        path: game.path,
+        kind,
+        title: game.title,
+        titleId: game.titleId,
+        version: game.version,
+        sizeBytes: game.sizeBytes,
+      });
+    });
+  }
+
+  private saveAddon(
+    source: Source,
+    path: string,
+    sizeBytes: number | null,
+    { title, titleId, version }: PackageMetadata,
+    kind: AddonKind,
+    gameId: string | null,
+  ): StoredAddon {
+    const owner = gameId ?? (titleId && this.store.findGameByTitleId(titleId)?.id) ?? null;
+    return this.store.createAddon({
+      gameId: owner || null,
+      sourceId: source.id,
+      path,
+      kind,
+      title,
+      titleId,
+      version,
+      sizeBytes,
+    });
+  }
+
+  private saveGame(
+    source: Source,
+    path: string,
+    size: number | null,
+    metadata: PackageMetadata,
+    overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>>,
+  ): Game {
+    const existing = this.store.findGame(source.id, path);
     const detected = {
       title: metadata.title,
       titleId: metadata.titleId,
@@ -127,23 +257,29 @@ export class Library {
     let game: Game;
     if (existing) {
       // Fichero cambiado: el hash anterior ya no lo describe. Título y notas se respetan.
-      const changed = existing.sizeBytes !== stat.size;
+      const changed = existing.sizeBytes !== size;
       game = this.store.updateGame(existing.id, {
-        sizeBytes: stat.size,
+        sizeBytes: size,
+        // Antes de la 0.5 no se leían los paquetes de PS5: se completa lo que falte.
+        ...(existing.titleId === null ? { titleId: metadata.titleId } : {}),
+        ...(existing.contentId === null ? { contentId: metadata.contentId } : {}),
+        ...(existing.version === null ? { version: metadata.version } : {}),
         ...(changed
           ? { version: metadata.version, sha256: null, integrity: 'unverified' as const }
           : {}),
         ...given,
       }) as Game;
+      this.store.markClassified(game.id);
     } else {
       game = this.store.createGame({
         sourceId: source.id,
         path,
         ...detected,
-        sizeBytes: stat.size,
+        sizeBytes: size,
         ...given,
       });
     }
+    this.store.adoptAddons(game);
     if (metadata.icon && game.coverUpdatedAt === null) {
       this.store.setCover(game.id, { mime: 'image/png', data: metadata.icon }, 'package');
     }
@@ -179,7 +315,7 @@ export class Library {
         signal.throwIfAborted();
         report(index / files.length, `Leyendo ${posix.basename(path)}`);
         // Un paquete ilegible no debe impedir importar los demás.
-        await this.importGame(source, path).catch(() => (failed += 1));
+        await this.importPackage(source, path).catch(() => (failed += 1));
       }
       if (this.info.automatic && this.store.gamesWithoutInfo(false).length > 0) {
         this.findMissingInfo(false);

@@ -1,13 +1,16 @@
 /** Panel sin dependencias ni compilación. Todo el texto se inserta como texto, nunca como HTML. */
 const API = '/api/v1/admin';
-const TOKEN_KEY = 'vault5-admin';
+const TOKEN_KEY = 'vault5-session';
 const $ = (selector, root = document) => root.querySelector(selector);
 
 // Se borra al cerrar la pestaña.
 let token = sessionStorage.getItem(TOKEN_KEY);
 /** Hay cambios sin guardar en la ficha abierta: no se debe redibujar por su cuenta. */
 let dirty = false;
+/** Cuenta con la que se ha entrado: { username, role }. */
+let account = null;
 let sources = [];
+const consoles = new Map();
 let eventsAbort = null;
 const jobs = new Map();
 const catalog = { q: '', platform: '', genre: '', sort: 'title', page: 1 };
@@ -27,9 +30,10 @@ function h(tag, attributes = {}, ...children) {
   return element;
 }
 
+/** Sin prefijo, la ruta es de administración. */
 async function api(method, path, body) {
   const isFile = body instanceof window.Blob;
-  const response = await fetch(API + path, {
+  const response = await fetch(path.startsWith('/api/') ? path : API + path, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
@@ -37,10 +41,11 @@ async function api(method, path, body) {
     },
     body: body === undefined || isFile ? body : JSON.stringify(body),
   });
-  if (response.status === 401) showLogin('El token no es válido.');
-  if (response.status === 204) return null;
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message ?? `Error HTTP ${response.status}`);
+  if (response.status === 401 && token !== null)
+    showLogin('La sesión ha caducado. Vuelve a entrar.');
+  const text = await response.text();
+  const data = text === '' ? null : JSON.parse(text);
+  if (!response.ok) throw new Error(data?.error?.message ?? `Error HTTP ${response.status}`);
   return data;
 }
 
@@ -170,17 +175,23 @@ const SORTS = [
 ];
 const platformName = (platform) => new Map(PLATFORMS).get(platform);
 
+/** Como la caja del juego: la franja de la consola arriba y la carátula debajo. */
 const cover = (game) =>
-  game.coverPath
-    ? h('img', { class: 'cover', src: game.coverPath, alt: '', loading: 'lazy' })
-    : h('span', { class: 'cover' }, game.title);
+  h(
+    'span',
+    { class: `cover ${game.platform}` },
+    h('span', { class: 'band' }, platformName(game.platform)),
+    game.coverPath
+      ? h('img', { src: game.coverPath, alt: '', loading: 'lazy' })
+      : h('span', { class: 'untitled' }, game.title),
+  );
 
 const gameCard = (game) =>
   h(
     'a',
     { class: 'game', href: `#juego/${game.id}` },
     cover(game),
-    h('small', {}, game.genres[0] ?? platformName(game.platform)),
+    h('small', {}, game.genres[0] ?? 'Sin género'),
     game.title,
     h(
       'small',
@@ -194,10 +205,11 @@ const gameCard = (game) =>
 async function gamesView() {
   const query = new URLSearchParams(Object.entries(catalog).filter(([, value]) => value !== ''));
   query.set('pageSize', 48);
-  const [page, genres, info] = await Promise.all([
+  const [page, genres, info, loose] = await Promise.all([
     api('GET', `/games?${query}`),
     api('GET', '/genres'),
     api('GET', '/info'),
+    api('GET', '/addons'),
     loadSources(),
   ]);
   const change = (event) => {
@@ -259,6 +271,15 @@ async function gamesView() {
         : null,
       sources.length > 0 ? button('Añadir juego', addGame, 'primary') : null,
     ),
+    loose.length === 0
+      ? null
+      : h(
+          'a',
+          { class: 'notice', href: '#sueltos' },
+          loose.length === 1
+            ? 'Hay 1 actualización o DLC sin juego. Elige de cuál es.'
+            : `Hay ${loose.length} actualizaciones o DLC sin juego. Elige de cuál es cada uno.`,
+        ),
     page.items.length === 0
       ? h('p', { class: 'empty' }, empty)
       : h('div', { class: 'games' }, page.items.map(gameCard)),
@@ -399,7 +420,8 @@ async function gameView(id) {
         h(
           'div',
           { class: 'row' },
-          button('Buscar ficha', () => findGameInfo(game), 'primary'),
+          button('Instalar en la consola', () => installGame(game), 'primary'),
+          button('Buscar ficha', () => findGameInfo(game)),
           uploadButton('Cambiar carátula', 'PUT', `${path}/cover`),
           uploadButton(backdrop ? 'Cambiar fondo' : 'Añadir fondo', 'PUT', `${path}/backdrop`),
           backdrop ? button('Quitar fondo', removeImage(backdrop)) : null,
@@ -430,6 +452,7 @@ async function gameView(id) {
             ),
           ),
     ),
+    addonsSection(game),
     h('section', { class: 'section' }, h('h3', {}, 'Datos'), gameForm(game)),
     h(
       'section',
@@ -443,6 +466,7 @@ async function gameView(id) {
           await api('POST', `${path}/verify`);
           toast('Verificación en marcha. Síguela en Trabajos.');
         }),
+        button('Es una actualización o un DLC', () => convertGame(game)),
         button(
           'Quitar de la biblioteca',
           async () => {
@@ -457,6 +481,204 @@ async function gameView(id) {
       ),
     ),
   ];
+}
+
+// --- Actualizaciones y DLC ---
+
+const ADDON_KINDS = [
+  ['update', 'Actualización'],
+  ['dlc', 'DLC'],
+];
+const addonName = (addon) =>
+  addon.kind === 'update'
+    ? `Actualización ${addon.version ?? 'sin versión'}`
+    : `DLC: ${addon.title}`;
+
+const addonCard = (addon) =>
+  card(
+    addonName(addon),
+    [h('p', {}, size(addon.sizeBytes)), h('p', { class: 'path' }, addon.path)],
+    button('Editar', () => editAddon(addon)),
+    button(
+      'Quitar',
+      async () => {
+        if (!confirm(`¿Quitar «${addonName(addon)}»? El fichero no se borra.`)) return;
+        await api('DELETE', `/addons/${addon.id}`);
+        await render();
+      },
+      'danger',
+    ),
+  );
+
+const addonsSection = (game) =>
+  h(
+    'section',
+    { class: 'section' },
+    h(
+      'div',
+      { class: 'row' },
+      h('h3', {}, 'Actualizaciones y DLC'),
+      button('Añadir paquete', () => addPackage(game)),
+    ),
+    game.addons.length === 0
+      ? h(
+          'p',
+          { class: 'hint' },
+          'Al escanear un origen se asocian solos los paquetes con el mismo ID. También puedes añadirlos a mano.',
+        )
+      : cards(game.addons.map(addonCard)),
+  );
+
+/** Buscador de juegos para elegir uno. Devuelve un campo de formulario con su identificador. */
+function gamePicker(label, except = null) {
+  const results = h('select', { name: 'gameId', size: 6, required: true });
+  const find = async (text) => {
+    const { items } = await api('GET', `/games?pageSize=50&q=${encodeURIComponent(text)}`);
+    results.replaceChildren(
+      ...items
+        .filter(({ id }) => id !== except)
+        .map(({ id, title, titleId }) =>
+          h('option', { value: id }, titleId === null ? title : `${title} (${titleId})`),
+        ),
+    );
+  };
+  let timer;
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Título o ID',
+    'aria-label': 'Buscar el juego',
+    oninput: (event) => {
+      window.clearTimeout(timer);
+      timer = setTimeout(
+        () => find(event.target.value).catch((error) => toast(error.message)),
+        250,
+      );
+    },
+  });
+  find('').catch((error) => toast(error.message));
+  return h('div', { class: 'stack' }, h('label', {}, label, search), results);
+}
+
+function editAddon(addon) {
+  openDialog(
+    addonName(addon),
+    form(
+      'Guardar cambios',
+      async (data) => {
+        await api('PATCH', `/addons/${addon.id}`, {
+          kind: data.get('kind'),
+          title: data.get('title'),
+          version: data.get('version'),
+          ...(data.get('gameId') ? { gameId: data.get('gameId') } : {}),
+        });
+        closeDialog();
+        toast('Cambios guardados');
+        await render();
+      },
+      select('Tipo', 'kind', ADDON_KINDS, addon.kind),
+      field('Título', 'title', { value: addon.title, required: true, maxlength: 200 }),
+      field('Versión', 'version', { value: addon.version, maxlength: 20 }),
+      addon.gameId === null ? gamePicker('Juego al que pertenece') : null,
+    ),
+    addon.gameId === null
+      ? null
+      : button('Separar de este juego', async () => {
+          await api('PATCH', `/addons/${addon.id}`, { gameId: null });
+          closeDialog();
+          toast('Separado. Lo encontrarás en la Biblioteca, entre los paquetes sin juego.');
+          await render();
+        }),
+  );
+}
+
+function convertGame(game) {
+  openDialog(
+    'Asociar a otro juego',
+    h(
+      'p',
+      { class: 'hint' },
+      `«${game.title}» dejará de aparecer como juego y se instalará desde la ficha del que elijas. Se pierden su carátula y sus datos.`,
+    ),
+    form(
+      'Asociar',
+      async (data) => {
+        const gameId = data.get('gameId');
+        await api('POST', `/games/${game.id}/convert`, { gameId, kind: data.get('kind') });
+        closeDialog();
+        window.location.hash = `juego/${gameId}`;
+      },
+      select('Tipo', 'kind', ADDON_KINDS, 'update'),
+      gamePicker('Juego al que pertenece', game.id),
+    ),
+  );
+}
+
+async function looseView() {
+  const loose = await api('GET', '/addons');
+  return [
+    h('div', { class: 'bar' }, h('h2', {}, 'Paquetes sin juego')),
+    h(
+      'p',
+      { class: 'hint' },
+      'Son actualizaciones y DLC de juegos que no están en la biblioteca, o cuyo ID no coincide. Pulsa Editar para elegir el juego.',
+    ),
+    loose.length === 0
+      ? h('p', { class: 'empty' }, 'No queda ninguno.')
+      : cards(loose.map(addonCard)),
+  ];
+}
+
+/** Elige una consola conectada y qué paquetes instalar en ella. */
+async function installGame(game) {
+  await loadConsoles();
+  const online = [...consoles.values()].filter(({ connected }) => connected);
+  if (online.length === 0) {
+    openDialog(
+      'Ninguna consola conectada',
+      h('p', {}, 'Abre Vault5 en la PS5 y déjalo en pantalla. En unos segundos aparecerá aquí.'),
+      h(
+        'div',
+        { class: 'row' },
+        button('Volver a mirar', () => installGame(game), 'primary'),
+        cancelButton(),
+      ),
+    );
+    return;
+  }
+  // De las actualizaciones basta con la más nueva, que es la primera.
+  const newest = game.addons.find(({ kind }) => kind === 'update');
+  const option = (name, value, label, bytes, checked) =>
+    h(
+      'label',
+      { class: 'check' },
+      h('input', { type: 'checkbox', name, value, checked }),
+      `${label} (${size(bytes)})`,
+    );
+  openDialog(
+    `Instalar ${game.title}`,
+    form(
+      'Instalar',
+      async (data) => {
+        const id = data.get('device');
+        await api('POST', `/devices/${id}/installs`, {
+          gameId: game.id,
+          game: data.has('game'),
+          addonIds: data.getAll('addon'),
+        });
+        closeDialog();
+        toast(`Enviado a ${consoles.get(id).name}. Síguelo en Consolas.`);
+      },
+      select(
+        'Consola',
+        'device',
+        online.map(({ id, name, username }) => [id, username ? `${name}, de ${username}` : name]),
+      ),
+      option('game', 'on', 'Juego', game.sizeBytes, true),
+      ...game.addons.map((addon) =>
+        option('addon', addon.id, addonName(addon), addon.sizeBytes, addon === newest),
+      ),
+    ),
+  );
 }
 
 function gameForm(game) {
@@ -514,7 +736,8 @@ function gameForm(game) {
   return element;
 }
 
-function addGame() {
+/** Campos para elegir un fichero de un origen. */
+function packageFields() {
   const path = h('input', { name: 'path', required: true });
   const browser = h('div', { class: 'browser', hidden: true });
   const sourceSelect = select(
@@ -538,6 +761,15 @@ function addGame() {
         ),
     );
   };
+  return [
+    sourceSelect,
+    h('label', {}, 'Ruta dentro del origen', path),
+    button('Explorar carpetas', () => browse('')),
+    browser,
+  ];
+}
+
+function addGame() {
   openDialog(
     'Añadir juego',
     form(
@@ -553,12 +785,31 @@ function addGame() {
         toast('Juego añadido');
         window.location.hash = `juego/${game.id}`;
       },
-      sourceSelect,
-      h('label', {}, 'Ruta dentro del origen', path),
-      button('Explorar carpetas', () => browse('')),
-      browser,
+      ...packageFields(),
       field('Título', 'title', {}, 'Si lo dejas vacío, se lee del paquete o del nombre.'),
       field('SHA-256 de referencia', 'sha256', { pattern: '[0-9a-fA-F]{64}' }, 'Opcional.'),
+    ),
+  );
+}
+
+async function addPackage(game) {
+  await loadSources();
+  openDialog(
+    'Añadir actualización o DLC',
+    form(
+      'Añadir',
+      async (data) => {
+        await api('POST', `/games/${game.id}/addons`, {
+          sourceId: data.get('sourceId'),
+          path: data.get('path'),
+          kind: data.get('kind') || null,
+        });
+        closeDialog();
+        toast('Paquete añadido');
+        await render();
+      },
+      ...packageFields(),
+      select('Tipo', 'kind', [['', 'Detectar'], ...ADDON_KINDS], ''),
     ),
   );
 }
@@ -787,34 +1038,92 @@ function editSource(source, kind = source?.kind ?? 'smb') {
 
 // --- Consolas ---
 
+async function loadConsoles() {
+  consoles.clear();
+  for (const device of await api('GET', '/devices')) {
+    consoles.set(device.id, { ...device, shown: shownState(device) });
+  }
+}
+
+/** Lo que cambia la estructura de la ficha de una consola, no solo el avance. */
+const shownState = ({ connected, pending, jobs }) =>
+  JSON.stringify([
+    connected,
+    pending > 0,
+    jobs.map(({ id, state, fraction }) => [id, state, fraction === null]),
+  ]);
+
+const consoleJob = (job) =>
+  h(
+    'div',
+    { id: `trabajo-${job.id}` },
+    h(
+      'p',
+      { class: { completed: 'good', failed: 'bad' }[job.state] },
+      h('strong', {}, job.title),
+      ' ',
+      h('span', { class: 'message' }, job.message),
+    ),
+    job.fraction === null
+      ? null
+      : h('progress', { max: 1, value: job.fraction, 'aria-label': job.title }),
+  );
+
 async function devicesView() {
-  const devices = await api('GET', '/devices');
+  await loadConsoles();
+  const list = [...consoles.values()].sort((a, b) => b.connected - a.connected);
   return [
     h(
       'div',
       { class: 'bar' },
       h('h2', {}, 'Consolas'),
-      button('Emparejar consola', pairDevice, 'primary'),
+      button('Conectar consola', connectConsole, 'primary'),
     ),
-    devices.length === 0
+    list.length === 0
       ? h(
           'p',
           { class: 'empty' },
-          'Todavía no hay consolas. Genera un código y escríbelo en la aplicación de la PS5.',
+          'Todavía no hay consolas. Abre Vault5 en la PS5, elige este servidor y entra con el QR o con tu cuenta.',
         )
       : cards(
-          devices.map((device) =>
+          list.map((device) =>
             card(
               device.name,
-              h(
-                'p',
-                {},
-                `Emparejada: ${date(device.createdAt)}. Último uso: ${date(device.lastSeenAt)}.`,
-              ),
+              [
+                h(
+                  'p',
+                  { class: device.connected ? 'good' : '' },
+                  device.connected
+                    ? 'Conectada'
+                    : device.lastSeenAt === null
+                      ? 'Sin conexión. Todavía no se ha usado.'
+                      : `Sin conexión. Último uso: ${date(device.lastSeenAt)}.`,
+                ),
+                h(
+                  'p',
+                  {},
+                  [
+                    device.username && `Cuenta: ${device.username}.`,
+                    `Añadida: ${date(device.createdAt)}.`,
+                  ]
+                    .filter(Boolean)
+                    .join(' '),
+                ),
+                device.pending > 0
+                  ? h('p', {}, 'Esperando a que la consola recoja lo que le has mandado.')
+                  : null,
+                device.jobs.length > 0
+                  ? h('div', { class: 'stack jobs' }, device.jobs.map(consoleJob))
+                  : null,
+              ],
               button(
-                'Revocar',
+                'Desconectar',
                 async () => {
-                  if (!confirm(`¿Revocar el acceso de «${device.name}»?`)) return;
+                  if (
+                    !confirm(`¿Quitar el acceso a «${device.name}»? Tendrá que volver a entrar.`)
+                  ) {
+                    return;
+                  }
                   await api('DELETE', `/devices/${device.id}`);
                   await render();
                 },
@@ -826,20 +1135,161 @@ async function devicesView() {
   ];
 }
 
-async function pairDevice() {
-  const { code, expiresAt } = await api('POST', '/pairing-codes');
+function connectConsole() {
   openDialog(
-    'Emparejar consola',
-    h('p', {}, 'Escribe este código en la PS5, en Servidores:'),
-    h('p', { class: 'code' }, `${code.slice(0, 4)} ${code.slice(4)}`),
-    h('p', { class: 'hint' }, `Sirve una sola vez y caduca el ${date(expiresAt)}.`),
-    button(
-      'Listo',
-      async () => {
+    'Conectar consola',
+    h(
+      'p',
+      {},
+      'En la PS5, abre Vault5, entra en Servidores y elige este servidor. Escanea el QR con el móvil o escribe aquí el código que aparece debajo.',
+    ),
+    codeForm(cancelButton()),
+  );
+}
+
+const codeForm = (cancel) =>
+  buildForm(
+    'Continuar',
+    async (data) => {
+      const code = data
+        .get('code')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      await api('GET', `/api/v1/login-requests/${code}`);
+      if ($('#dialog').open) closeDialog();
+      window.location.hash = `entrar/${code}`;
+    },
+    [
+      field('Código', 'code', {
+        required: true,
+        maxlength: 12,
+        placeholder: 'ABCD 2345',
+        autocomplete: 'off',
+      }),
+    ],
+    cancel,
+  );
+
+/** La abre el QR de la consola. Sirve a cualquier cuenta, no solo al administrador. */
+async function approveView(code) {
+  if (code === '') {
+    return [
+      h('div', { class: 'bar' }, h('h2', {}, 'Conectar una consola')),
+      h('p', { class: 'hint' }, 'Escribe el código que muestra Vault5 en la PS5.'),
+      h('div', { class: 'narrow' }, codeForm(null)),
+    ];
+  }
+  const { deviceName } = await api('GET', `/api/v1/login-requests/${encodeURIComponent(code)}`);
+  const answer = (approve, message) => async () => {
+    await api('POST', `/api/v1/login-requests/${encodeURIComponent(code)}`, { approve });
+    $('#view').replaceChildren(
+      h('h2', {}, message),
+      h('p', { class: 'hint' }, 'Ya puedes cerrar esta página.'),
+    );
+  };
+  return [
+    h(
+      'div',
+      { class: 'stack narrow' },
+      h('h2', {}, `¿Conectar «${deviceName}»?`),
+      h(
+        'p',
+        {},
+        `Podrá ver la biblioteca e instalar juegos con la cuenta de ${account.username}. Comprueba que la consola muestra este código:`,
+      ),
+      h('p', { class: 'code' }, `${code.slice(0, 4)} ${code.slice(4)}`),
+      h(
+        'div',
+        { class: 'row' },
+        button('Conectar', answer(true, 'Consola conectada'), 'primary'),
+        button('No es mía', answer(false, 'Acceso rechazado')),
+      ),
+    ),
+  ];
+}
+
+// --- Cuentas ---
+
+const ROLES = [
+  ['user', 'Usuario'],
+  ['admin', 'Administrador'],
+];
+
+async function usersView() {
+  const users = await api('GET', '/users');
+  return [
+    h(
+      'div',
+      { class: 'bar' },
+      h('h2', {}, 'Cuentas'),
+      button('Añadir cuenta', () => editUser(null), 'primary'),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Los usuarios entran desde la consola para ver e instalar los juegos. Los administradores, además, usan este panel.',
+    ),
+    cards(
+      users.map((user) =>
+        card(
+          user.username,
+          h('p', {}, `${new Map(ROLES).get(user.role)}. Creada: ${date(user.createdAt)}.`),
+          button('Editar', () => editUser(user)),
+          user.username === account.username
+            ? null
+            : button(
+                'Eliminar',
+                async () => {
+                  if (
+                    !confirm(
+                      `¿Eliminar la cuenta de «${user.username}» y desconectar sus consolas?`,
+                    )
+                  ) {
+                    return;
+                  }
+                  await api('DELETE', `/users/${user.id}`);
+                  await render();
+                },
+                'danger',
+              ),
+        ),
+      ),
+    ),
+  ];
+}
+
+function editUser(user) {
+  openDialog(
+    user ? user.username : 'Añadir cuenta',
+    form(
+      user ? 'Guardar cambios' : 'Añadir',
+      async (data) => {
+        const password = data.get('password');
+        const own = user?.username === account.username;
+        const body = { role: data.get('role'), ...(password ? { password } : {}) };
+        if (user) await api('PATCH', `/users/${user.id}`, body);
+        else await api('POST', '/users', { ...body, username: data.get('username') });
         closeDialog();
+        // Cambiar la contraseña cierra las sesiones, también esta.
+        if (own && password) return showLogin('Contraseña cambiada. Entra con la nueva.');
+        toast(user ? 'Cambios guardados' : 'Cuenta añadida');
         await render();
       },
-      'primary',
+      user
+        ? null
+        : field('Usuario', 'username', {
+            required: true,
+            maxlength: 40,
+            autocomplete: 'off',
+            autocapitalize: 'none',
+          }),
+      field(
+        user ? 'Contraseña nueva' : 'Contraseña',
+        'password',
+        { type: 'password', required: !user, minlength: 8, autocomplete: 'new-password' },
+        user ? 'Déjala vacía para no cambiarla.' : 'Al menos 8 caracteres.',
+      ),
+      select('Tipo de cuenta', 'role', ROLES, user?.role ?? 'user'),
     ),
   );
 }
@@ -910,8 +1360,15 @@ async function followEvents() {
         const events = buffer.split('\n\n');
         buffer = events.pop();
         for (const event of events) {
-          const data = event.split('\n').find((line) => line.startsWith('data: '));
-          if (data) onJob(JSON.parse(data.slice(6)));
+          const line = (name) =>
+            event
+              .split('\n')
+              .find((text) => text.startsWith(`${name}: `))
+              ?.slice(name.length + 2);
+          if (line('data') === undefined) continue;
+          const data = JSON.parse(line('data'));
+          if (line('event') === 'console') onConsole(data);
+          else onJob(data);
         }
       }
     } catch {
@@ -919,6 +1376,31 @@ async function followEvents() {
     }
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
+}
+
+/** Las consolas informan cada pocos segundos: solo se redibuja su sección. */
+function onConsole({ deviceId, ...status }) {
+  const known = consoles.get(deviceId);
+  for (const job of status.jobs) {
+    const before = known?.jobs.find(({ id }) => id === job.id);
+    if (before && before.state !== job.state && ['completed', 'failed'].includes(job.state)) {
+      toast(`${known.name}: ${job.title}. ${job.message}`);
+    }
+  }
+  if (known) Object.assign(known, status);
+  if (route().name !== 'consolas' || $('#dialog').open) return;
+  // Si solo avanzan las barras, se mueven sin redibujar para no perder el foco.
+  const sameJobs =
+    known &&
+    known.shown === shownState(known) &&
+    status.jobs.every((job) => {
+      const row = document.getElementById(`trabajo-${job.id}`);
+      if (!row) return false;
+      $('.message', row).textContent = job.message;
+      if (job.fraction !== null) $('progress', row).value = job.fraction;
+      return true;
+    });
+  if (!sameJobs) render();
 }
 
 function onJob(job) {
@@ -936,6 +1418,9 @@ function onJob(job) {
 const views = {
   biblioteca: gamesView,
   juego: gameView,
+  sueltos: looseView,
+  entrar: approveView,
+  cuentas: usersView,
   origenes: sourcesView,
   consolas: devicesView,
   trabajos: jobsView,
@@ -944,6 +1429,9 @@ const views = {
 /** La dirección manda: así funcionan el botón Atrás y los marcadores. Ejemplo: #juego/abc. */
 function route(hash = window.location.hash) {
   const [name, id = ''] = hash.slice(1).split('/');
+  // Con una cuenta normal solo se pueden conectar consolas.
+  if (account && account.role !== 'admin')
+    return { name: 'entrar', id: name === 'entrar' ? id : '' };
   return Object.hasOwn(views, name) ? { name, id } : { name: 'biblioteca', id: '' };
 }
 
@@ -966,7 +1454,8 @@ async function render() {
   const current = (renders += 1);
   const { name, id } = route();
   for (const link of document.querySelectorAll('.top nav a')) {
-    const selected = link.hash === `#${name === 'juego' ? 'biblioteca' : name}`;
+    const section = ['juego', 'sueltos'].includes(name) ? 'biblioteca' : name;
+    const selected = link.hash === `#${section}`;
     if (selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
@@ -989,17 +1478,23 @@ async function render() {
 
 function showLogin(message = '') {
   token = null;
+  account = null;
   sessionStorage.removeItem(TOKEN_KEY);
   eventsAbort?.abort();
   $('#app').hidden = true;
   $('#login').hidden = false;
+  $('#login-reason').hidden = route().name !== 'entrar';
   $('#login .error').textContent = message;
 }
 
 function showApp() {
+  const isAdmin = account.role === 'admin';
   $('#login').hidden = true;
   $('#app').hidden = false;
+  $('.top nav').hidden = !isAdmin;
   render();
+  if (!isAdmin) return;
+  loadConsoles().catch(() => undefined);
   followEvents();
   fetch('/api/v1/health')
     .then((response) => response.json())
@@ -1009,16 +1504,28 @@ function showApp() {
 
 $('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  token = new FormData(event.target).get('token').trim();
+  const form = event.target;
   try {
-    await api('GET', '/sources');
+    const session = await api('POST', '/api/v1/login', Object.fromEntries(new FormData(form)));
+    token = session.token;
+    account = session;
     sessionStorage.setItem(TOKEN_KEY, token);
-    event.target.reset();
+    form.reset();
     showApp();
   } catch (error) {
     $('#login .error').textContent = error.message;
   }
 });
-$('#logout').addEventListener('click', () => showLogin());
-if (token) showApp();
-else showLogin();
+$('#logout').addEventListener('click', async () => {
+  await api('DELETE', '/api/v1/session').catch(() => undefined);
+  showLogin();
+});
+
+if (token) {
+  try {
+    account = await api('GET', '/api/v1/session');
+    showApp();
+  } catch (error) {
+    showLogin(error.message);
+  }
+} else showLogin();

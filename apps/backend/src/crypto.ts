@@ -6,13 +6,15 @@ import {
   hkdfSync,
   randomBytes,
   randomInt,
+  scrypt,
+  scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 /** Sin 0/O, 1/I/L: el código se lee en una pantalla y se escribe con el mando. */
-const PAIRING_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
 export class SecretBox {
   private readonly encryptionKey: Buffer;
@@ -67,8 +69,35 @@ export function newToken(): string {
   return `v5_${randomBytes(32).toString('base64url')}`;
 }
 
-export function newPairingCode(): string {
-  return Array.from({ length: 8 }, () => PAIRING_ALPHABET[randomInt(PAIRING_ALPHABET.length)]).join(
-    '',
+export function newCode(): string {
+  return Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+}
+
+/** Con N = 2^15 usa 32 MB de memoria: una de las combinaciones que recomienda OWASP para scrypt. */
+export const PASSWORD_COST = 2 ** 15;
+const scryptOptions = (cost: number) => ({ N: cost, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+const HASH_BYTES = 32;
+
+/** Guarda el coste y la sal junto al resumen: `scrypt$<N>$<sal>$<resumen>`. */
+export function hashPassword(password: string, cost = PASSWORD_COST): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password.normalize(), salt, HASH_BYTES, scryptOptions(cost));
+  return ['scrypt', cost, salt.toString('base64url'), hash.toString('base64url')].join('$');
+}
+
+/** Se compara aunque el usuario no exista, para que el tiempo no lo delate. */
+const NOBODY = `scrypt$${PASSWORD_COST}$${randomBytes(16).toString('base64url')}$${randomBytes(HASH_BYTES).toString('base64url')}`;
+
+export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  const [, cost, salt = '', expected = ''] = (stored ?? NOBODY).split('$');
+  const actual = await new Promise<Buffer>((resolve, reject) =>
+    scrypt(
+      password.normalize(),
+      Buffer.from(salt, 'base64url'),
+      HASH_BYTES,
+      scryptOptions(Number(cost)),
+      (error, key) => (error ? reject(error) : resolve(key)),
+    ),
   );
+  return timingSafeEqual(actual, Buffer.from(expected, 'base64url')) && stored !== null;
 }

@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { ConsoleJob, InstallRequest } from '@vault5/contracts';
+import { ApiError } from './errors.ts';
+
+/** La tienda informa cada pocos segundos mientras está abierta. */
+const TIMEOUT_MS = 20_000;
+const MAX_PENDING = 50;
+
+export interface ConsoleStatus {
+  deviceId: string;
+  connected: boolean;
+  jobs: ConsoleJob[];
+  /** Instalaciones que la consola todavía no ha recogido. */
+  pending: number;
+}
+
+interface Connection {
+  jobs: ConsoleJob[];
+  pending: InstallRequest[];
+  timer: NodeJS.Timeout;
+}
+
+/**
+ * Consolas con la tienda abierta. El servidor no puede llamar a la consola, así que ella pregunta:
+ * en cada consulta cuenta lo que está haciendo y recoge lo que se le ha mandado instalar. Vive en
+ * memoria porque deja de tener sentido en cuanto se cierra la tienda.
+ */
+export class ConsoleHub {
+  readonly events = new EventEmitter<{ console: [ConsoleStatus] }>();
+  private readonly connections = new Map<string, Connection>();
+
+  constructor() {
+    this.events.setMaxListeners(0);
+  }
+
+  /** `received` confirma lo recogido antes: si se pierde una respuesta, se vuelve a enviar. */
+  sync(deviceId: string, jobs: ConsoleJob[], received: string[]): InstallRequest[] {
+    const known = this.connections.get(deviceId);
+    clearTimeout(known?.timer);
+    const pending = (known?.pending ?? []).filter(({ id }) => !received.includes(id));
+    const timer = setTimeout(() => this.forget(deviceId), TIMEOUT_MS);
+    timer.unref();
+    this.connections.set(deviceId, { jobs, pending, timer });
+    const changed =
+      !known ||
+      known.pending.length !== pending.length ||
+      JSON.stringify(known.jobs) !== JSON.stringify(jobs);
+    if (changed) this.emit(deviceId);
+    return pending;
+  }
+
+  install(deviceId: string, request: Omit<InstallRequest, 'id'>): void {
+    const connection = this.connections.get(deviceId);
+    if (!connection) {
+      throw new ApiError(
+        409,
+        'CONSOLE_OFFLINE',
+        'La consola no está conectada. Abre Vault5 en ella y vuelve a probar.',
+      );
+    }
+    if (connection.pending.length >= MAX_PENDING) {
+      throw new ApiError(429, 'RATE_LIMITED', 'La consola tiene demasiadas peticiones pendientes.');
+    }
+    connection.pending.push({ id: randomUUID(), ...request });
+    this.emit(deviceId);
+  }
+
+  status(deviceId: string): ConsoleStatus {
+    const connection = this.connections.get(deviceId);
+    return {
+      deviceId,
+      connected: connection !== undefined,
+      jobs: connection?.jobs ?? [],
+      pending: connection?.pending.length ?? 0,
+    };
+  }
+
+  forget(deviceId: string): void {
+    const connection = this.connections.get(deviceId);
+    if (!connection) return;
+    clearTimeout(connection.timer);
+    this.connections.delete(deviceId);
+    this.emit(deviceId);
+  }
+
+  close(): void {
+    for (const { timer } of this.connections.values()) clearTimeout(timer);
+    this.connections.clear();
+  }
+
+  private emit(deviceId: string): void {
+    this.events.emit('console', this.status(deviceId));
+  }
+}

@@ -41,6 +41,19 @@ export interface GameSummary {
   addedAt: string;
 }
 
+export const ADDON_KINDS = ['update', 'dlc'] as const;
+export type AddonKind = (typeof ADDON_KINDS)[number];
+
+/** Paquete que se instala encima de un juego: una actualización o contenido adicional. */
+export interface Addon {
+  id: string;
+  kind: AddonKind;
+  title: string;
+  version: string | null;
+  sizeBytes: number | null;
+  downloadPath: string;
+}
+
 export interface GameDetail extends GameSummary {
   developer: string | null;
   /** Rutas firmadas, en el orden en que se muestran. */
@@ -49,6 +62,8 @@ export interface GameDetail extends GameSummary {
   fileName: string;
   sha256: string | null;
   downloadPath: string;
+  /** Primero las actualizaciones, de la más nueva a la más antigua. */
+  addons: Addon[];
 }
 
 export interface Page<T> {
@@ -75,9 +90,68 @@ export interface Discover {
   rows: DiscoverRow[];
 }
 
-export interface PairResult {
+/** Acceso concedido a una consola. */
+export interface ConsoleAccess {
   token: string;
-  deviceName: string;
+  username: string;
+}
+
+/** Petición de acceso que se aprueba desde el móvil o el ordenador, con un QR o un código. */
+export interface LoginRequest {
+  /** Secreto: solo lo conoce la consola que lo pidió. */
+  id: string;
+  code: string;
+  /** Página del servidor donde se aprueba. */
+  path: string;
+  /** Segundos que faltan para que caduque. */
+  expiresIn: number;
+}
+
+export type LoginRequestState =
+  { status: 'pending' } | { status: 'denied' } | ({ status: 'approved' } & ConsoleAccess);
+
+/** Difusión UDP con la que la consola busca servidores en la red local. */
+export const DISCOVERY_PORT = DEFAULT_PORT;
+export const DISCOVERY_MESSAGE = 'vault5-discover-1';
+
+export interface DiscoveryReply {
+  name: string;
+  version: string;
+  /** Puerto HTTP en el que escucha. */
+  port: number;
+}
+
+export const CONSOLE_JOB_STATES = [
+  'queued',
+  'downloading',
+  'verifying',
+  'waiting',
+  'installing',
+  'completed',
+  'failed',
+  'cancelled',
+] as const;
+export type ConsoleJobState = (typeof CONSOLE_JOB_STATES)[number];
+
+/** Lo que la consola cuenta al servidor de cada descarga o instalación. */
+export interface ConsoleJob {
+  id: string;
+  gameId: string;
+  title: string;
+  state: ConsoleJobState;
+  /** Avance de la fase actual, de 0 a 1, o null si no se conoce. */
+  fraction: number | null;
+  /** Una frase con lo que está pasando. */
+  message: string;
+}
+
+/** Instalación pedida desde el panel. */
+export interface InstallRequest {
+  id: string;
+  gameId: string;
+  /** Si se instala el propio juego, además de los `addonIds`. */
+  game: boolean;
+  addonIds: string[];
 }
 
 /** Versión de la tienda publicada en GitHub, que el servidor ofrece a la consola. */

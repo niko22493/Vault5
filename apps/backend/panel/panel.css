@@ -244,21 +244,42 @@ button.danger {
   outline-offset: 6px;
 }
 .cover {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   aspect-ratio: 3 / 4;
   margin-bottom: 0.6rem;
-  padding: 1rem;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--raised);
   color: var(--muted);
+  overflow: hidden;
+  container-type: inline-size;
+}
+/* La franja de la caja: blanca en PS5 y azul en PS4. */
+.band {
+  flex: none;
+  padding: 1.6cqi 6cqi;
+  background: #f5f5f6;
+  color: #000;
+  font-size: 9cqi;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ps4 .band {
+  background: #0b57b0;
+  color: #fff;
+}
+.cover img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+.untitled {
+  margin: auto;
+  padding: 1rem;
   text-align: center;
   overflow-wrap: anywhere;
-}
-img.cover {
-  padding: 0;
-  object-fit: cover;
 }
 .game:hover .cover {
   outline: 2px solid var(--muted);
@@ -375,6 +396,26 @@ img.cover {
   color: var(--muted);
 }
 
+.jobs {
+  margin-top: 1rem;
+}
+.card strong {
+  color: var(--text);
+}
+.narrow {
+  max-width: 32rem;
+}
+.notice {
+  display: block;
+  margin-bottom: 1.75rem;
+  padding: 0.9rem 1.5rem;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.hint + .cards {
+  margin-top: 1.5rem;
+}
+
 .hint,
 .empty {
   color: var(--muted);
@@ -411,6 +452,7 @@ progress::-webkit-progress-bar {
   background: var(--line);
 }
 progress::-webkit-progress-value {
+  transition: inline-size 0.6s ease-out;
   border-radius: 99px;
   background: var(--text);
 }
@@ -473,6 +515,12 @@ dialog::backdrop {
   border-radius: 24px;
   background: var(--text);
   color: #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress::-webkit-progress-value {
+    transition: none;
+  }
 }
 
 @media (max-width: 40rem) {
