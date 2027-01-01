@@ -4,6 +4,20 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.14.0](https://github.com/niko22493/Vault5/compare/v0.13.0...v0.14.0) (2027-01-01)
+
+
+### Features / Novedades
+
+* **server:** automatic collections that fill themselves with the games matching your rules / colecciones automáticas que se llenan solas con los juegos que cumplen tus reglas ([13061aa](https://github.com/niko22493/Vault5/commit/13061aaf35e4a2d9b2265d0c0e7897a54e2bd11b))
+* **server:** Discover knows what arrived since each console's last visit, and each game has its similar ones / Descubrir sabe qué ha llegado desde la última visita de cada consola, y cada juego tiene sus parecidos ([13061aa](https://github.com/niko22493/Vault5/commit/13061aaf35e4a2d9b2265d0c0e7897a54e2bd11b))
+* **server:** images and trailers are viewed straight from PlayStation Store, with a setting to save them on your server / las imágenes y los tráilers se ven directamente de PlayStation Store, con un ajuste para guardarlos en tu servidor ([13061aa](https://github.com/niko22493/Vault5/commit/13061aaf35e4a2d9b2265d0c0e7897a54e2bd11b))
+* **server:** looking up a game also finds its trailer / al buscar la ficha de un juego también se encuentra su tráiler ([13061aa](https://github.com/niko22493/Vault5/commit/13061aaf35e4a2d9b2265d0c0e7897a54e2bd11b))
+* **store:** "New since your last visit" row in Discover / fila «Nuevo desde tu última visita» en Descubrir ([0c667ae](https://github.com/niko22493/Vault5/commit/0c667ae4b6bdcc6688bb0ee4c91bdafe48918c8d))
+* **store:** if the console can't reach PlayStation Store, images and trailers go through your server / si la consola no llega a PlayStation Store, las imágenes y los tráilers pasan por tu servidor ([0c667ae](https://github.com/niko22493/Vault5/commit/0c667ae4b6bdcc6688bb0ee4c91bdafe48918c8d))
+* **store:** similar games at the end of each game's page / juegos parecidos al final de cada ficha ([0c667ae](https://github.com/niko22493/Vault5/commit/0c667ae4b6bdcc6688bb0ee4c91bdafe48918c8d))
+* **store:** watch a game's trailer full screen, with pause and skipping / tráiler de cada juego a pantalla completa, con pausa y saltos ([0c667ae](https://github.com/niko22493/Vault5/commit/0c667ae4b6bdcc6688bb0ee4c91bdafe48918c8d))
+
 ## [0.13.0](https://github.com/niko22493/Vault5/compare/v0.12.0...v0.13.0) (2027-01-01)
 
 
