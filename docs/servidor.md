@@ -246,8 +246,11 @@ El servidor busca en GitHub si hay una versión nueva de la aplicación de la co
 el `.pkg`, comprueba que su SHA-256 es el que publica GitHub, lo guarda y se lo ofrece a las consolas
 conectadas. Así la PS5 no necesita salir a Internet.
 
-- Consulta cuando se abre la tienda, como mucho una vez por hora. A GitHub no se le envía nada del
-  catálogo; solo ve la dirección IP del servidor.
+- Busca y descarga cada versión por su cuenta, una vez por hora. También mira cuando una consola abre la tienda,
+  si han pasado 10 minutos. A GitHub no se le envía nada del catálogo; solo ve la dirección IP del servidor.
+- Si GitHub no responde, sigue ofreciendo la última versión que conocía. Una versión que aún no tiene su `.pkg`
+  no se ofrece hasta que se acaba de publicar.
+- La consola siempre pasa directamente a la última, aunque se haya saltado varias.
 - Se guarda un único paquete, el de la última versión, en `store-update` dentro de la carpeta de datos.
 - Con `VAULT5_STORE_UPDATES=off` no se consulta nada.
 

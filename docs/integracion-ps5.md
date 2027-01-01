@@ -24,7 +24,8 @@ La consola necesita un entorno homebrew activo con dos cosas:
 
 ### Actualizar
 
-Cuando hay una versión nueva, aparece **Actualizar** en la cabecera. También se puede buscar en
+Cuando hay una versión nueva, aparece **Actualizar** en la cabecera. La tienda lo mira al abrirse y cada media
+hora, y si no ha podido, lo dice en **Servidores**. También se puede buscar en
 **Servidores > Buscar actualizaciones**. La tienda descarga el paquete de tu servidor, comprueba su hash,
 se cierra y se vuelve a abrir ya actualizada. Tus servidores y favoritos se conservan.
 

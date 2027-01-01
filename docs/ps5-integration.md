@@ -23,7 +23,8 @@ The console needs an active homebrew environment with two things:
 
 ### Update
 
-When there is a new version, **Update** appears in the header. You can also check in **Servers > Check for
+When there is a new version, **Update** appears in the header. The store checks when it opens and every half
+hour, and if it couldn't, it says so in **Servers**. You can also check in **Servers > Check for
 updates**. The store downloads the package from your server, checks its hash, closes and opens again already
 updated. Your servers and favourites are kept.
 
