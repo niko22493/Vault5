@@ -84,6 +84,15 @@ Los juegos de PS5 indican en `param.json` el sistema que piden. Si es posterior 
 dice en su página y pregunta antes de descargar. No lo impide, porque un juego adaptado puede funcionar igual.
 Muchos fpkg no indican ninguno, y entonces no hay aviso. Con los de PS4 tampoco: su numeración es otra.
 
+### Tráilers
+
+**Ver tráiler**, en la ficha del juego, lo abre a pantalla completa y con sonido. Equis pausa y continúa,
+izquierda y derecha saltan 10 segundos y Círculo lo cierra. Lo reproduce `<Video>` de ps5-react, con el
+descodificador de vídeo de la consola y [FFmpeg](https://ffmpeg.org) 7.1.5 para leer el fichero. FFmpeg usa la
+LGPL 3 o posterior, y su aviso va dentro del paquete.
+
+Por el vídeo, la tienda pide a la consola 1 GiB de memoria flexible en lugar de 448 MiB.
+
 ### Diagnóstico
 
 En **Servidores > Diagnóstico** la tienda comprueba el servidor y su acceso, el cargador de payloads,
@@ -281,6 +290,9 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] **Jugar** (0.13.0): que `title_launcher.c` abra juegos de PS4, de PS5 y los montados por ShadowMount+, y
       que la tienda vuelva a abrirse si la consola rechaza uno. Solo se ha probado en el ordenador, con una
       consola simulada.
+- [ ] Los tráilers (0.14.0): que se vean con fluidez y con sonido en el firmware 14.23, que se pueda saltar, y
+      que la tienda siga abriéndose ahora que pide más memoria. ps5-react solo ha probado el vídeo en el 13.60.
+- [ ] Las imágenes directas de PlayStation Store (0.14.0), y que pasen por el servidor si la consola no llega.
 - [ ] El diagnóstico y el firmware que muestra (0.13.0): que coincida con el de **Ajustes** de la PS5.
 - [ ] Los sonidos (0.13.0) y la vibración del mando (0.11.0) al navegar.
 - [ ] Que la tienda se abra en el idioma de la consola (0.11.0).

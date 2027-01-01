@@ -17,6 +17,7 @@ import { memo, useEffect, useState, type ReactNode } from 'react';
 import { PLATFORM_LOGOS } from '../assets.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
+import { useRemoteMedia } from './remote-media.ts';
 import type { GameFormat, Platform } from '@vault5/contracts';
 import { color, glass, radius, screen, solid, type } from './theme.ts';
 import { msg, t, tr } from '../i18n/index.ts';
@@ -273,9 +274,8 @@ export function Artwork(props: {
   corner?: number;
   whole?: boolean;
 }) {
-  const { url, title, width, height, corner = radius.cover, whole = false } = props;
-  const [broken, setBroken] = useState<string | null>(null);
-  const missing = url === null || broken === url;
+  const { title, width, height, corner = radius.cover, whole = false } = props;
+  const { uri, onLoad, onError } = useRemoteMedia(props.url);
   return (
     <View
       style={{
@@ -287,7 +287,7 @@ export function Artwork(props: {
         justifyContent: 'center',
       }}
     >
-      {missing ? (
+      {uri === null ? (
         // En una miniatura el título no cabe y ya aparece al lado.
         width < 140 ? null : (
           <View style={{ padding: 20 }}>
@@ -301,10 +301,11 @@ export function Artwork(props: {
         )
       ) : (
         <Image
-          source={{ uri: url }}
+          source={{ uri }}
           resizeMode={whole ? 'contain' : 'cover'}
           style={{ width, height, borderRadius: corner }}
-          onError={() => setBroken(url)}
+          onLoad={onLoad}
+          onError={onError}
         />
       )}
     </View>

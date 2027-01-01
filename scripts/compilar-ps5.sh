@@ -6,8 +6,9 @@
 #
 # De Vault5 crea también el paquete instalable, Vault5.pkg.
 #
-# Descarga paquetes de Ubuntu, Node.js, ps5-react, sus dependencias, el PS5 Payload SDK 0.42, el
-# código de una revisión posterior del SDK, LibProsperoPKG y, si falta, el SDK de .NET 10.
+# Descarga paquetes de Ubuntu, Node.js, ps5-react, sus dependencias (con FFmpeg, para los tráilers), el
+# PS5 Payload SDK 0.42, el código de una revisión posterior del SDK, LibProsperoPKG y, si falta, el SDK
+# de .NET 10.
 # sudo solo se usa para los paquetes de Ubuntu.
 set -euo pipefail
 

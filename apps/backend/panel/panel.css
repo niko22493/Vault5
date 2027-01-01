@@ -354,6 +354,22 @@ button.danger {
   height: 11rem;
   border-radius: 12px;
 }
+.trailer {
+  display: block;
+  width: min(46rem, 100%);
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #000;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+.pair :is(input, select) {
+  height: 2.9rem;
+}
 .shot button {
   position: absolute;
   right: 0.6rem;

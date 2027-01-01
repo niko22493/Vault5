@@ -83,6 +83,15 @@ the game's page and asks before downloading. It doesn't prevent it, because an a
 Many fpkgs state none, and then there is no warning. Nor is there one for PS4 games: their numbering is
 different.
 
+### Trailers
+
+**Watch trailer**, on the game's page, opens it full screen with sound. Cross pauses and resumes, left and right
+skip 10 seconds and Circle closes it. It is played by ps5-react's `<Video>`, with the console's video decoder
+and [FFmpeg](https://ffmpeg.org) 7.1.5 to read the file. FFmpeg uses the LGPL 3 or later, and its notice is
+inside the package.
+
+Because of video, the store asks the console for 1 GiB of flexible memory instead of 448 MiB.
+
 ### Diagnostics
 
 In **Servers > Diagnostics** the store checks the server and its access, the payload loader, ShadowMount+, the
@@ -277,6 +286,10 @@ firmware and loader.
 - [ ] **Play** (0.13.0): that `title_launcher.c` opens PS4 games, PS5 games and those mounted by ShadowMount+,
       and that the store opens again if the console rejects one. Only tested on a computer, with a simulated
       console.
+- [ ] Trailers (0.14.0): that they play smoothly and with sound on firmware 14.23, that skipping works, and that
+      the store still starts now that it asks for more memory. ps5-react has only tested video on 13.60.
+- [ ] Images straight from PlayStation Store (0.14.0), and that they go through the server if the console can't
+      reach it.
 - [ ] The diagnostics and the firmware they show (0.13.0): that it matches the one in the PS5's **Settings**.
 - [ ] The sounds (0.13.0) and the controller vibration (0.11.0) when navigating.
 - [ ] That the store starts in the console's language (0.11.0).

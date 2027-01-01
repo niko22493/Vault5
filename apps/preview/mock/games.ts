@@ -143,6 +143,7 @@ export type MockGame = Omit<
   | 'coverRatio'
   | 'backdropPath'
   | 'screenshots'
+  | 'trailerPath'
   | 'downloadPath'
   | 'livePath'
   | 'newestVersion'

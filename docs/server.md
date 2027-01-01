@@ -129,6 +129,19 @@ In **Collections** you can group games under any name, such as â€œFamily gamesâ€
 in the order you choose. A game can be in several, and anyone with a limit or hidden games only sees the ones
 they are allowed to.
 
+When you create one you can choose the games yourself or set some rules: platform, genres, minimum score, years,
+age rating and days since it was added. It includes the games that match everything you fill in; for genres, any
+one is enough. The panel shows which games match as you change them. An automatic collection updates itself
+whenever a game arrives or its info changes; games missing a value, such as the score, are left out.
+
+## What's new and similar games
+
+- **New since your last visit.** The first row in Discover shows the games, updates and DLC that have arrived
+  since the store was last opened on that console. It counts as another visit after at least 4 hours.
+- **Similar games.** At the end of each game's page. Your server chooses them, without asking anyone, by series,
+  shared genres, developer and year. Only games in your catalogue that the account can see appear, and their info
+  needs to include genres.
+
 ## Consoles
 
 - **Network discovery.** The server answers on UDP port 8787 with its name, version and port. The console and
@@ -204,9 +217,24 @@ happens:
   publishes the game, and the year is that of its release on PlayStation Store.
 - It uses the store's public website, which isn't a documented API. If Sony changes it, the lookup may stop
   working, but the saved info is kept.
-- Images are saved on the server: the console never connects to the store to show them.
 - Images you upload aren't replaced when looking up. They must be PNG or JPEG, up to 4 MB and 5 megapixels, which
   is what the console supports.
+
+### Images and trailers
+
+Looking up a game saves the address of its images and trailer, not the files. The console and the panel request
+them directly from PlayStation Store, so Sony sees the IP address they are opened from. The trailer is only
+downloaded when you select **Watch trailer**.
+
+- **Saving them on the server.** In the panel's **Settings**, tick **Save images and trailers on this server**. It
+  downloads the missing ones and, from then on, those of every new game too. That way they can be seen without
+  Internet and only the server connects to Sony. Each trailer takes between 30 and 100 MB, in `trailers` inside
+  the data folder.
+- **If the console can't reach Sony.** That connection is often blocked. The store notices, requests images and
+  trailers through your server, which passes them on without saving them, and remembers it.
+- **Turning the setting off** doesn't delete anything already saved.
+- **Game info from before 0.14.0.** Select **Look up info** to add the trailers. Until then the games keep their
+  images, which were already on the server.
 
 ## Store updates
 
@@ -255,6 +283,9 @@ location / {
   account can no longer see the game. It doesn't appear in the logs.
 - **Source credentials.** They are stored encrypted with `VAULT5_SECRET_KEY` and the API never returns them. If
   you change the key, each affected source says so in **Sources** until you enter them again.
+- **PlayStation Store.** The console and the panel connect to the Sony servers that hold the images and trailers,
+  unless you choose to [save them](#images-and-trailers). They don't send your account or the token. The server
+  only accepts addresses on those servers.
 - **On the PS5** the token is stored in an unencrypted file, because `ps5-react` documents no secure storage. If
   you lose the console, disconnect it in the panel.
 
@@ -281,7 +312,7 @@ The server makes a backup every week and keeps the last 7. In **Backups** you ca
 one right away, download it, upload it and restore it.
 
 - **What they include.** Catalogue, images, collections, accounts, favourites, consoles, sources and settings. Not the
-  games.
+  games, nor the saved trailers: those are downloaded again.
 - **Where they are.** In `backups`, inside the data folder. If that disk breaks they are lost with it, so
   download one from time to time.
 - **When you restore.** Everything goes back to how it was on the day of the backup, passwords included. You
@@ -320,14 +351,16 @@ administrator.
 | `GET`, `HEAD /api/v1/live/:exp/:device/:sig/:file` | Signed  | Package for direct mode, with `Range`                                                         |
 | `GET /api/v1/games/:id/cover`                      | Signed  | Cover, with the signed address the catalogue gives                                            |
 | `GET /api/v1/games/:id/media/:mediaId`             | Signed  | Background or screenshot                                                                      |
+| `GET`, `HEAD /api/v1/games/:id/trailer`            | Signed  | Trailer. With `via=server` the server passes it on instead of redirecting                     |
+| `GET /api/v1/games/:id/similar`                    | Console | Similar games                                                                                 |
 | `GET /api/v1/store/update`                         | Console | Latest version of the store. `refresh=true` checks again                                      |
 | `GET`, `HEAD /api/v1/store/package/:version`       | Console | Its package, with `Range`, `If-Range` and `ETag`                                              |
 | `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Sources, games, updates and DLC. With `/:id/verify`, checks a file                            |
 | `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Packages no longer in their source, and removing them                                         |
-| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Language, and how often to scan and back up                                                   |
+| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Language, how often to scan and back up, and whether to save images and trailers              |
 | `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Phone notifications. With `/test`, sends a test                                               |
 | `GET /api/v1/admin/stats`                          | Admin   | Space per source, duplicates and most installed                                               |
-| `/api/v1/admin/collections`                        | Admin   | Collections and their order                                                                   |
+| `/api/v1/admin/collections`                        | Admin   | Collections and their order. With `/preview`, the games that match some rules                 |
 | `/api/v1/admin/backups`                            | Admin   | Backups: create, download, upload (`/upload`), restore and delete                             |
 | `/api/v1/admin/devices`, `users`                   | Admin   | Consoles and accounts                                                                         |
 | `POST /api/v1/admin/devices/:id/installs`          | Admin   | Installs a game on a console                                                                  |

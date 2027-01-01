@@ -24,6 +24,19 @@ export const ENGLISH: Record<string, string> = {
   'Cada juego admite {0} capturas. Quita alguna antes de añadir otra.':
     'Each game can have {0} screenshots. Remove one before adding another.',
   'El enlace de la imagen ha caducado.': 'The image link has expired.',
+  'El enlace del tráiler ha caducado.': 'The trailer link has expired.',
+  'El servidor no ha podido conectar con PlayStation Store.':
+    "The server couldn't connect to PlayStation Store.",
+  'Guardar imágenes y tráilers': 'Save images and trailers',
+  'Guardando imágenes': 'Saving images',
+  'Guardando el tráiler': 'Saving the trailer',
+  'Guardando el tráiler de {0}': 'Saving the trailer for {0}',
+  '{0} de {1} ficheros guardados': '{0} of {1} files saved',
+  '{0}. Los demás se ven de PlayStation Store.': '{0}. The rest are viewed from PlayStation Store.',
+  'Elige al menos una regla.': 'Choose at least one rule.',
+  'Una colección automática no tiene juegos elegidos a mano.':
+    "An automatic collection doesn't have games chosen by hand.",
+  'Nuevo desde tu última visita': 'New since your last visit',
   'El enlace del paquete ha caducado.': 'The package link has expired.',
   'Este juego no es un paquete. Actualiza la tienda de la consola para instalarlo.':
     'This game is not a package. Update the store on your console to install it.',

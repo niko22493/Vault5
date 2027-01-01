@@ -34,6 +34,8 @@ function etagOf(file: PackageFile, stat: SourceStat): string {
 
 interface Content {
   fileName: string;
+  /** Para lo que se ve en vez de guardarse. */
+  contentType?: string;
   /** null si el origen no lo informa. */
   size: number | null;
   rangeable: boolean;
@@ -45,14 +47,14 @@ interface Content {
 
 /** Envía un fichero grande, entero o por partes, para que la consola pueda reanudar. */
 export async function sendContent(
-  { fileName, size, rangeable, etag, lastModified, open }: Content,
+  { fileName, contentType, size, rangeable, etag, lastModified, open }: Content,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<FastifyReply> {
   reply.headers({
     etag,
-    'content-type': 'application/octet-stream',
-    'content-disposition': `attachment; filename="${fileName.replace(/[^\w.-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    'content-type': contentType ?? 'application/octet-stream',
+    'content-disposition': `${contentType === undefined ? 'attachment' : 'inline'}; filename="${fileName.replace(/[^\w.-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     'accept-ranges': rangeable && size !== null ? 'bytes' : 'none',
     // Un proxy inverso no debe guardar en disco paquetes de decenas de GB.
     ...(lastModified === undefined

@@ -14,9 +14,10 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
 
 ## What it offers
 
-- **Discover:** featured games, your collections, recently added, top rated and rows by genre.
+- **Discover:** featured games, what's new since your last visit, your collections, top rated and rows by
+  genre.
 - **Library:** cover grid with results as you type, sorting, and filters by platform and genre.
-- **Game pages:** description, genre, year, score and a full-screen screenshot carousel.
+- **Game pages:** description, genre, year, score, trailer, full-screen screenshots and similar games.
 - **Favourites and downloads:** a queue with pause, resume, hash check and free space. It carries on by
   itself when you reopen the store and notifies you when it finishes. You can change the order, limit the
   speed and choose the drive, including a USB one.
@@ -38,6 +39,8 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
   installs. For each console you see its installed games, free space and last diagnostics.
 - **Phone notifications:** when a new game arrives or an install finishes, through ntfy, Discord or your own
   service.
+- **Automatic collections:** you set the rules, such as “PS5, role-playing, score of 80 or more”, and games
+  join by themselves.
 - **Statistics:** space per source, duplicate files and most installed games.
 - **Accounts with permissions:** an age limit and hidden games for each one. Favourites belong to the account
   and are shared between its consoles.

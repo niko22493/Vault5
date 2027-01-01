@@ -1,12 +1,13 @@
 import type { Discover, DiscoverRow, GameSummary } from '@vault5/contracts';
 import { FocusScope, Image, Pressable, ScrollView, Text, View } from '@ps5-react/core';
-import { memo, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import type { Loader } from '../domain/loader.ts';
 import { excerpt } from '../domain/text.ts';
 import { useFavorites } from '../services.ts';
-import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
+import { GameRow } from '../ui/GameRow.tsx';
 import { Countdown, SlideIn } from '../ui/motion.tsx';
+import { useRemoteMedia } from '../ui/remote-media.ts';
 import {
   BLEED,
   color,
@@ -27,7 +28,6 @@ import {
   PLATFORM_LABEL,
   Ring,
   SECTION_HINT,
-  coverHeight,
   useFocused,
 } from '../ui/widgets.tsx';
 import { genreName } from '../domain/genres.ts';
@@ -35,6 +35,7 @@ import { msg, t, tr } from '../i18n/index.ts';
 
 /** Las filas que elige el servidor. Las demás son colecciones, con el nombre que les dio alguien. */
 const ROW_TITLE: Record<string, string> = {
+  new: msg`Nuevo desde tu última visita`,
   recent: msg`Añadidos recientemente`,
   picks: msg`Quizá te guste`,
   rated: msg`Mejor valorados`,
@@ -54,8 +55,6 @@ const THUMB = { width: 132, height: 74 };
 const ITEM_PADDING = 14;
 const ITEM_GAP = 18;
 const ITEM_TEXT = LIST_WIDTH - ITEM_PADDING * 2 - ITEM_GAP - THUMB.width;
-const CARD_WIDTH = 214;
-const CARD_GAP = 28;
 
 type Open = (game: GameSummary) => void;
 
@@ -164,54 +163,6 @@ function FeaturedItem(props: {
   );
 }
 
-/** Con cada movimiento del foco cambia la pantalla, pero no las filas. */
-const Row = memo(function Row(props: {
-  row: DiscoverRow;
-  client: ApiClient;
-  onOpen: Open;
-  onFocus: Open;
-}) {
-  const { row, client } = props;
-  return (
-    <View scrollAnchor style={{ paddingBottom: 36 }}>
-      <Text numberOfLines={1} style={[type.section, { marginLeft: BLEED, marginBottom: 6 }]}>
-        {rowTitle(row)}
-      </Text>
-      <FocusScope row>
-        <ScrollView
-          horizontal
-          style={{
-            width: contentWidth + BLEED * 2,
-            height: coverHeight(CARD_WIDTH) + CARD_TEXT_HEIGHT + BLEED * 2,
-          }}
-        >
-          <View
-            style={{
-              // Sin un ancho explícito, la consola no sabe que hay más que desplazar.
-              width: row.items.length * (CARD_WIDTH + CARD_GAP) - CARD_GAP + BLEED * 2,
-              flexDirection: 'row',
-              gap: CARD_GAP,
-              padding: BLEED,
-            }}
-          >
-            {row.items.map((game) => (
-              <GameCard
-                key={game.id}
-                game={game}
-                coverUrl={game.coverPath === null ? null : client.url(game.coverPath)}
-                width={CARD_WIDTH}
-                autoFocus={false}
-                onFocus={props.onFocus}
-                onOpen={props.onOpen}
-              />
-            ))}
-          </View>
-        </ScrollView>
-      </FocusScope>
-    </View>
-  );
-});
-
 function Showcase(props: {
   discover: Discover;
   client: ApiClient;
@@ -231,7 +182,9 @@ function Showcase(props: {
   );
   const selected = featured[index];
   const next = featured[(index + 1) % featured.length];
-  const nextImage = next?.backdropPath ? client.url(next.backdropPath) : null;
+  const { uri: nextImage } = useRemoteMedia(
+    next?.backdropPath ? client.url(next.backdropPath) : null,
+  );
   useEffect(() => {
     if (nextImage === null) return;
     // Si no se puede adelantar, se cargará al mostrarla.
@@ -302,7 +255,14 @@ function Showcase(props: {
         </FocusScope>
       </View>
       {rows.map((row) => (
-        <Row key={row.id} row={row} client={client} onOpen={onOpen} onFocus={focusCard} />
+        <GameRow
+          key={row.id}
+          title={rowTitle(row)}
+          games={row.items}
+          client={client}
+          onOpen={onOpen}
+          onFocus={focusCard}
+        />
       ))}
     </ScrollView>
   );

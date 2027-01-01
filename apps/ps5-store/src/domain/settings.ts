@@ -14,12 +14,15 @@ export interface Settings {
   /** Al moverse por la tienda. */
   sounds: boolean;
   vibration: boolean;
+  /** La consola no llega a PlayStation Store, y las imágenes y los tráilers los trae el servidor. */
+  relayMedia: boolean;
 }
 
 export const SPEED_LIMITS = [0, 2, 5, 10, 25, 50].map((megabytes) => megabytes * 1_000_000);
 
 function parse(value: unknown): Settings {
-  const { live, maxBytesPerSecond, disk, language, sounds, vibration } = asRecord(value);
+  const fields = asRecord(value);
+  const { live, maxBytesPerSecond, disk, language, sounds, vibration } = fields;
   return {
     live: live === true,
     maxBytesPerSecond: SPEED_LIMITS.find((limit) => limit === maxBytesPerSecond) ?? 0,
@@ -27,6 +30,7 @@ function parse(value: unknown): Settings {
     language: LANGUAGES.find((item) => item === language) ?? null,
     sounds: sounds !== false,
     vibration: vibration !== false,
+    relayMedia: fields.relayMedia === true,
   };
 }
 

@@ -1,5 +1,7 @@
 import {
+  forwardRef,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -182,6 +184,67 @@ Image.prefetch = (uri: string, _box: { width: number; height: number }): Promise
     image.onerror = () => reject(new Error(`Image.prefetch ${uri}`));
     image.src = uri;
   });
+
+export interface VideoHandle {
+  seek(seconds: number): void;
+}
+export interface VideoProps {
+  source: { uri: string };
+  style?: StyleProp;
+  paused?: boolean;
+  /** Segundos en los que empieza. */
+  startTime?: number;
+  /** Milisegundos entre un `onProgress` y otro. */
+  progressUpdateInterval?: number;
+  onLoad?: (event: { duration: number; currentTime: number }) => void;
+  onProgress?: (event: { currentTime: number }) => void;
+  onBuffer?: (event: { isBuffering: boolean }) => void;
+  onSeek?: (event: { currentTime: number }) => void;
+  onEnd?: () => void;
+  onError?: (event: { error: string }) => void;
+}
+
+/** Con el reproductor del navegador. En la consola necesita `"video": true` en app.json. */
+export const Video = forwardRef<VideoHandle, VideoProps>(function Video(props, ref) {
+  const { source, style, paused = false, startTime = 0, progressUpdateInterval = 250 } = props;
+  const element = useRef<HTMLVideoElement>(null);
+  const reported = useRef(0);
+  useImperativeHandle(ref, () => ({
+    seek: (seconds) => {
+      if (element.current) element.current.currentTime = seconds;
+    },
+  }));
+  useEffect(() => {
+    if (paused) element.current?.pause();
+    // El navegador no deja empezar con sonido si nadie ha tocado la página.
+    else element.current?.play().catch(() => undefined);
+  }, [paused]);
+  const now = () => element.current?.currentTime ?? 0;
+  return (
+    <video
+      ref={element}
+      src={source.uri}
+      autoPlay={!paused}
+      style={{ ...toCss(style), objectFit: 'contain', backgroundColor: '#000' }}
+      onLoadedMetadata={() => {
+        if (element.current && startTime > 0) element.current.currentTime = startTime;
+      }}
+      onLoadedData={() =>
+        props.onLoad?.({ duration: element.current?.duration ?? 0, currentTime: now() })
+      }
+      onTimeUpdate={() => {
+        if (Math.abs(now() - reported.current) * 1000 < progressUpdateInterval) return;
+        reported.current = now();
+        props.onProgress?.({ currentTime: now() });
+      }}
+      onWaiting={() => props.onBuffer?.({ isBuffering: true })}
+      onPlaying={() => props.onBuffer?.({ isBuffering: false })}
+      onSeeked={() => props.onSeek?.({ currentTime: now() })}
+      onEnded={() => props.onEnd?.()}
+      onError={() => props.onError?.({ error: 'No se pudo abrir el vídeo' })}
+    />
+  );
+});
 
 /** Botones tal como llegan del mando, para lo que no es navegación. */
 export function useController(handler: (action: Action) => void): void {

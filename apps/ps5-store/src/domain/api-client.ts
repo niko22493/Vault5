@@ -11,6 +11,7 @@ import {
   parseInstallRequests,
   parseLoginRequest,
   parseLoginRequestState,
+  parseSimilarGames,
   parseStoreUpdate,
   type ConsoleAccess,
   type ConsoleCheck,
@@ -179,6 +180,16 @@ export class ApiClient {
 
   game(id: string): Promise<GameDetail> {
     return this.get(`/api/v1/games/${encodeURIComponent(id)}`, parseGameDetail);
+  }
+
+  /** Juegos parecidos. Un servidor anterior a la 0.14 no los ofrece. */
+  async similar(id: string): Promise<GameSummary[]> {
+    try {
+      return await this.get(`/api/v1/games/${encodeURIComponent(id)}/similar`, parseSimilarGames);
+    } catch {
+      // Es un extra de la ficha: si no llega, se ve igual sin ellos.
+      return [];
+    }
   }
 
   /** Los ficheros de un juego en imagen o carpeta. El servidor los envía por partes. */

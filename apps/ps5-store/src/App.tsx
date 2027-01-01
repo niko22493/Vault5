@@ -1,6 +1,6 @@
 import type { GameSummary } from '@vault5/contracts';
 import { FocusScope, Text, View } from '@ps5-react/core';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiClient } from './domain/api-client.ts';
 import { Catalog } from './domain/catalog.ts';
 import { Loader } from './domain/loader.ts';
@@ -27,6 +27,9 @@ import { Splash } from './ui/Splash.tsx';
 import { color, glass, radius, screen, type } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
 import { t } from './i18n/index.ts';
+
+/** Fichas abiertas una desde otra. Se dibujan todas, y así al volver se ve cada una como estaba. */
+const MAX_OPEN = 3;
 
 /** Lo que se desplaza una sección al entrar. */
 const SLIDE = 130;
@@ -93,7 +96,16 @@ function Store() {
     chosen: 'discover',
     side: 0,
   });
-  const [open, setOpen] = useState<GameSummary | null>(null);
+  const [open, setOpen] = useState<GameSummary[]>([]);
+  const openGame = useCallback(
+    (game: GameSummary) =>
+      setOpen((games) => {
+        // Si ya estaba abierta debajo, se vuelve a ella.
+        const index = games.findIndex(({ id }) => id === game.id);
+        return index < 0 ? [...games, game].slice(-MAX_OPEN) : games.slice(0, index + 1);
+      }),
+    [],
+  );
   const [started, setStarted] = useState(false);
   const newVersion = useUpdater(({ update }) => update?.version ?? null);
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
@@ -147,14 +159,14 @@ function Store() {
       <DiscoverScreen
         loader={discover}
         client={client}
-        active={open === null && !updating}
-        onOpen={setOpen}
+        active={open.length === 0 && !updating}
+        onOpen={openGame}
       />
     );
   } else if (section === 'library' && client && catalog) {
-    content = <LibraryScreen catalog={catalog} client={client} onOpen={setOpen} />;
+    content = <LibraryScreen catalog={catalog} client={client} onOpen={openGame} />;
   } else if (section === 'favorites' && client) {
-    content = <FavoritesScreen key={activeId} client={client} onOpen={setOpen} />;
+    content = <FavoritesScreen key={activeId} client={client} onOpen={openGame} />;
   } else {
     content = (
       <ServersScreen
@@ -203,14 +215,18 @@ function Store() {
         >
           {content}
         </SlideIn>
-        {open && client && activeId ? (
-          <GameScreen
-            summary={open}
-            client={client}
-            profileId={activeId}
-            onClose={() => setOpen(null)}
-          />
-        ) : null}
+        {client && activeId
+          ? open.map((game) => (
+              <GameScreen
+                key={game.id}
+                summary={game}
+                client={client}
+                profileId={activeId}
+                onOpen={openGame}
+                onClose={() => setOpen((games) => games.slice(0, -1))}
+              />
+            ))
+          : null}
         <Toast />
         {updating ? <UpdateDialog client={client} onClose={() => setUpdating(false)} /> : null}
         {failure === null || updating ? null : (

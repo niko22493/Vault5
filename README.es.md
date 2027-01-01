@@ -14,9 +14,11 @@ los descarga e instala con el mando.
 
 ## Qué ofrece
 
-- **Descubrir:** destacados, tus colecciones, añadidos recientemente, mejor valorados y filas por género.
+- **Descubrir:** destacados, lo nuevo desde tu última visita, tus colecciones, mejor valorados y filas por
+  género.
 - **Biblioteca:** cuadrícula de carátulas con resultados según escribes, orden y filtros por plataforma y género.
-- **Ficha de cada juego:** descripción, género, año, nota y un carrusel de capturas a pantalla completa.
+- **Ficha de cada juego:** descripción, género, año, nota, tráiler, capturas a pantalla completa y juegos
+  parecidos.
 - **Favoritos y descargas:** cola con pausa, reanudación, comprobación del hash y espacio libre. Continúa
   sola al volver a abrir la tienda y avisa al terminar. Puedes cambiar el orden, limitar la velocidad y
   elegir el disco, también uno USB.
@@ -39,6 +41,7 @@ los descarga e instala con el mando.
   diagnóstico.
 - **Avisos en el móvil:** cuando entra un juego o termina una instalación, con ntfy, Discord o tu propio
   servicio.
+- **Colecciones automáticas:** pones las reglas, como «PS5, rol, nota de 80 o más», y los juegos entran solos.
 - **Estadísticas:** espacio por origen, ficheros duplicados y juegos más instalados.
 - **Cuentas con permisos:** límite de edad y juegos ocultos en cada una. Los favoritos van con la cuenta y se
   comparten entre sus consolas.
@@ -104,7 +107,7 @@ Para compilarla desde este repositorio:
 5. En **Orígenes**, añade uno, pulsa **Probar** y luego **Escanear**. Los juegos aparecerán en
    **Biblioteca**. Los orígenes HTTP no se pueden escanear, así que ahí cada juego se añade por su
    ruta.
-6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, géneros y capturas. Envía los
+6. Pulsa **Buscar fichas** en **Biblioteca** para completar descripciones, capturas y tráilers. Envía los
    ID y títulos a PlayStation Store: [más detalles](docs/servidor.md#fichas-de-los-juegos).
 
 En [docs/servidor.md](docs/servidor.md) tienes cada tipo de origen, las cuentas, los DLC, los avisos,

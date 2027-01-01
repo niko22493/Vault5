@@ -14,8 +14,16 @@ export interface DiscoverRows {
   rows: { id: string; title: string; items: Game[] }[];
 }
 
-/** Portada de la consola. La selección del día es la misma hasta medianoche UTC. */
-export function buildDiscover(store: Store, now: Date, viewer: Viewer): DiscoverRows {
+/**
+ * Portada de la consola. La selección del día es la misma hasta medianoche UTC. `newsSince` es
+ * cuándo terminó la visita anterior, o null si no se sabe.
+ */
+export function buildDiscover(
+  store: Store,
+  now: Date,
+  viewer: Viewer,
+  newsSince: string | null = null,
+): DiscoverRows {
   const all = {
     ...{ search: '', platform: null, genre: null, ids: null, titleIds: null, missing: false },
     ...{ viewer, page: 1 },
@@ -30,13 +38,20 @@ export function buildDiscover(store: Store, now: Date, viewer: Viewer): Discover
   const picks = store.sampleGames(Math.floor(now.getTime() / DAY_MS), ROW_SIZE, viewer);
   const rated = list('score', null).filter((game) => game.score !== null);
   const rows = [
+    {
+      id: 'new',
+      title: t`Nuevo desde tu última visita`,
+      items: newsSince === null ? [] : store.gamesSince(newsSince, COLLECTION_SIZE, viewer),
+    },
     { id: 'recent', title: t`Añadidos recientemente`, items: recent.slice(0, ROW_SIZE) },
-    // Las eligió alguien a mano, así que se ven aunque tengan un solo juego.
-    ...store.listCollections().map(({ id, name }) => ({
+    // Las creó alguien, así que se ven aunque tengan un solo juego.
+    ...store.listCollections().map(({ id, name, rules }) => ({
       id: `collection:${id}`,
       title: name,
-      items: store.listGames({ ...all, sort: 'title', collection: id, pageSize: COLLECTION_SIZE })
-        .items,
+      items: store.listGames({
+        ...{ ...all, pageSize: COLLECTION_SIZE },
+        ...(rules ? { rules, sort: rules.sort } : { collection: id, sort: 'title' }),
+      }).items,
     })),
     { id: 'picks', title: t`Quizá te guste`, items: picks.length > FEATURED ? picks : [] },
     { id: 'rated', title: t`Mejor valorados`, items: rated.length >= MIN_ROW ? rated : [] },

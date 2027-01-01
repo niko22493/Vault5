@@ -11,6 +11,7 @@ import {
   parseInstallRequests,
   parseLoginRequest,
   parseLoginRequestState,
+  parseSimilarGames,
   parseStoreUpdate,
 } from '@vault5/contracts';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -79,9 +80,17 @@ it('ofrece Descubrir, géneros, favoritos e imágenes', async () => {
   expect(parseGamePage(await read(`/api/v1/games?${query}`)).total).toBe(genre?.count);
   expect(parseGamePage(await read('/api/v1/games?ids=mock-1,mock-2')).total).toBe(2);
 
-  const { screenshots } = parseGameDetail(await read(`/api/v1/games/${featured[0]?.id}`));
+  const path = `/api/v1/games/${featured[0]?.id}`;
+  const { screenshots, trailerPath } = parseGameDetail(await read(path));
   const image = await fetch(base + screenshots[0]);
   expect(image.headers.get('content-type')).toBe('image/svg+xml');
+  expect(parseSimilarGames(await read(`${path}/similar`)).length).toBeGreaterThan(0);
+  const trailer = await fetch(base + trailerPath, { headers: { range: 'bytes=4-7' } });
+  expect(trailer.status).toBe(206);
+  expect(await trailer.text()).toBe('ftyp');
+  await set({ trailer: 'blocked' });
+  expect((await fetch(base + trailerPath)).status).toBe(502);
+  expect((await fetch(`${base}${trailerPath}&via=server`)).status).toBe(200);
 });
 
 it('ofrece una versión nueva de la tienda', async () => {
