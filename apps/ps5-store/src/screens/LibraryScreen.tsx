@@ -6,7 +6,7 @@ import { Catalog, SORTS, type Filters } from '../domain/catalog.ts';
 import { plural } from '../domain/format.ts';
 import { genreName } from '../domain/genres.ts';
 import type { InstalledState, InstalledStatus } from '../domain/installed.ts';
-import { useFavorites, useInstalled } from '../services.ts';
+import { useFavorites, useInstalled, useProfiles, useServices } from '../services.ts';
 import { CARD_TEXT_HEIGHT, GameCard } from '../ui/GameCard.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SEARCH_WIDTH, SearchPanel } from '../ui/SearchPanel.tsx';
@@ -529,8 +529,15 @@ export function LibraryScreen(props: {
 export function FavoritesScreen(props: { client: ApiClient; onOpen: (game: GameSummary) => void }) {
   const { client } = props;
   const { ids } = useFavorites();
-  // Se piden una vez al entrar; los que se desmarcan después desaparecen sin recargar.
-  const [initial] = useState(() => [...ids]);
+  const { activeId } = useProfiles();
+  const { syncFavorites } = useServices();
+  useEffect(() => {
+    if (activeId !== null) syncFavorites(activeId);
+  }, [activeId, syncFavorites]);
+  // Se piden una vez; los que se desmarcan después desaparecen sin recargar. Si llega alguno marcado en
+  // otra consola, hay que volver a pedirlos.
+  const [initial, setInitial] = useState(() => [...ids]);
+  if (ids.some((id) => !initial.includes(id))) setInitial([...ids]);
   const catalog = useMemo(() => new Catalog(client, { ids: initial }), [client, initial]);
   useEffect(() => void catalog.reload(), [catalog]);
   return <GameGrid title={t`Favoritos`} catalog={catalog} only={ids} {...props} />;

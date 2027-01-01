@@ -168,6 +168,7 @@ function parseAddon(value: unknown, path: string): Addon {
       fields.integrity === undefined
         ? 'unverified'
         : oneOf(fields, 'integrity', INTEGRITY_STATES, path),
+    minFirmware: optional(string, fields, 'minFirmware', path),
     downloadPath: serverPath(fields, 'downloadPath', path),
     livePath: optional(serverPath, fields, 'livePath', path),
   };
@@ -178,6 +179,7 @@ export function parseGameDetail(value: unknown): GameDetail {
   return {
     ...parseGameSummary(value),
     developer: optional(string, fields, 'developer', 'game'),
+    minFirmware: optional(string, fields, 'minFirmware', 'game'),
     screenshots: optional(serverPaths, fields, 'screenshots', 'game') ?? [],
     notes: string(fields, 'notes', 'game'),
     fileName: string(fields, 'fileName', 'game'),
@@ -305,6 +307,10 @@ export function parseDiscoveryReply(text: string): DiscoveryReply | null {
     return null;
   }
 }
+
+/** Los favoritos de la cuenta, con el último marcado primero. */
+export const parseFavoriteIds = (value: unknown): string[] =>
+  strings(object(value, 'favorites'), 'ids', 'favorites');
 
 export function parseInstallRequests(value: unknown): InstallRequest[] {
   return list(object(value, 'sync').installs, 'installs', (item, path) => {

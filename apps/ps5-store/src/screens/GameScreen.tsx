@@ -11,11 +11,19 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { toAppError, type AppError } from '../domain/errors.ts';
+import { firmwareFor, needsNewer } from '../domain/firmware.ts';
 import { formatBytes, formatDate, plural } from '../domain/format.ts';
 import { genreName } from '../domain/genres.ts';
 import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
-import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../domain/queue.ts';
+import {
+  canCancel,
+  canPause,
+  canRetry,
+  isFinished,
+  type QueueJob,
+  type Selection,
+} from '../domain/queue.ts';
 import { excerpt, paragraphs } from '../domain/text.ts';
 import {
   useFavorites,
@@ -104,8 +112,9 @@ function InstallButton(props: {
   const again = 'addons' in game && game.addons.length > 0 ? t`Instalar más` : t`Instalar de nuevo`;
   return (
     <Button
-      primary
-      autoFocus
+      // Si ya está al día, lo principal es jugar.
+      primary={status !== 'installed'}
+      autoFocus={status !== 'installed'}
       icon="download"
       label={
         waiting
@@ -305,6 +314,9 @@ const About = memo(function About({ game }: { game: GameDetail }) {
         <Fact label="ID" value={game.titleId} />
         <Fact label={t`Versión`} value={game.version} />
         <Fact label={t`Tamaño`} value={formatBytes(game.sizeBytes)} />
+        {game.minFirmware === null ? null : (
+          <Fact label={t`Firmware mínimo`} value={game.minFirmware} />
+        )}
         {game.format === 'pkg' ? null : (
           <Fact label={t`Formato`} value={tr(FORMAT_LABEL[game.format])} />
         )}
@@ -342,10 +354,12 @@ export function GameScreen(props: {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<'choose' | 'cancel' | 'uninstall' | null>(null);
+  const [dialog, setDialog] = useState<'choose' | 'cancel' | 'uninstall' | 'play' | null>(null);
+  /** Elegido, a la espera de que se confirme: pide un firmware que la consola no tiene. */
+  const [doubtful, setDoubtful] = useState<{ selection: Selection; firmware: string } | null>(null);
   const [wanted, setWanted] = useState(false);
   const pressed = useRef(false);
-  const { queue } = useServices();
+  const { queue, play, firmware } = useServices();
   const favorites = useFavorites();
   const favorite = favorites.ids.includes(summary.id);
   const status = useInstalledStatus(summary.titleId);
@@ -353,13 +367,21 @@ export function GameScreen(props: {
   const removing = useInstalled((state) => state.removing.has(summary.titleId ?? ''));
   const jobs = useGameJobs(summary.id, profileId);
 
+  const install = useCallback(
+    (game: GameDetail, selection: Selection) => {
+      const required = firmwareFor(game, selection);
+      if (needsNewer(required, firmware)) setDoubtful({ selection, firmware: required });
+      else queue.add(profileId, game, selection);
+    },
+    [queue, profileId, firmware],
+  );
   const start = useCallback(
     (game: GameDetail) => {
       if (game.integrity === 'mismatch') return;
       if (game.addons.length > 0) setDialog('choose');
-      else queue.add(profileId, game);
+      else install(game, { game: true, addonIds: [] });
     },
-    [queue, profileId],
+    [install],
   );
 
   useEffect(() => {
@@ -389,6 +411,21 @@ export function GameScreen(props: {
     () => game?.screenshots.map((path) => client.url(path)) ?? [],
     [game, client],
   );
+  const playButton =
+    summary.titleId !== null && status !== null && !removing && jobs.every(isFinished) ? (
+      <Button
+        primary={status === 'installed'}
+        autoFocus={status === 'installed'}
+        icon="play"
+        label={t`Jugar`}
+        onPress={() => {
+          // Con la tienda cerrada no se descarga nada.
+          const active = queue.snapshot.some((job) => !isFinished(job) && job.state !== 'paused');
+          if (active) setDialog('play');
+          else play(summary.titleId ?? '');
+        }}
+      />
+    ) : null;
   const imageUrl = (path: string | null) => (path === null ? null : client.url(path));
   const credits = [game?.developer, summary.year, summary.genres.map(genreName).join(', ')].filter(
     Boolean,
@@ -465,6 +502,11 @@ export function GameScreen(props: {
                 {t`El fichero no coincide con su hash de referencia y no se puede instalar. Revísalo en el panel del servidor.`}
               </Text>
             ) : null}
+            {game && status === null && needsNewer(game.minFirmware, firmware) ? (
+              <Text style={[type.label, { color: color.warning }]}>
+                {t`Pide el firmware ${game.minFirmware} y esta consola tiene el ${firmware ?? ''}.`}
+              </Text>
+            ) : null}
             {jobs.length > 0 ? <Progress jobs={jobs} /> : null}
             {load.status === 'error' ? (
               <Notice
@@ -474,6 +516,7 @@ export function GameScreen(props: {
               />
             ) : (
               <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
+                {status === 'installed' ? playButton : null}
                 <InstallButton
                   game={game ?? summary}
                   status={status}
@@ -486,6 +529,7 @@ export function GameScreen(props: {
                     setWanted(true);
                   }}
                 />
+                {status === 'installed' ? null : playButton}
                 {/* Siempre presente: garantiza que haya foco cuando no se puede instalar. */}
                 <Button
                   autoFocus
@@ -526,6 +570,26 @@ export function GameScreen(props: {
           onClose={() => setDialog(null)}
         />
       ) : null}
+      {dialog === 'play' ? (
+        <ConfirmDialog
+          title={t`¿Abrir ${summary.title}?`}
+          message={t`Hay descargas en marcha. Se detienen al cerrar la tienda y siguen donde estaban cuando la vuelvas a abrir.`}
+          confirmLabel={t`Jugar`}
+          keepLabel={t`Seguir descargando`}
+          onConfirm={() => play(summary.titleId ?? '')}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {doubtful && game ? (
+        <ConfirmDialog
+          title={t`Puede que no funcione en esta consola`}
+          message={t`Lo que has elegido pide el firmware ${doubtful.firmware} y esta consola tiene el ${firmware ?? ''}. Si no está adaptado, se instalará pero no se abrirá.`}
+          confirmLabel={t`Descargar igualmente`}
+          keepLabel={t`No descargar`}
+          onConfirm={() => queue.add(profileId, game, doubtful.selection)}
+          onClose={() => setDoubtful(null)}
+        />
+      ) : null}
       {dialog === 'uninstall' && installedTitle ? (
         <UninstallDialog title={installedTitle} onClose={() => setDialog(null)} />
       ) : null}
@@ -534,7 +598,8 @@ export function GameScreen(props: {
           game={game}
           status={status}
           jobs={jobs}
-          onInstall={(selection) => queue.add(profileId, game, selection)}
+          firmware={firmware}
+          onInstall={(selection) => install(game, selection)}
           onClose={() => setDialog(null)}
         />
       ) : null}

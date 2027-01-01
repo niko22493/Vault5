@@ -19,7 +19,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
 import type { GameFormat, Platform } from '@vault5/contracts';
 import { color, glass, radius, screen, solid, type } from './theme.ts';
-import { msg, tr } from '../i18n/index.ts';
+import { msg, t, tr } from '../i18n/index.ts';
 
 export const PLATFORM_LABEL = { ps4: 'PS4', ps5: 'PS5' } as const;
 export const FORMAT_LABEL: Record<GameFormat, string> = {
@@ -536,6 +536,19 @@ export function Dialog(props: { width: number; onClose: () => void; children: Re
         </View>
       </View>
     </Overlay>
+  );
+}
+
+/** Solo informa: se cierra y ya está. */
+export function MessageDialog(props: { title: string; message: string; onClose: () => void }) {
+  return (
+    <Dialog width={920} onClose={props.onClose}>
+      <Text style={type.title}>{props.title}</Text>
+      <Text style={[type.body, { color: color.muted }]}>{props.message}</Text>
+      <View style={{ marginTop: 22 }}>
+        <Button primary autoFocus label={t`Entendido`} onPress={props.onClose} />
+      </View>
+    </Dialog>
   );
 }
 

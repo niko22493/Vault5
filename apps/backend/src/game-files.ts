@@ -78,6 +78,7 @@ export async function readFolderMetadata(
     version: param?.version ?? guess.version,
     platform: json ? 'ps5' : platformOf(titleId),
     minAge: param?.minAge ?? null,
+    minFirmware: param?.minFirmware ?? null,
     icon: await picture('icon0.png'),
     backdrop: (await picture('pic1.png')) ?? (await picture('pic0.png')),
   };

@@ -139,7 +139,14 @@ ocultos solo ve los que le corresponden.
   `VAULT5_DISCOVERY=off` no responde.
 - **Instalar a distancia.** En la página de un juego, **Instalar en la consola** lo envía a la PS5. La
   consola lo recoge en unos segundos si Vault5 está abierto; si no, al abrirlo. El avance se ve en
-  **Consolas**.
+  **Consolas**. Si el juego pide un firmware posterior al de esa consola, avisa antes.
+- **Ver consola.** Muestra su firmware, el espacio de cada disco, los juegos instalados, cuáles tienen una
+  versión más nueva y el último diagnóstico. Es lo último que contó la consola, así que se ve también con ella
+  apagada. Necesita la tienda 0.13.0 o posterior.
+- **Firmware mínimo.** Se lee de los juegos de PS5 al escanear. Si tu catálogo es anterior a la 0.13.0, vuelve a
+  escanear los orígenes para completarlo. En la ficha puedes corregirlo.
+- **Favoritos.** Son de la cuenta: todas sus consolas ven los mismos y entran en las copias de seguridad. Los
+  que ya había en una consola se suman la primera vez que se conecta con la tienda 0.13.0.
 
 ## Avisos en el móvil
 
@@ -243,8 +250,8 @@ location / {
 - **Panel.** Una cuenta de administrador da control total. Si no necesitas administrar desde fuera,
   bloquea `/api/v1/admin` en el proxy. `/admin` hace falta para aprobar códigos QR.
 - **Contraseñas.** Se guardan con scrypt. Tras varios intentos fallidos hay que esperar.
-- **Consolas.** Cada una recibe un token propio que solo permite leer el catálogo, descargar e informar
-  de lo que instala. El código QR sirve una vez, caduca a los 10 minutos y solo vale cuando alguien lo aprueba.
+- **Consolas.** Cada una recibe un token propio que solo permite leer el catálogo, descargar, cambiar los
+  favoritos de su cuenta e informar de lo que tiene e instala. El código QR sirve una vez, caduca a los 10 minutos y solo vale cuando alguien lo aprueba.
 - **Modo directo.** El instalador de la consola no puede enviar el token, así que recibe una dirección
   firmada que solo sirve para un paquete y una consola. Caduca entre 7 y 14 días después, o en cuanto quitas la
   consola o su cuenta deja de poder ver el juego. No aparece en los registros.
@@ -274,7 +281,7 @@ Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más
 El servidor hace una copia cada semana y conserva las 7 últimas. En **Copias** puedes elegir otro intervalo,
 hacer una al momento, descargarla, subirla y restaurarla.
 
-- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, consolas, orígenes y ajustes. Los juegos no.
+- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, favoritos, consolas, orígenes y ajustes. Los juegos no.
 - **Dónde están.** En `backups`, dentro de la carpeta de datos. Si se estropea ese disco se pierden con él, así
   que descarga alguna de vez en cuando.
 - **Al restaurar.** Todo vuelve a estar como el día de la copia, también las contraseñas. Hay que entrar de
@@ -291,37 +298,39 @@ Los errores tienen siempre la forma `{ "error": { "code": "…", "message": "…
 en inglés según `Accept-Language` y, si no se indica, en el idioma del servidor. Las rutas de la consola piden `Authorization: Bearer <token de la consola>` y las de administración, el que devuelve
 `POST /api/v1/login` a un administrador.
 
-| Método y ruta                                      | Acceso  | Uso                                                                               |
-| -------------------------------------------------- | ------- | --------------------------------------------------------------------------------- |
-| `GET /api/v1/health`                               | Público | Estado, nombre y versión                                                          |
-| `POST /api/v1/login`                               | Público | Inicia sesión en el panel con usuario y contraseña                                |
-| `GET`, `DELETE /api/v1/session`                    | Sesión  | Quién ha entrado, y salir                                                         |
-| `POST /api/v1/console/login`                       | Público | Token para una consola, con usuario y contraseña                                  |
-| `POST /api/v1/console/login-requests`              | Público | Pide un código QR. Con `/claim`, recoge el token cuando se aprueba                |
-| `GET`, `POST /api/v1/login-requests/:code`         | Sesión  | Qué consola lo pide, y aprobarla o rechazarla                                     |
-| `POST /api/v1/console/sync`                        | Consola | Informa de sus instalaciones y recoge las pedidas en el panel                     |
-| `GET /api/v1/discover`                             | Consola | Destacados y filas de Descubrir                                                   |
-| `GET /api/v1/genres`                               | Consola | Géneros y cuántos juegos tiene cada uno                                           |
-| `GET /api/v1/games`                                | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `titleIds`, `sort`, `page`, `pageSize` |
-| `GET /api/v1/games/:id`                            | Consola | Ficha                                                                             |
-| `GET`, `HEAD /api/v1/games/:id/download`           | Consola | Paquete o imagen, con `Range`, `If-Range` y `ETag`                                |
-| `GET /api/v1/games/:id/files`                      | Consola | Ficheros de un juego en carpeta. Con `/<ruta>`, descarga uno                      |
-| `GET`, `HEAD /api/v1/addons/:id/download`          | Consola | Actualización o DLC                                                               |
-| `GET`, `HEAD /api/v1/live/:exp/:device/:sig/:file` | Firma   | Paquete para el modo directo, con `Range`                                         |
-| `GET /api/v1/games/:id/cover`                      | Firma   | Carátula, con la dirección firmada que da el catálogo                             |
-| `GET /api/v1/games/:id/media/:mediaId`             | Firma   | Fondo o captura                                                                   |
-| `GET /api/v1/store/update`                         | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar                    |
-| `GET`, `HEAD /api/v1/store/package/:version`       | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                      |
-| `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Orígenes, juegos, actualizaciones y DLC. Con `/:id/verify`, comprueba un fichero  |
-| `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Paquetes que ya no están en su origen, y quitarlos                                |
-| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Idioma, y cada cuánto se escanea y se hacen copias                                |
-| `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Avisos en el móvil. Con `/test`, envía uno de prueba                              |
-| `GET /api/v1/admin/stats`                          | Admin   | Espacio por origen, duplicados y lo más instalado                                 |
-| `/api/v1/admin/collections`                        | Admin   | Colecciones y su orden                                                            |
-| `/api/v1/admin/backups`                            | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar      |
-| `/api/v1/admin/devices`, `users`                   | Admin   | Consolas y cuentas                                                                |
-| `POST /api/v1/admin/devices/:id/installs`          | Admin   | Instala un juego en una consola                                                   |
-| `GET`, `POST /api/v1/admin/info`                   | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                                  |
-| `/api/v1/admin/jobs`, `events`                     | Admin   | Trabajos y su progreso en directo (SSE)                                           |
+| Método y ruta                                      | Acceso  | Uso                                                                                         |
+| -------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                               | Público | Estado, nombre y versión                                                                    |
+| `POST /api/v1/login`                               | Público | Inicia sesión en el panel con usuario y contraseña                                          |
+| `GET`, `DELETE /api/v1/session`                    | Sesión  | Quién ha entrado, y salir                                                                   |
+| `POST /api/v1/console/login`                       | Público | Token para una consola, con usuario y contraseña                                            |
+| `POST /api/v1/console/login-requests`              | Público | Pide un código QR. Con `/claim`, recoge el token cuando se aprueba                          |
+| `GET`, `POST /api/v1/login-requests/:code`         | Sesión  | Qué consola lo pide, y aprobarla o rechazarla                                               |
+| `POST /api/v1/console/sync`                        | Consola | Informa de sus instalaciones y recoge las pedidas en el panel. Con `info`, cuenta qué tiene |
+| `POST /api/v1/console/report`                      | Consola | Guarda su diagnóstico                                                                       |
+| `POST /api/v1/favorites`                           | Consola | Añade y quita favoritos de su cuenta (`add`, `remove`) y los devuelve todos                 |
+| `GET /api/v1/discover`                             | Consola | Destacados y filas de Descubrir                                                             |
+| `GET /api/v1/genres`                               | Consola | Géneros y cuántos juegos tiene cada uno                                                     |
+| `GET /api/v1/games`                                | Consola | Catálogo: `q`, `platform`, `genre`, `ids`, `titleIds`, `sort`, `page`, `pageSize`           |
+| `GET /api/v1/games/:id`                            | Consola | Ficha                                                                                       |
+| `GET`, `HEAD /api/v1/games/:id/download`           | Consola | Paquete o imagen, con `Range`, `If-Range` y `ETag`                                          |
+| `GET /api/v1/games/:id/files`                      | Consola | Ficheros de un juego en carpeta. Con `/<ruta>`, descarga uno                                |
+| `GET`, `HEAD /api/v1/addons/:id/download`          | Consola | Actualización o DLC                                                                         |
+| `GET`, `HEAD /api/v1/live/:exp/:device/:sig/:file` | Firma   | Paquete para el modo directo, con `Range`                                                   |
+| `GET /api/v1/games/:id/cover`                      | Firma   | Carátula, con la dirección firmada que da el catálogo                                       |
+| `GET /api/v1/games/:id/media/:mediaId`             | Firma   | Fondo o captura                                                                             |
+| `GET /api/v1/store/update`                         | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar                              |
+| `GET`, `HEAD /api/v1/store/package/:version`       | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                                |
+| `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Orígenes, juegos, actualizaciones y DLC. Con `/:id/verify`, comprueba un fichero            |
+| `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Paquetes que ya no están en su origen, y quitarlos                                          |
+| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Idioma, y cada cuánto se escanea y se hacen copias                                          |
+| `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Avisos en el móvil. Con `/test`, envía uno de prueba                                        |
+| `GET /api/v1/admin/stats`                          | Admin   | Espacio por origen, duplicados y lo más instalado                                           |
+| `/api/v1/admin/collections`                        | Admin   | Colecciones y su orden                                                                      |
+| `/api/v1/admin/backups`                            | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar                |
+| `/api/v1/admin/devices`, `users`                   | Admin   | Consolas y cuentas                                                                          |
+| `POST /api/v1/admin/devices/:id/installs`          | Admin   | Instala un juego en una consola                                                             |
+| `GET`, `POST /api/v1/admin/info`                   | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                                            |
+| `/api/v1/admin/jobs`, `events`                     | Admin   | Trabajos y su progreso en directo (SSE)                                                     |
 
 Los tipos están en [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

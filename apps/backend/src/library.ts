@@ -271,7 +271,8 @@ export class Library {
   ): Promise<Imported> {
     const addon = this.store.findAddon(source.id, path);
     let game = this.store.findGame(source.id, path);
-    const known = addon ?? (game?.classified ? game : null);
+    const existing = addon ?? game;
+    const known = existing?.classified ? existing : null;
     if (known && listed !== null && known.sizeBytes === listed) return NOTHING;
     if (known && found === 'folder') {
       // Recorrerla entera en cada escaneo sería muy lento en una carpeta de red.
@@ -280,10 +281,16 @@ export class Library {
     }
     const { size, format, read } = await this.inspect(provider, path);
     if (addon) {
-      if (addon.sizeBytes === size) return NOTHING;
-      const { version } = await read();
-      const unverified = { sha256: null, integrity: 'unverified' as const };
-      this.store.updateAddon(addon.id, { sizeBytes: size, version, ...unverified });
+      const changed = addon.sizeBytes !== size;
+      if (!changed && addon.classified) return NOTHING;
+      const { version, minFirmware } = await read();
+      this.store.updateAddon(addon.id, {
+        minFirmware,
+        ...(changed
+          ? { sizeBytes: size, version, sha256: null, integrity: 'unverified' as const }
+          : {}),
+      });
+      this.store.markClassified(addon.id);
       this.invalidate();
       return NOTHING;
     }
@@ -411,6 +418,7 @@ export class Library {
         titleId: game.titleId,
         version: game.version,
         sizeBytes: game.sizeBytes,
+        minFirmware: game.minFirmware,
       });
       const { sha256, integrity } = game;
       return this.store.updateAddon(id, { sha256, integrity }) as StoredAddon;
@@ -429,7 +437,7 @@ export class Library {
     source: Source,
     path: string,
     sizeBytes: number | null,
-    { title, titleId, version }: PackageMetadata,
+    { title, titleId, version, minFirmware }: PackageMetadata,
     kind: AddonKind,
     gameId: string | null,
   ): StoredAddon {
@@ -443,6 +451,7 @@ export class Library {
       titleId,
       version,
       sizeBytes,
+      minFirmware,
     });
   }
 
@@ -461,6 +470,7 @@ export class Library {
       version: metadata.version,
       platform: metadata.platform,
       minAge: metadata.minAge,
+      minFirmware: metadata.minFirmware,
       format,
     };
     const given = Object.fromEntries(
@@ -478,8 +488,14 @@ export class Library {
         ...(existing.contentId === null ? { contentId: metadata.contentId } : {}),
         ...(existing.version === null ? { version: metadata.version } : {}),
         ...(existing.minAge === null ? { minAge: metadata.minAge } : {}),
+        ...(existing.minFirmware === null ? { minFirmware: metadata.minFirmware } : {}),
         ...(changed
-          ? { version: metadata.version, sha256: null, integrity: 'unverified' as const }
+          ? {
+              version: metadata.version,
+              minFirmware: metadata.minFirmware,
+              sha256: null,
+              integrity: 'unverified' as const,
+            }
           : {}),
         ...given,
       }) as Game;

@@ -1,6 +1,7 @@
 import {
   API_VERSION,
   parseDiscover,
+  parseFavoriteIds,
   parseGameDetail,
   parseGameFiles,
   parseGamePage,
@@ -12,6 +13,8 @@ import {
   parseLoginRequestState,
   parseStoreUpdate,
   type ConsoleAccess,
+  type ConsoleCheck,
+  type ConsoleInfo,
   type ConsoleJob,
   type Discover,
   type GameDetail,
@@ -29,6 +32,7 @@ import {
 } from '@vault5/contracts';
 import type { HttpOptions, HttpResponse } from '@ps5-react/core';
 import { AppError, errorForStatus } from './errors.ts';
+import type { FavoriteChanges } from './favorites.ts';
 import { language, t } from '../i18n/index.ts';
 
 export type HttpRequest = (url: string, options?: HttpOptions) => Promise<HttpResponse>;
@@ -218,15 +222,37 @@ export class ApiClient {
     return parse(response, parseStoreUpdate);
   }
 
-  /** Cuenta cómo van las descargas y recoge lo que se haya pedido instalar desde el panel. */
-  async sync(jobs: ConsoleJob[], received: string[]): Promise<InstallRequest[]> {
-    const response = await send(this.request, this.url('/api/v1/console/sync'), {
+  /**
+   * Cuenta cómo van las descargas y recoge lo que se haya pedido instalar desde el panel. `info` solo va
+   * cuando ha cambiado; un servidor anterior a la 0.13 la ignora.
+   */
+  async sync(
+    jobs: ConsoleJob[],
+    received: string[],
+    info: ConsoleInfo | null = null,
+  ): Promise<InstallRequest[]> {
+    const body = { jobs, received, ...(info ? { info } : {}) };
+    return parse(await this.post('/api/v1/console/sync', body), parseInstallRequests);
+  }
+
+  /** Cambia los favoritos de la cuenta y los devuelve todos. */
+  async favorites(changes: FavoriteChanges): Promise<string[]> {
+    return parse(await this.post('/api/v1/favorites', changes), parseFavoriteIds);
+  }
+
+  /** Deja el diagnóstico en el panel. */
+  async report(checks: ConsoleCheck[]): Promise<void> {
+    await this.post('/api/v1/console/report', { checks });
+  }
+
+  private async post(path: string, body: object): Promise<HttpResponse> {
+    const response = await send(this.request, this.url(path), {
       method: 'POST',
       headers: { ...this.authHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobs, received }),
+      body: JSON.stringify(body),
     });
     if (!response.ok) throw errorForStatus(response.status);
-    return parse(response, parseInstallRequests);
+    return response;
   }
 
   private async get<T>(path: string, parser: (value: unknown) => T, maxBytes?: number): Promise<T> {

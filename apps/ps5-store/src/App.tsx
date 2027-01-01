@@ -21,6 +21,7 @@ import {
 } from './services.ts';
 import { useFeedback } from './ui/feedback.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
+import { MessageDialog } from './ui/widgets.tsx';
 import { SlideIn } from './ui/motion.tsx';
 import { Splash } from './ui/Splash.tsx';
 import { color, glass, radius, screen, type } from './ui/theme.ts';
@@ -80,6 +81,7 @@ function useUpdatesNotice(ready: boolean): void {
 
 function Store() {
   const { request, profiles, updater, link, installed, queue } = useServices();
+  const { launchFailure, syncFavorites } = useServices();
   const { activeId } = useProfiles();
   // Al cambiar de idioma se vuelve a dibujar todo.
   useSettings();
@@ -96,6 +98,7 @@ function Store() {
   const newVersion = useUpdater(({ update }) => update?.version ?? null);
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
   const [updating, setUpdating] = useState(() => updater.state.error !== null);
+  const [failure, setFailure] = useState(launchFailure);
 
   const baseUrl = active?.baseUrl ?? null;
   const client = useMemo(
@@ -113,6 +116,9 @@ function Store() {
   }, [client, updater]);
 
   useEffect(() => void installed.connect(client), [client, installed]);
+  useEffect(() => {
+    if (client && activeId !== null) syncFavorites(activeId);
+  }, [client, activeId, syncFavorites]);
   useEffect(() => queue.start(), [queue]);
   useUpdatesNotice(started);
 
@@ -207,6 +213,13 @@ function Store() {
         ) : null}
         <Toast />
         {updating ? <UpdateDialog client={client} onClose={() => setUpdating(false)} /> : null}
+        {failure === null || updating ? null : (
+          <MessageDialog
+            title={t`No se ha abierto el juego`}
+            message={failure}
+            onClose={() => setFailure(null)}
+          />
+        )}
       </View>
     </FocusScope>
   );

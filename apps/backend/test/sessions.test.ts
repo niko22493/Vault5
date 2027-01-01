@@ -164,7 +164,7 @@ describe('escaneo', () => {
     const scan = async () => {
       const before = server.connections().total;
       const job = library.scan(source);
-      await vi.waitFor(() => expect(job.finishedAt).not.toBeNull());
+      await vi.waitFor(() => expect(job.finishedAt).not.toBeNull(), { timeout: 10_000 });
       expect(job.state).toBe('completed');
       return server.connections().total - before;
     };

@@ -16,6 +16,7 @@ import {
   type Page,
   type StoreUpdate,
 } from '@vault5/contracts';
+import { VERSION } from '../../ps5-store/src/version.ts';
 import { sceneSvg } from './art.ts';
 import { GAMES, SCREENSHOTS, filesOf, hasInfo, type MockGame } from './games.ts';
 import {
@@ -107,6 +108,7 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     screenshots: hasInfo(GAMES.indexOf(game))
       ? Array.from({ length: SCREENSHOTS }, (_, shot) => mediaPath(game, shot + 1))
       : [],
+    minFirmware: game.minFirmware,
     notes: game.notes,
     fileName: game.fileName,
     sha256: announcedHash(game.sizeBytes ?? 0, scenario),
@@ -263,6 +265,8 @@ export interface MockServer {
   installs: InstallRequest[];
   /** Lo último que contó la consola. */
   jobs: ConsoleJob[];
+  /** Los de la cuenta, con el último marcado primero. */
+  favorites: string[];
 }
 
 export function createMockServer(): MockServer {
@@ -271,6 +275,7 @@ export function createMockServer(): MockServer {
     login: 'pending',
     installs: [],
     jobs: [],
+    favorites: [],
   } as unknown as MockServer;
   const access = { token: MOCK_TOKEN, username: MOCK_USER };
 
@@ -316,7 +321,7 @@ export function createMockServer(): MockServer {
       return json(response, 200, {
         status: 'ok',
         name: 'Servidor simulado',
-        version: '0.0.0-mock',
+        version: VERSION,
         apiVersion: API_VERSION,
       });
     }
@@ -366,6 +371,13 @@ export function createMockServer(): MockServer {
       mock.installs = mock.installs.filter(({ id }) => !(received as string[]).includes(id));
       return json(response, 200, { installs: mock.installs });
     }
+    if (pathname === '/api/v1/favorites') {
+      const { add, remove } = (await readJson(request)) as Record<'add' | 'remove', string[]>;
+      const added = add.filter((id) => !mock.favorites.includes(id)).reverse();
+      mock.favorites = [...added, ...mock.favorites].filter((id) => !remove.includes(id));
+      return json(response, 200, { ids: mock.favorites });
+    }
+    if (pathname === '/api/v1/console/report') return void response.writeHead(204).end();
     const addon = GAMES.flatMap(({ addons }) => addons).find(
       ({ downloadPath }) => downloadPath === pathname,
     );

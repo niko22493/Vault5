@@ -64,8 +64,30 @@ accepts HTTP or HTTPS addresses ending in `.pkg`.
 
 The store asks the local ShadowMount+ API (`127.0.0.1:10101`) which games there are and in which version, and
 compares it with the newest on your server. Without ShadowMount+ it looks at the folder names in `/user/app`: it
-knows what is installed, but it can't tell you about updates. None of this leaves the console, except the game
-IDs, which are looked up on your server.
+knows what is installed, but it can't tell you about updates. The list is sent only to your server, to compare
+it with the catalogue and show it in the panel.
+
+### Play
+
+The page of an installed game has a **Play** button. The console doesn't let an app open another while it is on
+screen, so the store sends the loader [title_launcher.c](../apps/ps5-store/payloads/title_launcher.c) and
+closes; that program waits for it to finish and opens the game. It only opens `CUSA` and `PPSA` titles. If the
+console rejects it, it opens the store again, which shows the error code.
+
+Downloads stop when the store closes, so it asks first if any are in progress.
+
+### Firmware warning
+
+PS5 games state the system they need in `param.json`. If it is newer than the console's, the store says so on
+the game's page and asks before downloading. It doesn't prevent it, because an adapted game may still work.
+Many fpkgs state none, and then there is no warning. Nor is there one for PS4 games: their numbering is
+different.
+
+### Diagnostics
+
+In **Servers > Diagnostics** the store checks the server and its access, the payload loader, ShadowMount+, the
+space on each drive and whether it can write to it. It says what to do next to each failure. The result is also
+kept in the panel, in **Consoles > View console**.
 
 ### Uninstall and see the space
 
@@ -252,7 +274,11 @@ firmware and loader.
 - [ ] Saving to a USB drive (0.10.0): that the store finds it at `/mnt/usb` or `/mnt/ext`, can write to it and
       installs from there (`disks.ts`).
 - [ ] The speed limit on the console (0.10.0).
-- [ ] The sounds and the controller vibration when navigating (0.11.0).
+- [ ] **Play** (0.13.0): that `title_launcher.c` opens PS4 games, PS5 games and those mounted by ShadowMount+,
+      and that the store opens again if the console rejects one. Only tested on a computer, with a simulated
+      console.
+- [ ] The diagnostics and the firmware they show (0.13.0): that it matches the one in the PS5's **Settings**.
+- [ ] The sounds (0.13.0) and the controller vibration (0.11.0) when navigating.
 - [ ] That the store starts in the console's language (0.11.0).
 - [ ] That the console doesn't enter rest mode during a download and that system notifications show (0.8.0).
 - [ ] Installing an update and a DLC after their game.

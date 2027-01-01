@@ -45,6 +45,8 @@ export const ENGLISH: Record<string, string> = {
   'Quizá te guste': 'You might like',
   'Mejor valorados': 'Top rated',
 
+  'El firmware se escribe como 10.40.': 'Write the firmware like 10.40.',
+
   // Trabajos
   'En espera': 'Waiting',
   'En marcha': 'Running',

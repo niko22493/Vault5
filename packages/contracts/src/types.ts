@@ -62,12 +62,16 @@ export interface Addon {
   sizeBytes: number | null;
   sha256: string | null;
   integrity: IntegrityState;
+  /** Versión del sistema que pide, como «10.40», o null si no lo dice. Solo la llevan los de PS5. */
+  minFirmware: string | null;
   downloadPath: string;
   livePath: string | null;
 }
 
 export interface GameDetail extends GameSummary {
   developer: string | null;
+  /** Como en `Addon`. */
+  minFirmware: string | null;
   /** Rutas firmadas, en el orden en que se muestran. */
   screenshots: string[];
   notes: string;
@@ -175,6 +179,42 @@ export interface ConsoleJob {
   fraction: number | null;
   /** Una frase con lo que está pasando. */
   message: string;
+}
+
+export interface ConsoleDisk {
+  /** Carpeta en la que está montado, como `/data` o `/mnt/usb0`. */
+  root: string;
+  total: number;
+  free: number;
+}
+
+export interface ConsoleTitle {
+  titleId: string;
+  title: string | null;
+  version: string | null;
+  sizeBytes: number | null;
+  format: GameFormat;
+  /** El servidor tiene una versión más nueva. */
+  update: boolean;
+}
+
+/** Cómo está la consola, para verlo desde el panel. */
+export interface ConsoleInfo {
+  storeVersion: string;
+  /** Lo que la consola no dice va a null. */
+  firmware: string | null;
+  disks: ConsoleDisk[];
+  titles: ConsoleTitle[];
+}
+
+export const CHECK_STATES = ['ok', 'warning', 'error'] as const;
+export type CheckState = (typeof CHECK_STATES)[number];
+
+/** Una de las comprobaciones del diagnóstico, con sus textos ya en el idioma de la consola. */
+export interface ConsoleCheck {
+  label: string;
+  state: CheckState;
+  detail: string;
 }
 
 /** Instalación pedida desde el panel. */

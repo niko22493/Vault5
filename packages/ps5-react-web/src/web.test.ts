@@ -27,6 +27,11 @@ describe('nearest', () => {
     expect(from(0, 'left')).toBe(-1);
     expect(from(3, 'down')).toBe(-1);
   });
+  it('sigue en su fila aunque la cabecera tenga algo más cerca', () => {
+    const card = box(400, 60, 200, 360);
+    const header = box(320, 0, 150, 40);
+    expect(nearest(card, [header, box(170, 60, 200, 360)], 'left')).toBe(1);
+  });
   it('salta de una lista ancha a una columna lateral', () => {
     expect(nearest(box(0, 300, 400, 80), [box(500, 0, 300, 900)], 'right')).toBe(0);
   });

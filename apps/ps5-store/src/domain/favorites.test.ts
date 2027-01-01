@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FavoriteStore, MAX_FAVORITES } from './favorites.ts';
+import { FavoriteStore, MAX_FAVORITES, type FavoriteChanges } from './favorites.ts';
 import type { TextFiles } from './json-file.ts';
 import { Loader } from './loader.ts';
 import { MAX_TEXT_BYTES, excerpt, paragraphs, utf8Length } from './text.ts';
@@ -40,6 +40,71 @@ describe('FavoriteStore', () => {
     expect(favorites.toggle('casa', 'otro')).toBe(false);
     files.contents.set('/datos/vault5/favorites.json', '{"servers":{"casa":[1,"a",null],"b":3}}');
     expect(new FavoriteStore(files).state).toEqual({ casa: ['a'], b: [] });
+  });
+});
+
+describe('favoritos de la cuenta', () => {
+  /** Un servidor con la lista de la cuenta, que también cambian otras consolas. */
+  function account(ids: string[] = []) {
+    const requests: FavoriteChanges[] = [];
+    const server = {
+      ids,
+      requests,
+      send: async (changes: FavoriteChanges) => {
+        requests.push(changes);
+        for (const id of changes.add)
+          if (!server.ids.includes(id)) server.ids = [id, ...server.ids];
+        server.ids = server.ids.filter((id) => !changes.remove.includes(id));
+        return server.ids;
+      },
+    };
+    return server;
+  }
+
+  it('sube los que ya había en la consola y recoge los de la cuenta', async () => {
+    const files = memoryFiles();
+    files.contents.set('/datos/vault5/favorites.json', '{"servers":{"casa":["b","a"]}}');
+    const favorites = new FavoriteStore(files);
+    const server = account(['x']);
+    await favorites.sync('casa', server.send);
+    expect(server.requests).toEqual([{ add: ['a', 'b'], remove: [] }]);
+    expect(favorites.state).toEqual({ casa: ['b', 'a', 'x'] });
+    // Lo enviado no se repite, ni siquiera tras reiniciar: otra consola puede haberlo quitado.
+    server.ids = ['x'];
+    const again = new FavoriteStore(files);
+    await again.sync('casa', server.send);
+    expect(server.requests.at(-1)).toEqual({ add: [], remove: [] });
+    expect(again.state).toEqual({ casa: ['x'] });
+  });
+
+  it('sin conexión guarda los cambios y los envía después', async () => {
+    const files = memoryFiles();
+    const favorites = new FavoriteStore(files);
+    const server = account(['a', 'b']);
+    await favorites.sync('casa', server.send);
+    favorites.toggle('casa', 'a');
+    favorites.toggle('casa', 'c');
+    await favorites.sync('casa', () => Promise.reject(new Error('sin red')));
+    expect(favorites.state).toEqual({ casa: ['c', 'b'] });
+    const later = new FavoriteStore(files);
+    await later.sync('casa', server.send);
+    expect(server.requests.at(-1)).toEqual({ add: ['c'], remove: ['a'] });
+    expect(server.ids).toEqual(['c', 'b']);
+  });
+
+  it('lo que se cambia mientras responde el servidor no se pierde', async () => {
+    const favorites = new FavoriteStore(memoryFiles());
+    const server = account(['a']);
+    favorites.toggle('casa', 'b');
+    await favorites.sync('casa', async (changes) => {
+      const ids = await server.send(changes);
+      favorites.toggle('casa', 'b');
+      favorites.toggle('casa', 'c');
+      return ids;
+    });
+    expect(favorites.state).toEqual({ casa: ['c', 'a'] });
+    await favorites.sync('casa', server.send);
+    expect(server.requests.at(-1)).toEqual({ add: ['c'], remove: ['b'] });
   });
 });
 

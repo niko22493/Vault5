@@ -63,6 +63,7 @@ beforeAll(async () => {
       ] as const) {
         store.createAddon({
           ...{ ...common, gameId: game.id, kind, version, title: `Extra de ${index}` },
+          minFirmware: null,
           path: `extra-${index}-${version ?? kind}.pkg`,
         });
       }

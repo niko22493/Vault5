@@ -102,6 +102,7 @@ function addonsOf(id: string, index: number): Addon[] {
     // El segundo DLC está dañado, para ver también ese caso.
     sha256: null,
     integrity: kind === 'dlc' && number === 2 ? 'mismatch' : 'verified',
+    minFirmware: null,
     downloadPath: `/api/v1/addons/${id}-${kind}-${number}/download`,
     livePath: `/api/v1/live/0/mock/${id}-${kind}-${number}.pkg`,
   });
@@ -163,6 +164,8 @@ export const GAMES: MockGame[] = TITLES.map(([title, platform, notes = ''], inde
     // Pequeños para que la descarga completa quepa en unos segundos.
     sizeBytes: 24_000_000 + ((index * 7_919_337) % 90_000_000),
     integrity: states[index % states.length] as IntegrityState,
+    // Alguno pide un sistema más nuevo que el de la consola simulada.
+    minFirmware: platform === 'ps5' ? (index % 6 === 5 ? '15.20' : '10.40') : null,
     addedAt: `2026-${String(1 + (index % 12)).padStart(2, '0')}-${String(1 + ((index * 5) % 28)).padStart(2, '0')}T10:00:00.000Z`,
     notes,
     description: hasInfo(index)

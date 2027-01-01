@@ -20,6 +20,7 @@ import {
   screen,
   type,
 } from '../ui/theme.ts';
+import { DiagnosticsScreen } from './DiagnosticsScreen.tsx';
 import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
 import { t, tr } from '../i18n/index.ts';
 
@@ -145,6 +146,7 @@ export function ServersScreen({
   const [removing, setRemoving] = useState<ServerProfile | null>(null);
   const [entering, setEntering] = useState<FoundServer | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
   const { found, searching, search } = useDiscovery();
   const others = found.filter(
     ({ baseUrl }) => !saved.some((profile) => profile.baseUrl === baseUrl),
@@ -283,6 +285,12 @@ export function ServersScreen({
                     onPress={() => setSettingsOpen(true)}
                     onFocus={() => setFocusedId(null)}
                   />
+                  <Button
+                    icon="check"
+                    label={t`Diagnóstico`}
+                    onPress={() => setChecking(true)}
+                    onFocus={() => setFocusedId(null)}
+                  />
                 </View>
                 {adding === null ? null : (
                   <Text style={[type.body, { color: TONE[adding.tone] }]}>{adding.text}</Text>
@@ -322,6 +330,7 @@ export function ServersScreen({
           }}
         />
       )}
+      {checking ? <DiagnosticsScreen client={client} onClose={() => setChecking(false)} /> : null}
       {settingsOpen ? <StoreSettings onClose={() => setSettingsOpen(false)} /> : null}
       {removing === null ? null : (
         <ConfirmDialog

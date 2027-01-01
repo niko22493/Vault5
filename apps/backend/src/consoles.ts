@@ -14,6 +14,8 @@ export interface ConsoleStatus {
   jobs: ConsoleJob[];
   /** Instalaciones que la consola todavía no ha recogido. */
   pending: number;
+  /** Cambia cuando la consola cuenta algo nuevo de sí misma. */
+  revision: number;
 }
 
 interface Connection {
@@ -39,6 +41,7 @@ export class ConsoleHub {
    * termina mientras tanto se nota, y lo que ya estaba hecho no se cuenta otra vez.
    */
   private readonly known = new Map<string, Map<string, ConsoleJobState>>();
+  private readonly revisions = new Map<string, number>();
 
   constructor() {
     this.events.setMaxListeners(0);
@@ -85,6 +88,12 @@ export class ConsoleHub {
     this.emit(deviceId);
   }
 
+  /** Ha cambiado lo que se guarda de ella. */
+  touch(deviceId: string): void {
+    this.revisions.set(deviceId, (this.revisions.get(deviceId) ?? 0) + 1);
+    this.emit(deviceId);
+  }
+
   status(deviceId: string): ConsoleStatus {
     const connection = this.connections.get(deviceId);
     return {
@@ -92,6 +101,7 @@ export class ConsoleHub {
       connected: connection !== undefined,
       jobs: connection?.jobs ?? [],
       pending: connection?.pending.length ?? 0,
+      revision: this.revisions.get(deviceId) ?? 0,
     };
   }
 
@@ -99,6 +109,7 @@ export class ConsoleHub {
   forget(deviceId: string): void {
     this.disconnect(deviceId);
     this.known.delete(deviceId);
+    this.revisions.delete(deviceId);
   }
 
   private noteFinished(deviceId: string, jobs: ConsoleJob[]): void {

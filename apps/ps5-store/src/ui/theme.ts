@@ -11,6 +11,7 @@ export const color = {
   muted: '#a6a6ae',
   subtle: '#85858e',
   ok: '#9be8b8',
+  warning: '#f2cf8d',
   danger: '#ffa9a0',
   shade: '#000000bf',
 } as const;

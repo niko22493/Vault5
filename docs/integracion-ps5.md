@@ -65,8 +65,30 @@ fichero. Solo acepta direcciones HTTP o HTTPS que acaben en `.pkg`.
 
 La tienda pregunta a la API local de ShadowMount+ (`127.0.0.1:10101`) qué juegos hay y en qué versión, y la
 compara con la más nueva de tu servidor. Sin ShadowMount+ mira los nombres de las carpetas de `/user/app`: sabe
-qué está instalado, pero no puede avisar de actualizaciones. Nada de esto se envía fuera de la consola, salvo
-los ID de los juegos, que se consultan a tu servidor.
+qué está instalado, pero no puede avisar de actualizaciones. La lista se envía solo a tu servidor, para
+compararla con el catálogo y mostrarla en el panel.
+
+### Jugar
+
+La página de un juego instalado tiene el botón **Jugar**. La consola no deja que una aplicación abra otra
+mientras sigue en pantalla, así que la tienda envía al cargador
+[title_launcher.c](../apps/ps5-store/payloads/title_launcher.c) y se cierra; ese programa espera a que termine y
+abre el juego. Solo abre títulos `CUSA` y `PPSA`. Si la consola lo rechaza, vuelve a abrir la tienda, que
+muestra el código del error.
+
+Al cerrarse la tienda se detienen las descargas, y por eso pregunta antes si hay alguna en marcha.
+
+### Aviso de firmware
+
+Los juegos de PS5 indican en `param.json` el sistema que piden. Si es posterior al de la consola, la tienda lo
+dice en su página y pregunta antes de descargar. No lo impide, porque un juego adaptado puede funcionar igual.
+Muchos fpkg no indican ninguno, y entonces no hay aviso. Con los de PS4 tampoco: su numeración es otra.
+
+### Diagnóstico
+
+En **Servidores > Diagnóstico** la tienda comprueba el servidor y su acceso, el cargador de payloads,
+ShadowMount+, el espacio de cada disco y si puede escribir en él. Junto a cada fallo dice qué hacer. El
+resultado queda también en el panel, en **Consolas > Ver consola**.
 
 ### Desinstalar y ver el espacio
 
@@ -256,7 +278,11 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] Guardar en un disco USB (0.10.0): que la tienda lo encuentre en `/mnt/usb` o `/mnt/ext`, pueda escribir en
       él e instale desde ahí (`disks.ts`).
 - [ ] El límite de velocidad en la consola (0.10.0).
-- [ ] Los sonidos y la vibración del mando al navegar (0.11.0).
+- [ ] **Jugar** (0.13.0): que `title_launcher.c` abra juegos de PS4, de PS5 y los montados por ShadowMount+, y
+      que la tienda vuelva a abrirse si la consola rechaza uno. Solo se ha probado en el ordenador, con una
+      consola simulada.
+- [ ] El diagnóstico y el firmware que muestra (0.13.0): que coincida con el de **Ajustes** de la PS5.
+- [ ] Los sonidos (0.13.0) y la vibración del mando (0.11.0) al navegar.
 - [ ] Que la tienda se abra en el idioma de la consola (0.11.0).
 - [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
 - [ ] Instalar una actualización y un DLC después de su juego.

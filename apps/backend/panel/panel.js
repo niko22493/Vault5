@@ -148,6 +148,12 @@ const date = (iso) =>
         new Date(iso),
       );
 
+/** Como `compareVersions` del servidor: «10.40» va después de «9.60». */
+const isNewer = (a, b) => {
+  const [left, right] = [a, b].map((version) => version.split('.').map(Number));
+  return left[0] === right[0] ? left[1] > right[1] : left[0] > right[0];
+};
+
 /** Fila de una lista: título, detalles y botones. */
 const card = (title, details, ...actions) =>
   h(
@@ -884,6 +890,20 @@ async function installGame(game) {
   // De las actualizaciones basta con la más nueva, que es la primera.
   const unusable = ({ missing, integrity }) => missing || integrity === 'mismatch';
   const newest = game.addons.find((addon) => addon.kind === 'update' && !unusable(addon));
+  const files = new Map([game, ...game.addons].map((file) => [file.id, file]));
+  const warning = h('p', { class: 'warning', role: 'status' });
+  /** El paquete más exigente de los marcados, comparado con la consola elegida. */
+  const checkFirmware = (data) => {
+    const firmware = consoles.get(data.get('device'))?.info?.firmware;
+    const required = [...(data.has('game') ? [game.id] : []), ...data.getAll('addon')]
+      .map((id) => files.get(id).minFirmware)
+      .filter(Boolean)
+      .reduce((highest, item) => (highest && isNewer(highest, item) ? highest : item), null);
+    warning.textContent =
+      firmware && required && isNewer(required, firmware)
+        ? t`Pide el firmware ${required} y esa consola tiene el ${firmware}. Si no está adaptado, se instalará pero no se abrirá.`
+        : '';
+  };
   const option = (name, value, label, file, checked) => {
     const broken = unusable(file);
     return h(
@@ -894,31 +914,32 @@ async function installGame(game) {
       broken ? fileState(file) : null,
     );
   };
-  openDialog(
-    t`Instalar ${game.title}`,
-    form(
-      t`Instalar`,
-      async (data) => {
-        const id = data.get('device');
-        await api('POST', `/devices/${id}/installs`, {
-          gameId: game.id,
-          game: data.has('game'),
-          addonIds: data.getAll('addon'),
-        });
-        closeDialog();
-        toast(t`Enviado a ${consoles.get(id).name}. Síguelo en Consolas.`);
-      },
-      select(
-        t`Consola`,
-        'device',
-        online.map(({ id, name, username }) => [id, username ? t`${name}, de ${username}` : name]),
-      ),
-      option('game', 'on', t`Juego`, game, true),
-      ...game.addons.map((addon) =>
-        option('addon', addon.id, addonName(addon), addon, addon === newest),
-      ),
+  const chooser = form(
+    t`Instalar`,
+    async (data) => {
+      const id = data.get('device');
+      await api('POST', `/devices/${id}/installs`, {
+        gameId: game.id,
+        game: data.has('game'),
+        addonIds: data.getAll('addon'),
+      });
+      closeDialog();
+      toast(t`Enviado a ${consoles.get(id).name}. Síguelo en Consolas.`);
+    },
+    select(
+      t`Consola`,
+      'device',
+      online.map(({ id, name, username }) => [id, username ? t`${name}, de ${username}` : name]),
     ),
+    option('game', 'on', t`Juego`, game, true),
+    ...game.addons.map((addon) =>
+      option('addon', addon.id, addonName(addon), addon, addon === newest),
+    ),
+    warning,
   );
+  chooser.addEventListener('change', () => checkFirmware(new FormData(chooser)));
+  checkFirmware(new FormData(chooser));
+  openDialog(t`Instalar ${game.title}`, chooser);
 }
 
 function gameForm(game) {
@@ -972,6 +993,12 @@ function gameForm(game) {
       ),
       field('ID', 'titleId', { value: game.titleId, maxlength: 9 }),
       field(t`Versión`, 'version', { value: game.version, maxlength: 20 }),
+      field(
+        t`Firmware mínimo`,
+        'minFirmware',
+        { value: game.minFirmware, pattern: '\\d{1,2}\\.\\d{2}', placeholder: '10.40' },
+        t`Se lee de los juegos de PS5. La consola avisa si el suyo es anterior.`,
+      ),
       area(t`Descripción`, 'description', 1000),
       area(t`Notas`, 'notes', 5000),
       h(
@@ -1353,9 +1380,10 @@ async function loadConsoles() {
 }
 
 /** Lo que cambia la estructura de la ficha de una consola, no solo el avance. */
-const shownState = ({ connected, pending, jobs }) =>
+const shownState = ({ connected, pending, jobs, revision }) =>
   JSON.stringify([
     connected,
+    revision,
     pending > 0,
     jobs.map(({ id, state, fraction }) => [id, state, fraction === null]),
   ]);
@@ -1375,6 +1403,184 @@ const consoleJob = (job) =>
       ? null
       : h('progress', { max: 1, value: job.fraction, 'aria-label': job.title }),
   );
+
+const consoleState = (device) =>
+  h(
+    'p',
+    { class: device.connected ? 'good' : '' },
+    device.connected
+      ? t`Conectada`
+      : device.lastSeenAt === null
+        ? t`Sin conexión. Todavía no se ha usado.`
+        : t`Sin conexión. Último uso: ${date(device.lastSeenAt)}.`,
+  );
+
+/** Las tiendas anteriores a la 0.13 no cuentan nada de la consola. */
+const consoleSystem = ({ firmware, storeVersion }) =>
+  firmware === null ? t`Vault5 ${storeVersion}.` : t`Firmware ${firmware}, Vault5 ${storeVersion}.`;
+
+const pendingUpdates = (titles) => titles.filter(({ update }) => update).length;
+
+const installedCount = (titles) => {
+  const updates = pendingUpdates(titles);
+  const games = titles.length === 1 ? t`1 juego instalado` : t`${titles.length} juegos instalados`;
+  return updates === 0 ? `${games}.` : t`${games}, ${updates} con actualización.`;
+};
+
+const pendingInstalls = (device) =>
+  device.pending > 0
+    ? h('p', {}, t`Esperando a que la consola recoja lo que le has mandado.`)
+    : null;
+
+const consoleJobs = (device) =>
+  device.jobs.length > 0 ? h('div', { class: 'stack jobs' }, device.jobs.map(consoleJob)) : null;
+
+function diskName(root) {
+  if (root === '/data') return t`Almacenamiento interno`;
+  const number = Number(root.slice(-1)) + 1;
+  const name = root.startsWith('/mnt/usb') ? t`Disco USB` : t`Almacenamiento ampliado`;
+  return number === 1 ? name : `${name} ${number}`;
+}
+
+const CHECKS = {
+  ok: [t`Bien`, 'good'],
+  warning: [t`Revisar`, 'warning'],
+  error: [t`Falla`, 'bad'],
+};
+
+const reportSection = (report) =>
+  h(
+    'section',
+    { class: 'section' },
+    h('h3', {}, t`Diagnóstico`),
+    report === null
+      ? h(
+          'p',
+          { class: 'hint' },
+          t`En la consola, entra en Servidores y pulsa Diagnóstico. El resultado aparecerá aquí.`,
+        )
+      : h('p', { class: 'hint' }, t`Hecho: ${date(report.at)}.`),
+    report === null
+      ? null
+      : h(
+          'dl',
+          { class: 'checks' },
+          report.checks.map(({ label, state, detail }) =>
+            h(
+              'div',
+              {},
+              h('dt', {}, label, h('span', { class: CHECKS[state][1] }, CHECKS[state][0])),
+              h('dd', {}, detail),
+            ),
+          ),
+        ),
+  );
+
+const titleRow = (item) =>
+  h(
+    'tr',
+    {},
+    h(
+      'td',
+      {},
+      item.gameId === null
+        ? (item.title ?? item.titleId)
+        : h('a', { href: `#juego/${item.gameId}` }, item.title ?? item.titleId),
+      h('small', {}, item.titleId),
+    ),
+    h('td', {}, item.version ?? ''),
+    h('td', {}, item.sizeBytes === null ? '' : size(item.sizeBytes)),
+    h('td', { class: item.update ? 'good' : '' }, item.update ? t`Hay una versión nueva` : ''),
+  );
+
+/** Una consola con todo lo que ha contado: se guarda, así que se ve aunque esté apagada. */
+async function deviceView(id) {
+  await loadConsoles();
+  const device = consoles.get(id);
+  if (!device) throw new Error(t`Esa consola ya no está conectada a este servidor.`);
+  const { info } = device;
+  const titles = [...(info?.titles ?? [])].sort(
+    (a, b) =>
+      b.update - a.update || (a.title ?? a.titleId).localeCompare(b.title ?? b.titleId, language),
+  );
+  return [
+    h(
+      'div',
+      { class: 'bar' },
+      h('h2', {}, device.name),
+      h('a', { href: '#consolas' }, t`Todas las consolas`),
+    ),
+    h(
+      'section',
+      { class: 'section' },
+      consoleState(device),
+      info && h('p', {}, consoleSystem(info)),
+      pendingInstalls(device),
+      consoleJobs(device),
+    ),
+    info === null
+      ? h(
+          'p',
+          { class: 'hint' },
+          t`Aún no ha contado qué tiene. Hace falta la versión 0.13.0 de la tienda, abierta unos segundos.`,
+        )
+      : null,
+    info &&
+      h(
+        'section',
+        { class: 'section' },
+        h('h3', {}, t`Espacio`),
+        info.disks.length === 0
+          ? h('p', { class: 'hint' }, t`La consola no informa de su espacio.`)
+          : h(
+              'div',
+              { class: 'measures' },
+              info.disks.map(({ root, total, free }) =>
+                measure(
+                  diskName(root),
+                  t`${size(free)} libres de ${size(total)}`,
+                  total - free,
+                  total,
+                ),
+              ),
+            ),
+      ),
+    reportSection(device.report),
+    info &&
+      h(
+        'section',
+        { class: 'section' },
+        h('h3', {}, t`Juegos instalados`),
+        h(
+          'p',
+          { class: 'hint' },
+          titles.length === 0 ? t`Ninguno, o no se sabe.` : installedCount(titles),
+        ),
+        titles.length === 0
+          ? null
+          : h(
+              'div',
+              { class: 'scroll' },
+              h(
+                'table',
+                {},
+                h(
+                  'thead',
+                  {},
+                  h(
+                    'tr',
+                    {},
+                    [t`Juego`, t`Versión`, t`Tamaño`, t`Estado`].map((name) =>
+                      h('th', { scope: 'col' }, name),
+                    ),
+                  ),
+                ),
+                h('tbody', {}, titles.map(titleRow)),
+              ),
+            ),
+      ),
+  ];
+}
 
 async function devicesView() {
   await loadConsoles();
@@ -1397,15 +1603,7 @@ async function devicesView() {
             card(
               device.name,
               [
-                h(
-                  'p',
-                  { class: device.connected ? 'good' : '' },
-                  device.connected
-                    ? t`Conectada`
-                    : device.lastSeenAt === null
-                      ? t`Sin conexión. Todavía no se ha usado.`
-                      : t`Sin conexión. Último uso: ${date(device.lastSeenAt)}.`,
-                ),
+                consoleState(device),
                 h(
                   'p',
                   {},
@@ -1416,13 +1614,31 @@ async function devicesView() {
                     .filter(Boolean)
                     .join(' '),
                 ),
-                device.pending > 0
-                  ? h('p', {}, t`Esperando a que la consola recoja lo que le has mandado.`)
+                device.info &&
+                  h(
+                    'p',
+                    {},
+                    [
+                      consoleSystem(device.info),
+                      device.info.disks[0] && t`${size(device.info.disks[0].free)} libres.`,
+                      installedCount(device.info.titles),
+                    ]
+                      .filter(Boolean)
+                      .join(' '),
+                  ),
+                device.report?.checks.some(({ state }) => state !== 'ok')
+                  ? h(
+                      'p',
+                      { class: 'warning' },
+                      t`El último diagnóstico encontró algo que revisar.`,
+                    )
                   : null,
-                device.jobs.length > 0
-                  ? h('div', { class: 'stack jobs' }, device.jobs.map(consoleJob))
-                  : null,
-              ],
+                pendingInstalls(device),
+                consoleJobs(device),
+              ].filter(Boolean),
+              button(t`Ver consola`, () => {
+                window.location.hash = `consola/${device.id}`;
+              }),
               button(
                 t`Desconectar`,
                 async () => {
@@ -2116,7 +2332,9 @@ function onConsole({ deviceId, ...status }) {
     }
   }
   if (known) Object.assign(known, status);
-  if (route().name !== 'consolas' || $('#dialog').open) return;
+  const { name, id } = route();
+  const isShown = name === 'consolas' || (name === 'consola' && id === deviceId);
+  if (!isShown || $('#dialog').open) return;
   // Si solo avanzan las barras, se mueven sin redibujar para no perder el foco.
   const sameJobs =
     known &&
@@ -2159,6 +2377,7 @@ const views = {
   cuentas: usersView,
   origenes: sourcesView,
   consolas: devicesView,
+  consola: deviceView,
   trabajos: jobsView,
   colecciones: collectionsView,
   copias: backupsView,
@@ -2188,6 +2407,8 @@ window.addEventListener('hashchange', async (event) => {
   $('#view').focus({ preventScroll: true });
 });
 
+/** La pestaña de las vistas que no tienen una propia. */
+const PARENTS = { juego: 'biblioteca', sueltos: 'biblioteca', consola: 'consolas' };
 let renders = 0;
 
 async function render() {
@@ -2195,7 +2416,7 @@ async function render() {
   const { name, id } = route();
   if (name !== 'juego' || id !== draft?.id) draft = null;
   for (const link of document.querySelectorAll('.top nav a')) {
-    const section = ['juego', 'sueltos'].includes(name) ? 'biblioteca' : name;
+    const section = PARENTS[name] ?? name;
     const selected = link.hash === `#${section}`;
     if (selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');

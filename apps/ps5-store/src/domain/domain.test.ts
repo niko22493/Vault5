@@ -191,6 +191,7 @@ const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
   year: null,
   score: null,
   developer: null,
+  minFirmware: null,
   screenshots: [],
   integrity: 'unverified',
   addedAt: '2026-01-01',
@@ -210,6 +211,7 @@ const addon = (id: string, kind: Addon['kind'], version: string | null = null): 
   sizeBytes: 10,
   sha256: null,
   integrity: 'unverified',
+  minFirmware: null,
   downloadPath: `/api/v1/addons/${id}/download`,
   livePath: `/api/v1/live/1/f/${id}.pkg`,
 });
@@ -276,7 +278,11 @@ describe('InstallQueue', () => {
     const deps: QueueDependencies = {
       files: memory.files,
       installer,
-      mounter: { checkAvailability: async () => ({ available: true }), mount: async () => {} },
+      mounter: {
+        checkAvailability: async () => ({ available: true }),
+        mount: async () => {},
+        version: async () => '1.7',
+      },
       gameFiles: async () => ({ name: 'juego', total: 0, files: [] }),
       disk: () => '/data',
       downloader: {
@@ -792,7 +798,7 @@ describe('InstallQueue', () => {
       },
     } as unknown as ApiClient;
     const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
-    const link = new ServerLink(queue, tick);
+    const link = new ServerLink(queue, tick, { read: () => null });
     const notices: string[] = [];
     link.subscribe(() => link.notice && notices.push(link.notice.text));
     const stop = link.connect(client, 'p');
@@ -808,7 +814,8 @@ describe('InstallQueue', () => {
   it('deja de preguntar a un servidor que no sabe instalar desde el panel', async () => {
     const { queue } = setup();
     const sync = vi.fn(() => Promise.reject(new AppError('NOT_FOUND', 'x')));
-    new ServerLink(queue, async () => undefined).connect({ sync } as unknown as ApiClient, 'p');
+    const link = new ServerLink(queue, async () => undefined, { read: () => null });
+    link.connect({ sync } as unknown as ApiClient, 'p');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(sync).toHaveBeenCalledTimes(1);
   });

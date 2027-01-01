@@ -8,7 +8,10 @@ import {
   Notifications,
   Power,
 } from '@ps5-react/core';
+import { firmwareOf } from '@vault5/contracts';
 import { ApiClient, type HttpRequest } from './domain/api-client.ts';
+import { InfoReader } from './domain/console-info.ts';
+import { Diagnostics } from './domain/diagnostics.ts';
 import { findServers, type FoundServer } from './domain/discovery.ts';
 import { listDisks, type Disk } from './domain/disks.ts';
 import { SystemDownloader } from './domain/downloader.ts';
@@ -22,6 +25,7 @@ import {
   type InstalledStatus,
   type InstalledTitle,
 } from './domain/installed.ts';
+import { takeLaunchFailure, type TitleLauncher } from './domain/launcher.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { InstallQueue, isFinished, jobsOfGame, type QueueJob } from './domain/queue.ts';
 import { ServerLink, type ServerNotice } from './domain/server-link.ts';
@@ -49,6 +53,15 @@ export interface Services {
   disks(): Disk[];
   /** Desinstala un juego y avisa de cómo ha ido. */
   uninstall(title: InstalledTitle): void;
+  /** Cierra la tienda y abre un juego instalado. Si no se puede, avisa. */
+  play(titleId: string): void;
+  /** Por qué no se abrió el juego con el que se cerró la tienda, o null si se abrió. */
+  launchFailure: string | null;
+  /** Pone de acuerdo los favoritos de esta consola con los de la cuenta. */
+  syncFavorites(profileId: string): void;
+  diagnostics: Diagnostics;
+  /** Versión del sistema, como «14.23», o null si la consola no la dice. */
+  firmware: string | null;
   /** Nombre con el que la consola aparece en el panel del servidor. */
   deviceName: string;
   /** La de la tienda. */
@@ -60,6 +73,7 @@ export interface Environment {
   mounter: GameMounter;
   storeInstaller: StoreInstaller;
   installedSource: InstalledSource;
+  launcher: TitleLauncher;
   deviceName: string;
   version: string;
   titleId: string;
@@ -77,16 +91,24 @@ function attempt(work: () => unknown): void {
   }
 }
 
-/** El de la consola, si la tienda lo tiene. */
-export function systemLanguage(): Language {
-  let tag: string | null = null;
-  attempt(() => (tag = DeviceInfo.get().language));
-  return languageFor(tag);
+/** Lo que la consola no dice va a null. */
+function deviceInfo(): { language: string | null; model: string | null; firmware: string | null } {
+  try {
+    const { language, model, firmware } = DeviceInfo.get();
+    return { language, model, firmware: firmwareOf(firmware) };
+  } catch {
+    return { language: null, model: null, firmware: null };
+  }
 }
+
+/** El de la consola, si la tienda lo tiene. */
+export const systemLanguage = (): Language => languageFor(deviceInfo().language);
 
 /** Une la lógica con las API de ps5-react. Lo que varía entre entornos llega de fuera. */
 export function createServices(environment: Environment): Services {
-  const { installer, storeInstaller, installedSource, deviceName, version, titleId } = environment;
+  const { installer, storeInstaller, installedSource, launcher } = environment;
+  const { deviceName, version, titleId } = environment;
+  const { model, firmware } = deviceInfo();
   const request: HttpRequest = (url, options) => Http.request(url, options);
   const settings = new SettingsStore(FileSystem);
   // Antes que ninguna pantalla: al cambiar el ajuste, se dibujan ya en el idioma nuevo.
@@ -141,15 +163,18 @@ export function createServices(environment: Environment): Services {
     }
     known = now;
   });
+  const favorites = new FavoriteStore(FileSystem);
+  const info = new InfoReader({ version, firmware, disks, installed });
+  const link = new ServerLink(queue, delay, info);
   return {
     request,
     profiles,
     queue,
-    favorites: new FavoriteStore(FileSystem),
+    favorites,
     installed,
     settings,
     canInstallLive: installer.installLive !== undefined,
-    link: new ServerLink(queue, delay),
+    link,
     discover: () => findServers((options) => LocalNetwork.broadcast(options)),
     delay,
     updater: new StoreUpdater({
@@ -172,6 +197,22 @@ export function createServices(environment: Environment): Services {
         (error: unknown) => notify(name, toAppError(error).message),
       );
     },
+    play: (id) => {
+      launcher.launch(id).catch((error: unknown) => {
+        link.show({ id: `play-${id}`, text: toAppError(error).message });
+      });
+    },
+    launchFailure: takeLaunchFailure(FileSystem),
+    syncFavorites: (profileId) => {
+      const client = clientOf(profileId);
+      if (client) void favorites.sync(profileId, (changes) => client.favorites(changes));
+    },
+    diagnostics: new Diagnostics({
+      ...{ version, model, firmware, request, files: FileSystem, disks, installed, delay },
+      loader: () => launcher.isAvailable(),
+      mounter: () => environment.mounter.version(),
+    }),
+    firmware,
     deviceName,
     version,
   };
@@ -195,14 +236,14 @@ const NONE: readonly string[] = [];
 
 /** Favoritos del servidor en uso y la función para marcarlos. */
 export function useFavorites(): { ids: readonly string[]; toggle: (gameId: string) => void } {
-  const { favorites } = useServices();
+  const { favorites, syncFavorites } = useServices();
   const { activeId } = useProfiles();
   const all = useSyncExternalStore(favorites.subscribe, () => favorites.state);
   const toggle = useCallback(
     (gameId: string) => {
-      if (activeId !== null) favorites.toggle(activeId, gameId);
+      if (activeId !== null && favorites.toggle(activeId, gameId)) syncFavorites(activeId);
     },
-    [favorites, activeId],
+    [favorites, syncFavorites, activeId],
   );
   return { ids: (activeId === null ? null : all[activeId]) ?? NONE, toggle };
 }
