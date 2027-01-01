@@ -18,6 +18,11 @@
       "source": "payloads/install_monitor.c",
       "name": "install-monitor.elf",
       "libs": ["-lkernel_sys", "-lSceUserService"]
+    },
+    {
+      "source": "payloads/title_launcher.c",
+      "name": "title-launcher.elf",
+      "libs": ["-lkernel_sys", "-lSceUserService", "-lSceSystemService"]
     }
   ]
 }

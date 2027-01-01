@@ -1,7 +1,8 @@
-import { BackHandler, FileSystem, Payloads } from '@ps5-react/core';
+import { BackHandler } from '@ps5-react/core';
 import { AppError } from '../domain/errors.ts';
 import type { StoreInstaller } from '../domain/updater.ts';
 import { t } from '../i18n/index.ts';
+import { runPayload } from './payload.ts';
 
 /** Se compila de `payloads/store_updater.c`, según el apartado `payloads` de app.json. */
 const PAYLOAD = 'store-updater.elf';
@@ -18,17 +19,7 @@ export class PayloadStoreInstaller implements StoreInstaller {
   }
 
   async install(): Promise<void> {
-    const result = Payloads.send(`${FileSystem.appDir}/${PAYLOAD}`, {
-      request: `VUP1\n${this.titleId}\n`,
-      answer: true,
-    });
-    if (!result.ok) {
-      throw new AppError(
-        'INSTALLER_UNAVAILABLE',
-        t`No hay ningún cargador de payloads activo en la consola. Inícialo y reintenta.`,
-      );
-    }
-    const answer = result.answer?.trim();
+    const answer = runPayload(PAYLOAD, `VUP1\n${this.titleId}\n`);
     if (answer === 'busy') {
       throw new AppError(
         'INSTALL_FAILED',

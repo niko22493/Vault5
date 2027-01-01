@@ -5,6 +5,7 @@ import app from '../app.json';
 import inter from './assets/Inter-Regular.ttf';
 import { App } from './App.tsx';
 import { ConsoleGames } from './installer/console-games.ts';
+import { PayloadTitleLauncher } from './installer/launcher.ts';
 import { NativePackageInstaller } from './installer/native.ts';
 import { PayloadStoreInstaller } from './installer/self.ts';
 import { createServices } from './services.ts';
@@ -24,6 +25,7 @@ const services = createServices({
   storeInstaller: new PayloadStoreInstaller(app.titleId),
   mounter: consoleGames,
   installedSource: consoleGames,
+  launcher: new PayloadTitleLauncher(app.titleId),
   deviceName: 'PS5',
   version: VERSION,
   titleId: app.titleId,

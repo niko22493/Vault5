@@ -26,6 +26,8 @@ export interface GameMounter {
   checkAvailability(): Promise<InstallerAvailability>;
   /** Espera a que aparezca el juego que se acaba de dejar en `path`. Rechaza con `AppError`. */
   mount(request: { path: string; titleId: string | null }): Promise<void>;
+  /** La del programa que monta. Rechaza si no está en marcha. */
+  version(): Promise<string>;
 }
 
 export type InstallerAvailability = { available: true } | { available: false; reason: string };

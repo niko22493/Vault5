@@ -182,6 +182,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Captura indisponível',
   ],
   Capturas: ['Screenshots', 'Captures', 'Screenshots', 'Immagini', 'Capturas'],
+  'Cargador de payloads': [
+    'Payload loader',
+    'Chargeur de payloads',
+    'Payload-Loader',
+    'Caricatore di payload',
+    'Carregador de payloads',
+  ],
   Carpeta: ['Folder', 'Dossier', 'Ordner', 'Cartella', 'Pasta'],
   Carreras: ['Racing', 'Course', 'Rennspiele', 'Corse', 'Corrida'],
   Casual: ['Casual', 'Grand public', 'Gelegenheitsspiele', 'Casual', 'Casual'],
@@ -238,6 +245,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Conectado. Vault5 {0}, {1}.',
   ],
   Conservar: ['Keep', 'Conserver', 'Behalten', 'Mantieni', 'Manter'],
+  Consola: ['Console', 'Console', 'Konsole', 'Console', 'Console'],
   Continuar: ['Continue', 'Continuer', 'Fortsetzen', 'Continua', 'Continuar'],
   'Contraseña de {0}': [
     'Password for {0}',
@@ -298,6 +306,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Scarica e installa',
     'Baixar e instalar',
   ],
+  'Descargar igualmente': [
+    'Download anyway',
+    'Télécharger quand même',
+    'Trotzdem laden',
+    'Scarica comunque',
+    'Baixar mesmo assim',
+  ],
   Descargas: ['Downloads', 'Téléchargements', 'Downloads', 'Download', 'Downloads'],
   Desconocida: ['Unknown', 'Inconnue', 'Unbekannt', 'Sconosciuta', 'Desconhecida'],
   Desconocido: ['Unknown', 'Inconnu', 'Unbekannt', 'Sconosciuto', 'Desconhecido'],
@@ -311,6 +326,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Desinstalando',
   ],
   Desinstalar: ['Uninstall', 'Désinstaller', 'Deinstallieren', 'Disinstalla', 'Desinstalar'],
+  Diagnóstico: ['Diagnostics', 'Diagnostic', 'Diagnose', 'Diagnostica', 'Diagnóstico'],
   'Dirección del servidor': [
     'Server address',
     'Adresse du serveur',
@@ -322,6 +338,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
   Discos: ['Drives', 'Disques', 'Laufwerke', 'Dischi', 'Discos'],
   Disparos: ['Shooter', 'Tir', 'Shooter', 'Sparatutto', 'Tiro'],
   Educativos: ['Educational', 'Éducatif', 'Lernspiele', 'Educativi', 'Educativos'],
+  'El cargador de payloads no ha podido abrir el juego.': [
+    "The payload loader couldn't open the game.",
+    "Le chargeur de payloads n'a pas pu ouvrir le jeu.",
+    'Der Payload-Loader konnte das Spiel nicht öffnen.',
+    'Il caricatore di payload non è riuscito ad aprire il gioco.',
+    'O carregador de payloads não conseguiu abrir o jogo.',
+  ],
   'El código ha caducado o se ha rechazado.': [
     'The code has expired or was rejected.',
     'Le code a expiré ou a été refusé.',
@@ -400,12 +423,26 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'La porta deve essere tra 1 e 65535.',
     'A porta deve estar entre 1 e 65535.',
   ],
+  'El resultado está también en el panel del servidor, en Consolas.': [
+    "The result is also in the server's panel, under Consoles.",
+    'Le résultat est aussi dans le panneau du serveur, sous Consoles.',
+    'Das Ergebnis steht auch im Panel des Servers unter Konsolen.',
+    'Il risultato è anche nel pannello del server, in Console.',
+    'O resultado também está no painel do servidor, em Consoles.',
+  ],
   'El servidor de este juego ya no está guardado.': [
     "This game's server is no longer saved.",
     "Le serveur de ce jeu n'est plus enregistré.",
     'Der Server dieses Spiels ist nicht mehr gespeichert.',
     'Il server di questo gioco non è più salvato.',
     'O servidor deste jogo não está mais salvo.',
+  ],
+  'El servidor es anterior a la 0.13.0 y no guarda el resultado.': [
+    "The server is older than 0.13.0 and doesn't keep the result.",
+    'Le serveur est antérieur à la 0.13.0 et ne garde pas le résultat.',
+    'Der Server ist älter als 0.13.0 und speichert das Ergebnis nicht.',
+    'Il server è precedente alla 0.13.0 e non conserva il risultato.',
+    'O servidor é anterior à 0.13.0 e não guarda o resultado.',
   ],
   'El servidor no ha enviado todos los ficheros del juego.': [
     "The server didn't send all the game's files.",
@@ -506,6 +543,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Trovati nella tua rete',
     'Encontrados na sua rede',
   ],
+  Entendido: ['Got it', 'Compris', 'Verstanden', 'Ho capito', 'Entendi'],
   Entrando: ['Signing in', 'Connexion', 'Anmeldung läuft', 'Accesso in corso', 'Entrando'],
   'Entrar en {0}': [
     'Sign in to {0}',
@@ -614,6 +652,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
   Favorito: ['Favourite', 'Favori', 'Favorit', 'Preferito', 'Favorito'],
   Favoritos: ['Favourites', 'Favoris', 'Favoriten', 'Preferiti', 'Favoritos'],
   Fiesta: ['Party', 'Fête', 'Party', 'Party game', 'Festa'],
+  'Firmware mínimo': [
+    'Minimum firmware',
+    'Firmware minimum',
+    'Mindest-Firmware',
+    'Firmware minimo',
+    'Firmware mínimo',
+  ],
   Formato: ['Format', 'Format', 'Format', 'Formato', 'Formato'],
   'Fuera de la red local hace falta HTTPS.': [
     'HTTPS is required outside the local network.',
@@ -651,6 +696,21 @@ export const MESSAGES: Record<string, readonly string[]> = {
     "C'è qualcosa a quell'indirizzo, ma non è un server Vault5.",
     'Há algo nesse endereço, mas não é um servidor Vault5.',
   ],
+  'Hay algo que revisar.': [
+    'Something needs attention.',
+    'Quelque chose est à vérifier.',
+    'Etwas muss überprüft werden.',
+    "C'è qualcosa da controllare.",
+    'Há algo para verificar.',
+  ],
+  'Hay descargas en marcha. Se detienen al cerrar la tienda y siguen donde estaban cuando la vuelvas a abrir.':
+    [
+      'Downloads are in progress. They stop when the store closes and pick up where they left off when you open it again.',
+      "Des téléchargements sont en cours. Ils s'arrêtent à la fermeture de la boutique et reprennent là où ils en étaient à la réouverture.",
+      'Es laufen Downloads. Sie halten an, wenn der Store geschlossen wird, und gehen beim nächsten Öffnen dort weiter, wo sie waren.',
+      'Ci sono download in corso. Si fermano alla chiusura dello store e riprendono da dove erano quando lo riapri.',
+      'Há downloads em andamento. Eles param quando a loja é fechada e continuam de onde estavam quando você a abrir de novo.',
+    ],
   'Hay una actualización de {0}': [
     'Update available for {0}',
     'Mise à jour disponible pour {0}',
@@ -723,6 +783,14 @@ export const MESSAGES: Record<string, readonly string[]> = {
   Integridad: ['Integrity', 'Intégrité', 'Integrität', 'Integrità', 'Integridade'],
   Juego: ['Game', 'Jeu', 'Spiel', 'Gioco', 'Jogo'],
   'Juegos de rol': ['Role-playing', 'Jeu de rôle', 'Rollenspiele', 'Giochi di ruolo', 'RPG'],
+  'Juegos instalados': [
+    'Installed games',
+    'Jeux installés',
+    'Installierte Spiele',
+    'Giochi installati',
+    'Jogos instalados',
+  ],
+  Jugar: ['Play', 'Jouer', 'Spielen', 'Gioca', 'Jogar'],
   'La actualización anterior sigue en marcha. Espera unos minutos y reintenta.': [
     'The previous update is still running. Wait a few minutes and try again.',
     'La mise à jour précédente est toujours en cours. Attendez quelques minutes et réessayez.',
@@ -758,6 +826,21 @@ export const MESSAGES: Record<string, readonly string[]> = {
     "La console non ha confermato l'installazione{0}. Controlla nei suoi download se è ancora in corso.",
     'O console não confirmou a instalação{0}. Veja nos downloads dele se ela continua.',
   ],
+  'La consola no dice qué firmware tiene.': [
+    "The console doesn't say which firmware it has.",
+    "La console n'indique pas son firmware.",
+    'Die Konsole gibt ihre Firmware nicht an.',
+    'La console non indica il suo firmware.',
+    'O console não informa qual firmware tem.',
+  ],
+  'La consola no ha abierto {0} (0x{1}). Prueba desde el menú de la PS5: allí se explica el motivo.':
+    [
+      "The console didn't open {0} (0x{1}). Try from the PS5 menu: it explains the reason there.",
+      "La console n'a pas ouvert {0} (0x{1}). Essayez depuis le menu de la PS5 : la raison y est expliquée.",
+      'Die Konsole hat {0} nicht geöffnet (0x{1}). Versuche es im PS5-Menü: Dort wird der Grund genannt.',
+      'La console non ha aperto {0} (0x{1}). Prova dal menu della PS5: lì viene spiegato il motivo.',
+      'O console não abriu {0} (0x{1}). Tente pelo menu do PS5: lá o motivo é explicado.',
+    ],
   'La consola no ha terminado de desinstalarlo.': [
     "The console hasn't finished uninstalling it.",
     "La console n'a pas fini de le désinstaller.",
@@ -886,6 +969,14 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'As versões não são compatíveis. Atualize o aplicativo do console.',
   ],
   Listo: ['Done', 'Terminé', 'Fertig', 'Fatto', 'Pronto'],
+  'Lo que has elegido pide el firmware {0} y esta consola tiene el {1}. Si no está adaptado, se instalará pero no se abrirá.':
+    [
+      "What you chose needs firmware {0} and this console has {1}. Unless it has been adapted, it will install but won't open.",
+      "Votre sélection demande le firmware {0} et cette console a le {1}. Si elle n'est pas adaptée, elle s'installera mais ne s'ouvrira pas.",
+      'Deine Auswahl verlangt Firmware {0}, diese Konsole hat {1}. Ohne Anpassung wird sie installiert, aber nicht geöffnet.',
+      'Quello che hai scelto richiede il firmware {0} e questa console ha il {1}. Se non è adattato, si installerà ma non si aprirà.',
+      'O que você escolheu pede o firmware {0} e este console tem o {1}. Se não estiver adaptado, será instalado mas não abrirá.',
+    ],
   Lucha: ['Fighting', 'Combat', 'Kampfspiele', 'Combattimento', 'Luta'],
   Límite: ['Limit', 'Limite', 'Limit', 'Limite', 'Limite'],
   'Límite de velocidad': [
@@ -929,6 +1020,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Nenhum jogo encontrado',
   ],
   No: ['No', 'Non', 'Nein', 'No', 'Não'],
+  'No descargar': [
+    "Don't download",
+    'Ne pas télécharger',
+    'Nicht laden',
+    'Non scaricare',
+    'Não baixar',
+  ],
   'No hay descargas': [
     'No downloads',
     'Aucun téléchargement',
@@ -978,12 +1076,48 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Nessun caricatore di payload attivo sulla console. Avvialo e riprova.',
     'Nenhum carregador de payloads ativo no console. Inicie-o e tente de novo.',
   ],
+  'No hay ningún servidor en uso. Elige uno en Servidores.': [
+    'No server is in use. Choose one under Servers.',
+    "Aucun serveur n'est utilisé. Choisissez-en un dans Serveurs.",
+    'Es wird kein Server verwendet. Wähle einen unter Server.',
+    'Nessun server in uso. Scegline uno in Server.',
+    'Nenhum servidor em uso. Escolha um em Servidores.',
+  ],
+  'No responde. Sin él no se pueden instalar ni abrir juegos, ni actualizar la tienda. Inícialo y repite la prueba.':
+    [
+      "Not responding. Without it, games can't be installed or opened and the store can't be updated. Start it and run the check again.",
+      'Ne répond pas. Sans lui, impossible d’installer ou d’ouvrir des jeux, ni de mettre à jour la boutique. Lancez-le et recommencez.',
+      'Antwortet nicht. Ohne ihn lassen sich keine Spiele installieren oder öffnen und der Store nicht aktualisieren. Starte ihn und wiederhole die Prüfung.',
+      'Non risponde. Senza, non si possono installare né aprire giochi, né aggiornare lo store. Avvialo e ripeti la prova.',
+      'Não responde. Sem ele não é possível instalar nem abrir jogos, nem atualizar a loja. Inicie-o e repita o teste.',
+    ],
+  'No responde. Sin él no se pueden montar imágenes y carpetas, ni desinstalar juegos.': [
+    "Not responding. Without it, images and folders can't be mounted and games can't be uninstalled.",
+    'Ne répond pas. Sans lui, impossible de monter des images et des dossiers, ni de désinstaller des jeux.',
+    'Antwortet nicht. Ohne es lassen sich keine Images und Ordner einbinden und keine Spiele deinstallieren.',
+    'Non risponde. Senza, non si possono montare immagini e cartelle, né disinstallare giochi.',
+    'Não responde. Sem ele não é possível montar imagens e pastas, nem desinstalar jogos.',
+  ],
+  'No se ha abierto el juego': [
+    "The game didn't open",
+    "Le jeu ne s'est pas ouvert",
+    'Das Spiel wurde nicht geöffnet',
+    'Il gioco non si è aperto',
+    'O jogo não abriu',
+  ],
   'No se ha encontrado ningún servidor en tu red': [
     'No servers found on your network',
     'Aucun serveur trouvé sur votre réseau',
     'Kein Server in deinem Netzwerk gefunden',
     'Nessun server trovato nella tua rete',
     'Nenhum servidor encontrado na sua rede',
+  ],
+  'No se ha podido enviar el resultado al servidor.': [
+    "The result couldn't be sent to the server.",
+    "Le résultat n'a pas pu être envoyé au serveur.",
+    'Das Ergebnis konnte nicht an den Server gesendet werden.',
+    'Non è stato possibile inviare il risultato al server.',
+    'Não foi possível enviar o resultado ao servidor.',
   ],
   'No se pudo abrir Descubrir': [
     "Couldn't open Discover",
@@ -1034,6 +1168,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Impossibile connettersi al server. Controlla che sia acceso e nella stessa rete.',
     'Não foi possível conectar ao servidor. Verifique se ele está ligado e na mesma rede.',
   ],
+  'No se puede saber qué hay instalado. Hace falta ShadowMount+ en marcha.': [
+    "Can't tell what is installed. ShadowMount+ needs to be running.",
+    'Impossible de savoir ce qui est installé. ShadowMount+ doit être lancé.',
+    'Es lässt sich nicht feststellen, was installiert ist. ShadowMount+ muss laufen.',
+    'Impossibile sapere cosa è installato. ShadowMount+ deve essere in esecuzione.',
+    'Não é possível saber o que está instalado. O ShadowMount+ precisa estar em execução.',
+  ],
   'O abre {0}/admin y escribe': [
     'Or open {0}/admin and enter',
     'Ou ouvrez {0}/admin et saisissez',
@@ -1076,6 +1217,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
       'Para usá-lo de novo você terá que entrar com a sua conta. No painel do servidor também dá para desconectar este console.',
     ],
   Pausar: ['Pause', 'Suspendre', 'Pausieren', 'Pausa', 'Pausar'],
+  'Pide el firmware {0} y esta consola tiene el {1}.': [
+    'Needs firmware {0} and this console has {1}.',
+    'Demande le firmware {0} et cette console a le {1}.',
+    'Verlangt Firmware {0}, diese Konsole hat {1}.',
+    'Richiede il firmware {0} e questa console ha il {1}.',
+    'Pede o firmware {0} e este console tem o {1}.',
+  ],
   Plataforma: ['Platform', 'Plateforme', 'Plattform', 'Piattaforma', 'Plataforma'],
   Plataformas: ['Platformer', 'Plateforme', 'Jump-’n’-Run', 'Platform', 'Plataforma'],
   Preparando: ['Preparing', 'Préparation', 'Wird vorbereitet', 'Preparazione', 'Preparando'],
@@ -1106,6 +1254,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Verbindung testen',
     'Prova connessione',
     'Testar conexão',
+  ],
+  'Puede que no funcione en esta consola': [
+    'It may not work on this console',
+    'Cela pourrait ne pas fonctionner sur cette console',
+    'Funktioniert auf dieser Konsole vielleicht nicht',
+    'Potrebbe non funzionare su questa console',
+    'Pode não funcionar neste console',
   ],
   'Pulsa Cuadrado sobre cualquier juego para guardarlo aquí.': [
     'Press Square on any game to save it here.',
@@ -1139,6 +1294,14 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Talvez você goste',
   ],
   Reintentar: ['Try again', 'Réessayer', 'Erneut versuchen', 'Riprova', 'Tentar de novo'],
+  Repetir: ['Run again', 'Recommencer', 'Wiederholen', 'Ripeti', 'Repetir'],
+  'Responde y ejecuta los programas de la tienda.': [
+    "It responds and runs the store's programs.",
+    'Il répond et exécute les programmes de la boutique.',
+    'Antwortet und führt die Programme des Stores aus.',
+    'Risponde ed esegue i programmi dello store.',
+    'Responde e executa os programas da loja.',
+  ],
   Rol: ['RPG', 'RPG', 'RPG', 'GDR', 'RPG'],
   'Se borrará lo que ya se ha descargado.': [
     'What has already been downloaded will be deleted.',
@@ -1179,6 +1342,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Continua a scaricare',
     'Continuar baixando',
   ],
+  Servidor: ['Server', 'Serveur', 'Server', 'Server', 'Servidor'],
   Servidores: ['Servers', 'Serveurs', 'Server', 'Server', 'Servidores'],
   'ShadowMount+ no ha podido borrar {0}.': [
     "ShadowMount+ couldn't delete {0}.",
@@ -1276,6 +1440,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Non ci sono ancora giochi',
     'Ainda não há jogos',
   ],
+  'Todo funciona.': [
+    'Everything works.',
+    'Tout fonctionne.',
+    'Alles funktioniert.',
+    'Funziona tutto.',
+    'Tudo funciona.',
+  ],
   Todos: ['All', 'Tous', 'Alle', 'Tutti', 'Todos'],
   Título: ['Title', 'Titre', 'Titel', 'Titolo', 'Título'],
   'Título o ID': ['Title or ID', 'Titre ou ID', 'Titel oder ID', 'Titolo o ID', 'Título ou ID'],
@@ -1352,6 +1523,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Puoi già giocare. La console sta finendo di copiare: {0}',
     'Você já pode jogar. O console está terminando de copiar: {0}',
   ],
+  'Ya se está abriendo otro juego. Espera un momento.': [
+    'Another game is already opening. Wait a moment.',
+    "Un autre jeu est déjà en cours d'ouverture. Patientez un instant.",
+    'Es wird bereits ein anderes Spiel geöffnet. Warte einen Moment.',
+    'Si sta già aprendo un altro gioco. Attendi un momento.',
+    'Outro jogo já está sendo aberto. Espere um momento.',
+  ],
   actualizaciones: ['updates', 'mises à jour', 'Updates', 'aggiornamenti', 'atualizações'],
   actualización: ['update', 'mise à jour', 'Update', 'aggiornamento', 'atualização'],
   'ene feb mar abr may jun jul ago sep oct nov dic': [
@@ -1361,6 +1539,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'gen feb mar apr mag giu lug ago set ott nov dic',
     'jan. fev. mar. abr. mai. jun. jul. ago. set. out. nov. dez.',
   ],
+  'firmware {0}': ['firmware {0}', 'firmware {0}', 'Firmware {0}', 'firmware {0}', 'firmware {0}'],
   juego: ['game', 'jeu', 'Spiel', 'gioco', 'jogo'],
   juegos: ['games', 'jeux', 'Spiele', 'giochi', 'jogos'],
   'menos de un minuto': [
@@ -1386,6 +1565,49 @@ export const MESSAGES: Record<string, readonly string[]> = {
     '{0} von {1} frei',
     '{0} liberi su {1}',
     '{0} livres de {1}',
+  ],
+  '{0} tiene la versión {1}, anterior a esta tienda. Actualízalo para usarlo todo.': [
+    '{0} has version {1}, older than this store. Update it to use everything.',
+    '{0} a la version {1}, antérieure à cette boutique. Mettez-le à jour pour tout utiliser.',
+    '{0} hat Version {1}, älter als dieser Store. Aktualisiere ihn, um alles zu nutzen.',
+    '{0} ha la versione {1}, precedente a questo store. Aggiornalo per usare tutto.',
+    '{0} tem a versão {1}, anterior a esta loja. Atualize-o para usar tudo.',
+  ],
+  '{0}, versión {1}. Responde en {2} ms.': [
+    '{0}, version {1}. Responds in {2} ms.',
+    '{0}, version {1}. Répond en {2} ms.',
+    '{0}, Version {1}. Antwortet in {2} ms.',
+    '{0}, versione {1}. Risponde in {2} ms.',
+    '{0}, versão {1}. Responde em {2} ms.',
+  ],
+  '{0}, pide el firmware {1}': [
+    '{0}, needs firmware {1}',
+    '{0}, demande le firmware {1}',
+    '{0}, verlangt Firmware {1}',
+    '{0}, richiede il firmware {1}',
+    '{0}, pede o firmware {1}',
+  ],
+  '{0}, {1} con actualización.': [
+    '{0}, {1} with an update.',
+    '{0}, {1} avec une mise à jour.',
+    '{0}, {1} mit Update.',
+    '{0}, {1} con aggiornamento.',
+    '{0}, {1} com atualização.',
+  ],
+  '{0}. No se puede escribir: comprueba que el exploit está activo y que el disco no es de solo lectura.':
+    [
+      "{0}. Can't write to it: check that the exploit is active and the drive isn't read-only.",
+      "{0}. Écriture impossible : vérifiez que l'exploit est actif et que le disque n'est pas en lecture seule.",
+      '{0}. Schreiben nicht möglich: Prüfe, ob der Exploit aktiv und das Laufwerk nicht schreibgeschützt ist.',
+      "{0}. Impossibile scrivere: controlla che l'exploit sia attivo e che il disco non sia in sola lettura.",
+      '{0}. Não é possível gravar: verifique se o exploit está ativo e se o disco não é somente leitura.',
+    ],
+  '{0}. Queda poco espacio.': [
+    '{0}. Running low on space.',
+    "{0}. Il reste peu d'espace.",
+    '{0}. Wenig Speicherplatz übrig.',
+    '{0}. Lo spazio sta finendo.',
+    '{0}. Resta pouco espaço.',
   ],
   '{0}: no conectado': [
     '{0}: not connected',
@@ -1416,6 +1638,7 @@ export const MESSAGES: Record<string, readonly string[]> = {
     '{0}: {1} livres',
   ],
   '«{0}»': ['“{0}”', '« {0} »', '„{0}“', '«{0}»', '“{0}”'],
+  '¿Abrir {0}?': ['Open {0}?', 'Ouvrir {0} ?', '{0} öffnen?', 'Aprire {0}?', 'Abrir {0}?'],
   '¿Cancelar {0}?': [
     'Cancel {0}?',
     'Annuler {0} ?',

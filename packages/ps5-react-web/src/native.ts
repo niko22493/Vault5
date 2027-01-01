@@ -385,7 +385,11 @@ export const Controller = {
 
 export const DeviceInfo = {
   /** Solo lo que usa la tienda. */
-  get: (): { language: string | null } => ({ language: navigator.language }),
+  get: (): { language: string | null; model: string | null; firmware: string | null } => ({
+    language: navigator.language,
+    model: 'CFI-2016A',
+    firmware: '14.230.001',
+  }),
 };
 
 // --- Notifications y Power ---

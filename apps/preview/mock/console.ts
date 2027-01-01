@@ -62,6 +62,10 @@ export class MockConsole implements InstalledSource, GameMounter {
     );
   }
 
+  version(): Promise<string> {
+    return this.mode === 'none' ? Promise.reject(new Error('apagado')) : Promise.resolve('1.7');
+  }
+
   async mount({ path, titleId }: { path: string; titleId: string | null }): Promise<void> {
     await wait(2500);
     const game = GAMES.find((item) => item.titleId === titleId);

@@ -1,6 +1,7 @@
 import { compareVersions, type GameDetail } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
 import { useState } from 'react';
+import { needsNewer } from '../domain/firmware.ts';
 import { formatBytes } from '../domain/format.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
 import { addonLabel, isFinished, type QueueJob, type Selection } from '../domain/queue.ts';
@@ -71,17 +72,26 @@ export function InstallDialog(props: {
   status: InstalledStatus | null;
   /** Los de este juego. */
   jobs: QueueJob[];
+  /** El de la consola, si se sabe. */
+  firmware: string | null;
   onInstall: (selection: Selection) => void;
   onClose: () => void;
 }) {
   const { game, status, jobs } = props;
   const files = [
-    { id: game.id, label: t`Juego`, sizeBytes: game.sizeBytes, broken: false },
+    {
+      id: game.id,
+      label: t`Juego`,
+      sizeBytes: game.sizeBytes,
+      broken: false,
+      minFirmware: game.minFirmware,
+    },
     ...game.addons.map((addon) => ({
       id: addon.id,
       label: addon.kind === 'dlc' ? `DLC: ${addonLabel(addon)}` : addonLabel(addon),
       sizeBytes: addon.sizeBytes,
       broken: addon.integrity === 'mismatch',
+      minFirmware: addon.minFirmware,
     })),
   ];
   const stateOf = (id: string) => jobs.find((job) => job.id.endsWith(`:${id}`));
@@ -115,11 +125,17 @@ export function InstallDialog(props: {
         }}
       >
         <View style={{ padding: BLEED, gap: ROW_GAP }}>
-          {files.map(({ id, label, sizeBytes, broken }, index) => (
+          {files.map(({ id, label, sizeBytes, broken, minFirmware }, index) => (
             <Option
               key={id}
               label={label}
-              detail={broken ? t`El hash no coincide` : detail(id, sizeBytes)}
+              detail={
+                broken
+                  ? t`El hash no coincide`
+                  : needsNewer(minFirmware, props.firmware)
+                    ? t`${detail(id, sizeBytes)}, pide el firmware ${minFirmware}`
+                    : detail(id, sizeBytes)
+              }
               broken={broken}
               checked={chosen.includes(id)}
               autoFocus={index === 0}

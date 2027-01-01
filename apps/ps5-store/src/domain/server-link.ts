@@ -1,5 +1,6 @@
 import type { ConsoleJob, InstallRequest } from '@vault5/contracts';
 import type { ApiClient } from './api-client.ts';
+import type { InfoReader, InfoReading } from './console-info.ts';
 import { toAppError } from './errors.ts';
 import { jobFraction, jobName, jobText } from './job-text.ts';
 import { isFinished, type InstallQueue } from './queue.ts';
@@ -19,18 +20,24 @@ export interface ServerNotice {
 }
 
 /**
- * Mantiene al día el panel del servidor: le cuenta cómo van las descargas y pone en cola lo que se
- * pida desde allí. Pregunta la consola porque el servidor no puede abrir una conexión hacia ella.
+ * Mantiene al día el panel del servidor: le cuenta cómo van las descargas y qué hay en la consola, y
+ * pone en cola lo que se pida desde allí. Pregunta la consola porque el servidor no puede abrir una conexión hacia ella.
  */
 export class ServerLink {
   private readonly queue: InstallQueue;
   private readonly delay: (ms: number) => Promise<void>;
+  private readonly info: Pick<InfoReader, 'read'>;
   private readonly listeners = new Set<() => void>();
   private current: ServerNotice | null = null;
 
-  constructor(queue: InstallQueue, delay: (ms: number) => Promise<void>) {
+  constructor(
+    queue: InstallQueue,
+    delay: (ms: number) => Promise<void>,
+    info: Pick<InfoReader, 'read'>,
+  ) {
     this.queue = queue;
     this.delay = delay;
+    this.info = info;
   }
 
   get notice(): ServerNotice | null {
@@ -58,10 +65,13 @@ export class ServerLink {
   ): Promise<void> {
     /** Atendidas, pero el servidor aún no sabe que han llegado. */
     let received: string[] = [];
+    let last: InfoReading | null = null;
     while (connection.open) {
       let wait: number;
       try {
-        const installs = await client.sync(this.report(profileId), received);
+        const reading = this.info.read(last);
+        const installs = await client.sync(this.report(profileId), received, reading?.info);
+        last = reading ?? last;
         received = [];
         for (const install of installs) {
           if (!connection.open) return;

@@ -3,10 +3,11 @@ import { MOCK_PORT, MOCK_REPLY, MOCK_TOKEN, MOCK_UPDATE_VERSION } from '../mock/
 import { MockConsole } from '../mock/console.ts';
 import { Preview } from './Preview.tsx';
 import './preview.css';
-import { FileSystem } from '@ps5-react/core';
+import { FileSystem, Notifications } from '@ps5-react/core';
 import { simulation } from '@ps5-react/core/preview';
 import app from '../../ps5-store/app.json';
 import { AppError } from '../../ps5-store/src/domain/errors.ts';
+import { LAUNCH_RESULT } from '../../ps5-store/src/domain/launcher.ts';
 import { UPDATE_RESULT } from '../../ps5-store/src/domain/updater.ts';
 import { VERSION } from '../../ps5-store/src/version.ts';
 import { createServices } from '../../ps5-store/src/services.ts';
@@ -31,6 +32,18 @@ const services = createServices({
         window.location.reload();
       }, 2500);
     },
+  },
+  launcher: {
+    async launch(titleId) {
+      if (installer.mode === 'unavailable') {
+        throw new AppError('INSTALLER_UNAVAILABLE', 'No hay ningún cargador de payloads activo.');
+      }
+      if (installer.mode === 'fail') {
+        FileSystem.writeFile(LAUNCH_RESULT, `${titleId} 80940005`);
+        window.location.reload();
+      } else Notifications.show(titleId, 'La tienda se cierra y se abre el juego');
+    },
+    isAvailable: () => installer.mode !== 'unavailable',
   },
   mounter: mockConsole,
   installedSource: mockConsole,

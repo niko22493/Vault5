@@ -9,11 +9,13 @@ export type IconName =
   | 'heart'
   | 'heartFull'
   | 'download'
+  | 'play'
   | 'server'
   | 'search'
   | 'sliders'
   | 'sort'
   | 'check'
+  | 'alert'
   | 'close';
 
 function shapes(name: IconName, tone: string): ReactNode {
@@ -49,6 +51,8 @@ function shapes(name: IconName, tone: string): ReactNode {
       return <Path d={heart} {...line} fill={tone} />;
     case 'download':
       return <Path d="M12 4 L12 15 M7 10.5 L12 15.5 L17 10.5 M4.5 20 L19.5 20" {...line} />;
+    case 'play':
+      return <Path d="M8 5 L19 12 L8 19 Z" {...line} fill={tone} />;
     case 'server':
       return (
         <>
@@ -74,6 +78,8 @@ function shapes(name: IconName, tone: string): ReactNode {
       );
     case 'check':
       return <Path d="M5 12.5 L10 17.5 L19 7" {...line} />;
+    case 'alert':
+      return <Path d="M12 4 L21 19.5 L3 19.5 Z M12 10 L12 14 M12 16.8 L12.1 16.8" {...line} />;
     case 'close':
       return <Path d="M6 6 L18 18 M18 6 L6 18" {...line} />;
     case 'sort':

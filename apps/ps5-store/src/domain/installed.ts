@@ -55,6 +55,10 @@ export class InstalledGames {
     updates: new Map(),
     removing: new Set(),
   };
+  /** Ya se ha mirado alguna vez, con o sin resultado. */
+  checked = false;
+  /** La última consulta ha podido saber qué hay. */
+  known = false;
   /** Número de la última consulta: las anteriores que lleguen después no valen. */
   private turn = 0;
 
@@ -84,7 +88,9 @@ export class InstalledGames {
       if (turn === this.turn) this.change(changes);
     };
     try {
+      this.known = false;
       const titles = new Map((await this.source.list()).map((title) => [title.titleId, title]));
+      this.known = true;
       // Se muestra ya: comparar versiones puede tardar.
       const { updates } = this.current;
       update({
@@ -95,6 +101,8 @@ export class InstalledGames {
       update({ updates: await this.findUpdates(client, titles) });
     } catch {
       // Sin ShadowMount+ ni acceso a los ficheros, o sin red.
+    } finally {
+      this.checked = true;
     }
   }
 

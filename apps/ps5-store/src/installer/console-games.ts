@@ -132,6 +132,10 @@ export class ConsoleGames implements InstalledSource, GameMounter {
     }
   }
 
+  async version(): Promise<string> {
+    return text((await this.ask('version', {})).shadowmount_version) ?? '?';
+  }
+
   async mount({ path, titleId }: { path: string; titleId: string | null }): Promise<void> {
     try {
       await this.ask('scan', { reset_attempts: true });
