@@ -8,7 +8,13 @@ permissions:
   contents: read
 
 jobs:
+  # Las pruebas, la imagen y la aplicación de PS5. Si algo falla, no se crea ninguna versión.
+  comprobar:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   release-please:
+    needs: comprobar
     runs-on: ubuntu-latest
     concurrency:
       group: versiones
@@ -36,29 +42,10 @@ jobs:
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
-  # Se compila en cada cambio de main, no solo al publicar: así un fallo se ve antes de la versión.
-  ps5:
-    name: Aplicación de PS5
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - run: bash scripts/compilar-ps5.sh "$RUNNER_TEMP/ps5"
-        env:
-          VAULT5_WORK_DIR: ${{ github.workspace }}
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: ps5
-          path: ${{ runner.temp }}/ps5/Vault5.pkg
-          if-no-files-found: error
-          retention-days: 7
-
   # Aparte, para que el código de terceros que se compila no tenga permiso de escritura.
   adjuntar:
     name: Adjuntar a la release
-    needs: [release-please, ps5]
+    needs: release-please
     if: needs.release-please.outputs.creada == 'true'
     runs-on: ubuntu-latest
     permissions:
