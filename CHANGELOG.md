@@ -4,6 +4,25 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.13.0](https://github.com/niko22493/Vault5/compare/v0.12.0...v0.13.0) (2027-01-01)
+
+
+### Features / Novedades
+
+* **server:** favourites belong to the account, are shared between its consoles and are included in backups / los favoritos son de la cuenta, los comparten sus consolas y entran en las copias de seguridad ([9109279](https://github.com/niko22493/Vault5/commit/9109279170aaff78332e178970c7517016922855))
+* **server:** scans read the firmware each PS5 game needs, and the panel warns before sending it to an older console / los escaneos leen el firmware que pide cada juego de PS5, y el panel avisa antes de mandarlo a una consola anterior ([9109279](https://github.com/niko22493/Vault5/commit/9109279170aaff78332e178970c7517016922855))
+* **server:** the panel shows what each console has installed, its free space and its last diagnostics / el panel muestra qué tiene instalado cada consola, su espacio libre y su último diagnóstico ([9109279](https://github.com/niko22493/Vault5/commit/9109279170aaff78332e178970c7517016922855))
+* **store:** favourites are kept in your account and sync between consoles / los favoritos se guardan en tu cuenta y se sincronizan entre consolas ([ee2e75f](https://github.com/niko22493/Vault5/commit/ee2e75ff4e105a4379a92ecd058839f47837daef))
+* **store:** installed games have a Play button that opens them / los juegos instalados tienen un botón Jugar que los abre ([ee2e75f](https://github.com/niko22493/Vault5/commit/ee2e75ff4e105a4379a92ecd058839f47837daef))
+* **store:** it warns before downloading a game that needs a newer firmware than the console has / avisa antes de descargar un juego que pide un firmware posterior al de la consola ([ee2e75f](https://github.com/niko22493/Vault5/commit/ee2e75ff4e105a4379a92ecd058839f47837daef))
+* **store:** new diagnostics screen that checks the server, the loader, ShadowMount+ and the drives / nueva pantalla de diagnóstico que comprueba el servidor, el cargador, ShadowMount+ y los discos ([ee2e75f](https://github.com/niko22493/Vault5/commit/ee2e75ff4e105a4379a92ecd058839f47837daef))
+* **store:** new interface sounds, deeper and softer / sonidos nuevos de la interfaz, más graves y suaves ([ee2e75f](https://github.com/niko22493/Vault5/commit/ee2e75ff4e105a4379a92ecd058839f47837daef))
+
+
+### Fixes / Correcciones
+
+* **preview:** focus moves between elements as it does on the console / el foco se mueve entre elementos igual que en la consola ([abb36fe](https://github.com/niko22493/Vault5/commit/abb36fef7469e0988c4e5d494b2f2d6ba8972b57))
+
 ## [0.12.0](https://github.com/niko22493/Vault5/compare/v0.11.1...v0.12.0) (2027-01-01)
 
 
