@@ -32,7 +32,7 @@ function start() {
   }
 }
 
-const { config, server } = start();
+const { config, server, updates } = start();
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
@@ -44,6 +44,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 let discovery: Socket | null = null;
 server.addHook('onClose', async () => void discovery?.close());
 await server.listen({ host: config.host, port: config.port });
+updates?.watch((error) =>
+  server.log.warn({ err: error }, 'No se pudo preparar la actualización de la tienda'),
+);
 if (config.discovery) {
   const reply = {
     name: config.serverName,

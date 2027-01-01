@@ -21,6 +21,7 @@ import {
   type LoginRequestState,
   type Page,
   type StoreUpdate,
+  compareVersions,
 } from '@vault5/contracts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -275,6 +276,8 @@ export interface App {
   store: Store;
   jobs: JobQueue;
   schedule: ScanSchedule;
+  /** null si están desactivadas. */
+  updates: StoreUpdates | null;
   backups: Backups;
   notifier: Notifier;
 }
@@ -933,8 +936,11 @@ export function createApp(options: AppOptions): App {
       const { current, refresh } = z
         .object({ current: text(20).default(''), refresh: z.stringbool().default(false) })
         .parse(request.query);
-      const latest = updates && (await updates.check(refresh));
-      if (!updates || !latest) return { update: null };
+      if (!updates) return { update: null };
+      const { release: latest, failure } = await updates.check(refresh);
+      // Si ya se conoce una más nueva, da igual que GitHub falle ahora.
+      if (failure && (!latest || compareVersions(current, latest.version) >= 0)) throw failure;
+      if (!latest) return { update: null };
       // Se adelanta la descarga de GitHub para que la consola no tenga que esperarla.
       if (latest.version !== current) {
         updates.prepare(latest).catch((error: unknown) => {
@@ -1494,5 +1500,5 @@ export function createApp(options: AppOptions): App {
     { prefix: '/api/v1/admin' },
   );
 
-  return { server, store, jobs, schedule, backups, notifier };
+  return { server, store, jobs, schedule, backups, notifier, updates };
 }
