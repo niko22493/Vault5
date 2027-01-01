@@ -23,7 +23,11 @@ los descarga e instala con el mando.
 - **Paquetes, imágenes y carpetas:** además de `.pkg`, admite `.ffpkg`, `.exfat` y juegos en carpeta, que
   monta ShadowMount+.
 - **Juegos instalados:** marca los que ya tienes en la consola y los que tienen una versión más nueva en tu
-  servidor. Con ShadowMount+, muestra cuánto ocupan y los desinstala.
+  servidor, y los abre con **Jugar**. Con ShadowMount+, muestra cuánto ocupan y los desinstala.
+- **Aviso de firmware:** dice si un juego de PS5 pide un sistema posterior al de la consola, antes de
+  descargarlo.
+- **Diagnóstico:** comprueba de una vez el servidor, el cargador, ShadowMount+ y los discos, y explica qué
+  hacer si algo falla.
 - **Modo directo, en pruebas:** la consola instala mientras descarga, sin guardar antes el paquete.
 - **Actualizaciones y DLC:** se asocian a cada juego y eliges cuáles instalar.
 - **Seis idiomas:** la tienda está en español, inglés, francés, alemán, italiano y portugués, y el panel web,
@@ -31,11 +35,13 @@ los descarga e instala con el mando.
 - **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
   QR o con usuario y contraseña.
 - **Panel web:** orígenes, colecciones, edición de fichas con búsqueda opcional en PlayStation Store, e
-  instalaciones a distancia en una consola conectada.
+  instalaciones a distancia. De cada consola ves los juegos instalados, el espacio libre y el último
+  diagnóstico.
 - **Avisos en el móvil:** cuando entra un juego o termina una instalación, con ntfy, Discord o tu propio
   servicio.
 - **Estadísticas:** espacio por origen, ficheros duplicados y juegos más instalados.
-- **Cuentas con permisos:** límite de edad y juegos ocultos en cada una.
+- **Cuentas con permisos:** límite de edad y juegos ocultos en cada una. Los favoritos van con la cuenta y se
+  comparten entre sus consolas.
 - **Copias de seguridad:** a mano o programadas, y se restauran desde el panel.
 - **Escaneo automático:** los paquetes nuevos entran solos en el catálogo, y avisa de los que ya no están.
 - **Actualizaciones desde la consola:** la tienda avisa de cada versión nueva, la descarga y se instala.

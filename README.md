@@ -22,8 +22,12 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
   speed and choose the drive, including a USB one.
 - **Packages, images and folders:** besides `.pkg`, it supports `.ffpkg`, `.exfat` and games in folders,
   which ShadowMount+ mounts.
-- **Installed games:** marks the ones already on the console and those with a newer version on your server.
-  With ShadowMount+, it shows how much space they take and uninstalls them.
+- **Installed games:** marks the ones already on the console and those with a newer version on your server,
+  and opens them with **Play**. With ShadowMount+, it shows how much space they take and uninstalls them.
+- **Firmware warning:** tells you if a PS5 game needs a newer system than the console has, before downloading
+  it.
+- **Diagnostics:** checks the server, the loader, ShadowMount+ and the drives in one go, and explains what to
+  do if something fails.
 - **Direct mode, experimental:** the console installs while downloading, without saving the package first.
 - **Updates and DLC:** linked to each game, so you choose which ones to install.
 - **Six languages:** the store is available in English, Spanish, French, German, Italian and Portuguese, and
@@ -31,11 +35,12 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
 - **Connects without typing addresses:** the console finds the server on your network and you sign in with a
   QR code or with a username and password.
 - **Web panel:** sources, collections, game editing with optional lookup in PlayStation Store, and remote
-  installs on a connected console.
+  installs. For each console you see its installed games, free space and last diagnostics.
 - **Phone notifications:** when a new game arrives or an install finishes, through ntfy, Discord or your own
   service.
 - **Statistics:** space per source, duplicate files and most installed games.
-- **Accounts with permissions:** an age limit and hidden games for each one.
+- **Accounts with permissions:** an age limit and hidden games for each one. Favourites belong to the account
+  and are shared between its consoles.
 - **Backups:** by hand or scheduled, restored from the panel.
 - **Automatic scanning:** new packages enter the catalogue by themselves, and it tells you which are gone.
 - **Updates from the console:** the store announces each new version, downloads it and installs it.
