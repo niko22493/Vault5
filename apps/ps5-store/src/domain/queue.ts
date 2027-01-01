@@ -437,8 +437,9 @@ export class InstallQueue {
     if (!availability.available) {
       throw new AppError('INSTALLER_UNAVAILABLE', availability.reason);
     }
-    if (job.format !== 'pkg') return this.placeGame(job, run);
+    // Pudo pausarse o cancelarse mientras se preguntaba.
     if (run.stopped) throw new Error('detenido');
+    if (job.format !== 'pkg') return this.placeGame(job, run);
     if (job.live) {
       // Lo que la consola ya está instalando por su cuenta tiene su sitio reservado.
       if (!job.liveStarted) this.checkSpace(job, INTERNAL_DISK);

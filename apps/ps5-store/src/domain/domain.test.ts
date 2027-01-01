@@ -590,6 +590,34 @@ describe('InstallQueue', () => {
       await vi.waitFor(() => expect(paths()).toEqual([]));
     });
 
+    it('cancelar mientras comprueba la consola no lo vuelve a montar', async () => {
+      let answer = (_value: { available: true }) => {};
+      const checks = [
+        Promise.resolve({ available: true as const }),
+        new Promise<{ available: true }>((resolve) => (answer = resolve)),
+      ];
+      const mounted: string[] = [];
+      const { queue, states } = loose([], {
+        mounter: {
+          checkAvailability: () => checks.shift(),
+          mount: async ({ path }: { path: string }) => {
+            mounted.push(path);
+            throw new AppError('INSTALL_FAILED', 'no aparece');
+          },
+        },
+      });
+      queue.add('p', folder);
+      await vi.waitFor(() => expect(states()).toEqual(['failed']));
+      // Ya está descargado en su sitio: al reintentar solo falta montarlo.
+      queue.retry('p:a');
+      await vi.waitFor(() => expect(checks).toHaveLength(0));
+      queue.cancel('p:a');
+      answer({ available: true });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(states()).toEqual(['cancelled']);
+      expect(mounted).toHaveLength(1);
+    });
+
     it('sin ShadowMount+ no descarga nada', async () => {
       const reason = 'Hace falta ShadowMount+';
       const { queue, started } = loose([], {
