@@ -82,6 +82,9 @@ function useUpdatesNotice(ready: boolean): void {
   }, [ready, updates, link]);
 }
 
+/** Con la tienda abierta, cada cuánto se busca una versión nueva. */
+const UPDATE_CHECK_MS = 30 * 60_000;
+
 function Store() {
   const { request, profiles, updater, link, installed, queue } = useServices();
   const { launchFailure, syncFavorites } = useServices();
@@ -124,7 +127,10 @@ function Store() {
   // Se pide ya, y no al mostrar la sección, para aprovechar la pantalla de inicio.
   useEffect(() => void discover?.reload(), [discover]);
   useEffect(() => {
-    if (client) void updater.check(client);
+    if (!client) return;
+    void updater.check(client);
+    const timer = setInterval(() => void updater.check(client), UPDATE_CHECK_MS);
+    return () => clearInterval(timer);
   }, [client, updater]);
 
   useEffect(() => void installed.connect(client), [client, installed]);

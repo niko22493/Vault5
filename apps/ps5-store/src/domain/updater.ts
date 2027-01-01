@@ -25,6 +25,8 @@ export interface UpdaterState {
   update: StoreUpdate | null;
   /** El servidor ha respondido que no hay nada más nuevo. */
   current: boolean;
+  /** Por qué falló la última búsqueda automática. No interrumpe: se ve en Servidores. */
+  missed: string | null;
   receivedBytes: number;
   error: string | null;
 }
@@ -67,9 +69,12 @@ export class StoreUpdater {
     phase: 'idle',
     update: null,
     current: false,
+    missed: null,
     receivedBytes: 0,
     error: null,
   };
+  /** Servidor de la última búsqueda. */
+  private server: string | null = null;
   /** Número de la última búsqueda. */
   private lastCheck = 0;
   private download: DownloadHandle | null = null;
@@ -123,24 +128,33 @@ export class StoreUpdater {
     return phase !== 'idle' && phase !== 'checking';
   }
 
-  /** `asked` si lo pide el usuario: solo entonces se muestran los fallos. */
+  /**
+   * `asked` si lo pide el usuario. Las demás se repiten solas: no cambian lo que se ve hasta tener la
+   * respuesta, y un fallo no hace olvidar la versión que ya se conocía.
+   */
   async check(client: ApiClient, asked = false): Promise<void> {
     if (this.busy) return;
     this.lastCheck += 1;
     const turn = this.lastCheck;
-    this.patch({
-      phase: 'checking',
-      update: null,
-      current: false,
-      ...(asked ? { error: null } : {}),
-    });
+    const repeated = !asked && client.baseUrl === this.server;
+    this.server = client.baseUrl;
+    if (!repeated) {
+      this.patch({
+        phase: 'checking',
+        update: null,
+        current: false,
+        missed: null,
+        ...(asked ? { error: null } : {}),
+      });
+    }
     let changes: Partial<UpdaterState>;
     try {
       const found = await client.storeUpdate(this.deps.version, asked);
       const newer = found !== null && compareVersions(this.deps.version, found.version) < 0;
-      changes = newer ? { update: found } : { current: true };
+      changes = { update: newer ? found : null, current: !newer, missed: null };
     } catch (error) {
-      changes = asked ? { error: toAppError(error).message } : {};
+      const { message } = toAppError(error);
+      changes = asked ? { error: message } : { missed: message };
     }
     // Si se ha cambiado de servidor entre tanto, vale la otra respuesta.
     if (turn === this.lastCheck && !this.busy) this.patch({ phase: 'idle', ...changes });

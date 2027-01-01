@@ -103,12 +103,15 @@ function useDiscovery(): { found: FoundServer[]; searching: boolean; search: () 
 function VersionInfo(props: { client: ApiClient; onUpdate: () => void; onFocus: () => void }) {
   const { client, onUpdate, onFocus } = props;
   const { updater, version } = useServices();
-  const { phase, update, current, error } = useUpdater((state) => state);
+  const { phase, update, current, missed, error } = useUpdater((state) => state);
   const [asked, setAsked] = useState(false);
   let status: Status = null;
   if (phase === 'checking') status = { tone: 'busy', text: t`Buscando una versión nueva` };
   else if (error !== null) status = { tone: 'error', text: error };
   else if (asked && current) status = { tone: 'ok', text: t`Tienes la última versión.` };
+  else if (missed !== null && !update) {
+    status = { tone: 'error', text: t`No se ha podido buscar una versión nueva. ${missed}` };
+  }
   return (
     <View style={{ marginTop: 36, gap: 20 }}>
       <Text style={type.section}>{`Vault5 ${version}`}</Text>

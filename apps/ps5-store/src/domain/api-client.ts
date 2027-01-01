@@ -227,7 +227,13 @@ export class ApiClient {
       );
     }
     if (response.status === 502) {
-      throw new AppError('SERVER', t`El servidor no ha podido consultar las versiones en GitHub.`);
+      const { error } = (await response.json().catch(() => ({}))) as { error?: { code?: unknown } };
+      throw new AppError(
+        'SERVER',
+        error?.code === 'UPDATE_PENDING'
+          ? t`Hay una versión nueva, pero todavía se está publicando. Prueba dentro de unos minutos.`
+          : t`El servidor no ha podido consultar las versiones en GitHub.`,
+      );
     }
     if (!response.ok) throw errorForStatus(response.status);
     return parse(response, parseStoreUpdate);
