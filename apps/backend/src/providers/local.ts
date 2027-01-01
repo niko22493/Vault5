@@ -39,16 +39,23 @@ export class LocalProvider implements SourceProvider {
     const folder = await this.resolve(path);
     try {
       const entries = await readdir(folder, { withFileTypes: true });
-      return await Promise.all(
+      const found = await Promise.all(
         entries
           .filter((entry) => entry.isDirectory() || entry.isFile())
-          .map(async (entry) => ({
-            name: entry.name,
-            path: joinPath(path, entry.name),
-            type: entry.isDirectory() ? ('directory' as const) : ('file' as const),
-            size: entry.isDirectory() ? null : (await stat(join(folder, entry.name))).size,
-          })),
+          .map(async (entry): Promise<SourceEntry | null> => {
+            const item = { name: entry.name, path: joinPath(path, entry.name) };
+            if (entry.isDirectory()) return { ...item, type: 'directory', size: null };
+            try {
+              const { size } = await stat(join(folder, entry.name));
+              return { ...item, type: 'file', size };
+            } catch (error) {
+              // Un fichero temporal puede borrarse mientras se lee la carpeta.
+              if (errorCode(error) === 'ENOENT') return null;
+              throw error;
+            }
+          }),
       );
+      return found.filter((entry) => entry !== null);
     } catch (error) {
       throw this.translate(error);
     }

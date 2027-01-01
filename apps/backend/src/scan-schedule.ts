@@ -14,10 +14,17 @@ export class ScanSchedule {
   private readonly library: Library;
   private readonly timer: NodeJS.Timeout;
 
-  constructor(store: Store, library: Library) {
+  constructor(store: Store, library: Library, onError: (error: unknown) => void) {
     this.store = store;
     this.library = library;
-    this.timer = setInterval(() => this.check(new Date()), CHECK_MS);
+    // Una excepción dentro de un temporizador cerraría el servidor.
+    this.timer = setInterval(() => {
+      try {
+        this.check(new Date());
+      } catch (error) {
+        onError(error);
+      }
+    }, CHECK_MS);
     this.timer.unref();
   }
 

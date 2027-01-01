@@ -18,6 +18,7 @@ import { providerFor } from './providers/registry.ts';
 import {
   SourceError,
   normalizePath,
+  type SourceEntry,
   type SourceProvider,
   type SourceStat,
 } from './providers/types.ts';
@@ -125,7 +126,13 @@ export class Library {
     this.onNewGames = onNewGames;
     this.store = store;
     this.jobs = jobs;
-    this.createProvider = createProvider;
+    this.createProvider = (source) => {
+      if (!source.locked) return createProvider(source);
+      throw new SourceError(
+        'AUTH',
+        t`No se pueden descifrar las credenciales de «${source.name}» porque ha cambiado VAULT5_SECRET_KEY. Vuelve a escribirlas en Orígenes.`,
+      );
+    };
     this.info = info;
   }
 
@@ -265,11 +272,13 @@ export class Library {
   /**
    * Compara el catálogo de un origen con los ficheros encontrados y anota los que faltan. Antes de
    * dar uno por perdido se pregunta por él: pudo añadirse a mano fuera de lo que recorre el escaneo.
+   * De lo que hay en las carpetas que no se pudieron abrir (`unread`) no se sabe nada.
    */
   private async updateMissing(
     source: Source,
     provider: SourceProvider,
     found: ReadonlySet<string>,
+    unread: readonly string[],
     signal: AbortSignal,
   ): Promise<void> {
     const files = this.store.listFiles(source.id);
@@ -281,6 +290,7 @@ export class Library {
     }
     for (const file of files) {
       signal.throwIfAborted();
+      if (unread.some((folder) => file.path.startsWith(`${folder}/`))) continue;
       const lost =
         !found.has(file.path) &&
         (await provider
@@ -330,6 +340,11 @@ export class Library {
     }
     const existing = this.store.findAddon(source.id, path);
     if (existing) {
+      if (existing.missing) {
+        // Si ha reaparecido deja de faltar; si no, aquí se explica.
+        await this.inspect(source, path);
+        this.store.setMissing(existing.id, false);
+      }
       const changes = { gameId: game.id, ...(kind ? { kind } : {}) };
       return this.store.updateAddon(existing.id, changes) as StoredAddon;
     }
@@ -433,6 +448,8 @@ export class Library {
         ...given,
       }) as Game;
       this.store.markClassified(game.id);
+      // Se acaba de leer, así que está.
+      if (existing.missing) this.store.setMissing(game.id, false);
     } else {
       game = this.store.createGame({
         sourceId: source.id,
@@ -469,11 +486,21 @@ export class Library {
     return async ({ signal, report }: JobContext): Promise<string> => {
       const provider = this.createProvider(source);
       const files = new Map<string, Found>();
+      const unread: string[] = [];
       const pending = [{ path: '', depth: 0 }];
       for (let folder = pending.pop(); folder; folder = pending.pop()) {
         signal.throwIfAborted();
         report(null, t`Buscando juegos: ${files.size} encontrados`);
-        const entries = await provider.list(folder.path);
+        let entries: SourceEntry[];
+        try {
+          entries = await provider.list(folder.path);
+        } catch (error) {
+          // Una carpeta del sistema o que se acaba de borrar no impide ver las demás. Sin conexión, sí.
+          const lost = !(error instanceof SourceError) || error.code === 'UNREACHABLE';
+          if (folder.path === '' || lost) throw error;
+          unread.push(normalizePath(folder.path));
+          continue;
+        }
         if (folder.path !== '' && isGameFolder(entries)) {
           files.set(normalizePath(folder.path), { format: 'folder', size: null });
           continue;
@@ -495,7 +522,7 @@ export class Library {
       }
 
       // Antes de importar, para reconocer los que solo han cambiado de sitio.
-      await this.updateMissing(source, provider, new Set(files.keys()), signal);
+      await this.updateMissing(source, provider, new Set(files.keys()), unread, signal);
       let failed = 0;
       let added = 0;
       const games: string[] = [];
@@ -521,6 +548,7 @@ export class Library {
         added > 0 ? t`${added} nuevos` : '',
         missing > 0 ? t`${missing} ya no están en el origen` : '',
         failed > 0 ? t`${failed} no se pudieron leer` : '',
+        unread.length > 0 ? t`${unread.length} carpetas no se pudieron abrir` : '',
       ]
         .filter(Boolean)
         .join('; ');

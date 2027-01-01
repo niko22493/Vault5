@@ -195,6 +195,8 @@ export interface Source {
   createdAt: string;
   /** Último escaneo, haya terminado bien o no. */
   scannedAt: string | null;
+  /** Sus secretos se cifraron con otra clave: no están en `config` y hay que volver a escribirlos. */
+  locked: boolean;
 }
 
 /** Fichero de un origen que se puede descargar: un juego o algo que se instala encima. */
@@ -639,6 +641,7 @@ export class Store {
       config,
       createdAt: new Date().toISOString(),
       scannedAt: null,
+      locked: false,
     };
     const { open, sealed } = this.splitSecrets(kind, config);
     this.run(
@@ -655,13 +658,9 @@ export class Store {
 
   updateSource(source: Source): void {
     const { open, sealed } = this.splitSecrets(source.kind, source.config);
-    this.run(
-      'UPDATE sources SET name = ?, config = ?, secrets = ? WHERE id = ?',
-      source.name,
-      open,
-      sealed,
-      source.id,
-    );
+    this.run('UPDATE sources SET name = ?, config = ? WHERE id = ?', source.name, open, source.id);
+    // Los que no se pueden leer se conservan: volverían a servir con la clave anterior.
+    if (!source.locked) this.run('UPDATE sources SET secrets = ? WHERE id = ?', sealed, source.id);
   }
 
   markScanned(id: string): void {
@@ -1135,6 +1134,12 @@ export class Store {
     }));
   }
 
+  getDevice(id: string): { user: User | null } | null {
+    const row = this.get('SELECT user_id FROM devices WHERE id = ?', id);
+    if (!row) return null;
+    return { user: row.user_id === null ? null : this.getUser(row.user_id as string) };
+  }
+
   /** El token solo se conoce en este momento: en la base de datos queda su resumen. */
   createDevice(name: string, userId: string): string {
     const token = newToken();
@@ -1194,13 +1199,12 @@ export class Store {
 
   private toSource(row: Row): Source {
     let secrets: Record<string, unknown> = {};
+    let locked = false;
     if (row.secrets !== null) {
       try {
         secrets = JSON.parse(this.box.decrypt(row.secrets as string)) as Record<string, unknown>;
       } catch {
-        throw new Error(
-          t`No se pueden descifrar las credenciales de «${row.name as string}». ¿Ha cambiado VAULT5_SECRET_KEY?`,
-        );
+        locked = true;
       }
     }
     return {
@@ -1210,6 +1214,7 @@ export class Store {
       config: { ...(JSON.parse(row.config as string) as Record<string, unknown>), ...secrets },
       createdAt: row.created_at as string,
       scannedAt: row.scanned_at as string | null,
+      locked,
     };
   }
 

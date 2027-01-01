@@ -56,6 +56,9 @@ export const ENGLISH: Record<string, string> = {
   '{0} nuevos': '{0} new',
   '{0} ya no están en el origen': '{0} no longer in the source',
   '{0} no se pudieron leer': "{0} couldn't be read",
+  '{0} carpetas no se pudieron abrir': "{0} folders couldn't be opened",
+  'No se pueden descifrar las credenciales de «{0}» porque ha cambiado VAULT5_SECRET_KEY. Vuelve a escribirlas en Orígenes.':
+    'The credentials of “{0}” can’t be decrypted because VAULT5_SECRET_KEY has changed. Enter them again in Sources.',
   'No hay ningún paquete en el origen. Comprueba que el disco está conectado; el catálogo no ha cambiado.':
     'There are no packages in the source. Check that the disk is connected; the catalogue has not changed.',
   'Buscar ficha de {0}': 'Look up {0}',
@@ -85,8 +88,6 @@ export const ENGLISH: Record<string, string> = {
   'La cuenta ya no existe.': 'The account no longer exists.',
   'El código no es válido o ha caducado.': 'The code is not valid or has expired.',
   'Demasiados intentos fallidos. Espera un minuto.': 'Too many failed attempts. Wait a minute.',
-  'Hay demasiadas consolas esperando. Espera un poco.':
-    'Too many consoles are waiting. Try again shortly.',
   'El usuario o la contraseña no son correctos.': 'The username or password is incorrect.',
   'Inicia sesión para continuar.': 'Sign in to continue.',
   'Esto se hace desde el navegador, no desde la consola.':
@@ -97,6 +98,8 @@ export const ENGLISH: Record<string, string> = {
   'La cuenta de {0} no puede ver este juego. Cámbialo en Cuentas.':
     "The account {0} can't see this game. Change it in Accounts.",
   'Elige al menos un paquete.': 'Choose at least one package.',
+  'El fichero ya no está en su origen. Escanéalo si lo has vuelto a poner.':
+    'The file is no longer in its source. Scan it if you have put it back.',
   'El fichero no coincide con su hash de referencia. Revísalo antes de instalarlo.':
     "The file doesn't match its reference hash. Check it before installing.",
   'Ya hay una cuenta con ese nombre.': 'There is already an account with that name.',
@@ -133,8 +136,6 @@ export const ENGLISH: Record<string, string> = {
     'VAULT5_ADMIN_PASSWORD is missing: the administrator password, with at least 8 characters.',
   'La base de datos es de una versión de Vault5 más reciente que esta.':
     'The database is from a newer version of Vault5 than this one.',
-  'No se pueden descifrar las credenciales de «{0}». ¿Ha cambiado VAULT5_SECRET_KEY?':
-    'The credentials of “{0}” can’t be decrypted. Has VAULT5_SECRET_KEY changed?',
 
   // Avisos
   'Juego nuevo': 'New game',
