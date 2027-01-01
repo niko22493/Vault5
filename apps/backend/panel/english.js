@@ -282,6 +282,46 @@ export const ENGLISH = {
   Conectar: 'Connect',
   'No es mía': "It's not mine",
 
+  'Ver consola': 'View console',
+  'Todas las consolas': 'All consoles',
+  'Esa consola ya no está conectada a este servidor.':
+    'That console is no longer connected to this server.',
+  'Aún no ha contado qué tiene. Hace falta la versión 0.13.0 de la tienda, abierta unos segundos.':
+    "It hasn't reported what it has yet. It needs version 0.13.0 of the store, open for a few seconds.",
+  'Firmware {0}, Vault5 {1}.': 'Firmware {0}, Vault5 {1}.',
+  'Vault5 {0}.': 'Vault5 {0}.',
+  Espacio: 'Storage',
+  '{0} libres.': '{0} free.',
+  '{0} libres de {1}': '{0} free of {1}',
+  'La consola no informa de su espacio.': "The console doesn't report its storage.",
+  'Almacenamiento interno': 'Internal storage',
+  'Almacenamiento ampliado': 'Extended storage',
+  'Disco USB': 'USB drive',
+  'Juegos instalados': 'Installed games',
+  '1 juego instalado': '1 installed game',
+  '{0} juegos instalados': '{0} installed games',
+  '{0}, {1} con actualización.': '{0}, {1} with an update.',
+  'Ninguno, o no se sabe.': 'None, or unknown.',
+  Tamaño: 'Size',
+  Estado: 'Status',
+  'Hay una versión nueva': 'There is a newer version',
+  Diagnóstico: 'Diagnostics',
+  'En la consola, entra en Servidores y pulsa Diagnóstico. El resultado aparecerá aquí.':
+    'On the console, go to Servers and select Diagnostics. The result will appear here.',
+  'Hecho: {0}.': 'Done: {0}.',
+  Bien: 'OK',
+  Revisar: 'Check',
+  Falla: 'Failing',
+  'El último diagnóstico encontró algo que revisar.':
+    'The last diagnostics found something to check.',
+
+  // Firmware de los juegos
+  'Firmware mínimo': 'Minimum firmware',
+  'Se lee de los juegos de PS5. La consola avisa si el suyo es anterior.':
+    'Read from PS5 games. The console warns if its own is older.',
+  'Pide el firmware {0} y esa consola tiene el {1}. Si no está adaptado, se instalará pero no se abrirá.':
+    "Needs firmware {0} and that console has {1}. Unless it has been adapted, it will install but won't open.",
+
   // Cuentas
   Administrador: 'Administrator',
   'Juegos hasta {0} años': 'Games up to age {0}',

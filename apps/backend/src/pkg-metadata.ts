@@ -21,6 +21,8 @@ export interface PackageMetadata {
   platform: Platform;
   /** Edad recomendada, o null si no la dice. */
   minAge: number | null;
+  /** Versión del sistema que pide, o null si no la dice. */
+  minFirmware: string | null;
   icon: Buffer | null;
   /** Imagen apaisada que la consola pone de fondo. */
   backdrop: Buffer | null;
@@ -85,6 +87,7 @@ export function metadataFromFileName(fileName: string): PackageMetadata {
     version,
     platform: platformOf(titleId),
     minAge: null,
+    minFirmware: null,
     icon: null,
     backdrop: null,
   };
@@ -122,12 +125,22 @@ export interface ParamMetadata {
   contentId: string | null;
   version: string | null;
   minAge: number | null;
+  minFirmware: string | null;
 }
 
 const CONTENT_ID = /^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}$/;
 const matching = (value: unknown, pattern: RegExp) =>
   typeof value === 'string' && pattern.test(value) ? value : null;
 const WHOLE_TITLE_ID = /^[A-Z]{4}\d{5}$/;
+
+/** De `0x1040000000000000` a «10.40»: cada cifra hexadecimal es una decimal. El cero no pide nada. */
+function requiredFirmware(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^0x[0-9a-f]{1,16}$/i.test(value)) return null;
+  const digits = value.slice(2).padStart(16, '0').slice(0, 4);
+  return /^\d{4}$/.test(digits) && digits !== '0000'
+    ? `${Number(digits.slice(0, 2))}.${digits.slice(2)}`
+    : null;
+}
 
 /** Edades de PEGI para los niveles de control parental de PS4. El 0 y el 1 no dicen nada. */
 const PARENTAL_AGES = [null, null, 3, 7, 10, 12, 14, 16, 16, 18, 18, 18];
@@ -140,6 +153,8 @@ export function paramSfoMetadata(data: Buffer): ParamMetadata {
     contentId: matching(sfo.get('CONTENT_ID'), CONTENT_ID),
     version: sfo.get('APP_VER') || sfo.get('VERSION') || null,
     minAge: PARENTAL_AGES[Number(sfo.get('PARENTAL_LEVEL'))] ?? null,
+    // El que lleva es de PS4, y no se puede comparar con el de una PS5.
+    minFirmware: null,
   };
 }
 
@@ -150,6 +165,7 @@ export function paramJsonMetadata(data: Buffer): ParamMetadata {
       titleId?: unknown;
       contentId?: unknown;
       contentVersion?: unknown;
+      requiredSystemSoftwareVersion?: unknown;
       ageLevel?: Record<string, unknown>;
       localizedParameters?: Record<string, unknown>;
     };
@@ -165,9 +181,13 @@ export function paramJsonMetadata(data: Buffer): ParamMetadata {
       contentId: matching(param.contentId, CONTENT_ID),
       version: typeof param.contentVersion === 'string' ? param.contentVersion : null,
       minAge: typeof age === 'number' && age > 0 && age <= 21 ? Math.min(18, age) : null,
+      minFirmware: requiredFirmware(param.requiredSystemSoftwareVersion),
     };
   } catch {
-    return { title: null, titleId: null, contentId: null, version: null, minAge: null };
+    return {
+      ...{ title: null, titleId: null, contentId: null, version: null },
+      ...{ minAge: null, minFirmware: null },
+    };
   }
 }
 
@@ -235,8 +255,9 @@ export async function readPackageMetadata(
   } else {
     const json = await readEntry(PARAM_JSON, MAX_PARAM_BYTES);
     if (json) {
-      const { title, version, minAge } = paramJsonMetadata(json);
+      const { title, version, minAge, minFirmware } = paramJsonMetadata(json);
       result.minAge = minAge;
+      result.minFirmware = minFirmware;
       result.title = title ?? result.title;
       result.version = version ?? result.version;
     }

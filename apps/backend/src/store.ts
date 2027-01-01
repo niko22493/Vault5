@@ -4,6 +4,8 @@ import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
 import {
   compareVersions,
   type AddonKind,
+  type ConsoleCheck,
+  type ConsoleInfo,
   type GameFormat,
   type GameSort,
   type GenreCount,
@@ -143,6 +145,20 @@ export const MIGRATIONS = [
   `ALTER TABLE addons ADD COLUMN sha256 TEXT;
    ALTER TABLE addons ADD COLUMN integrity TEXT NOT NULL DEFAULT 'unverified';
    ALTER TABLE games ADD COLUMN installs INTEGER NOT NULL DEFAULT 0;`,
+  // El siguiente escaneo vuelve a mirar los paquetes de PS5 para leer el firmware que piden.
+  `ALTER TABLE games ADD COLUMN min_firmware TEXT;
+   ALTER TABLE addons ADD COLUMN min_firmware TEXT;
+   ALTER TABLE addons ADD COLUMN classified INTEGER NOT NULL DEFAULT 1;
+   UPDATE games SET classified = 0 WHERE platform = 'ps5' AND format <> 'image';
+   UPDATE addons SET classified = 0 WHERE title_id LIKE 'PPSA%';
+   ALTER TABLE devices ADD COLUMN info TEXT;
+   ALTER TABLE devices ADD COLUMN report TEXT;
+   CREATE TABLE favorites (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+     position INTEGER NOT NULL,
+     PRIMARY KEY (user_id, game_id)
+   ) STRICT;`,
 ];
 
 export type UserRole = 'admin' | 'user';
@@ -219,15 +235,21 @@ export interface StoredAddon extends PackageFile {
   sizeBytes: number | null;
   sha256: string | null;
   integrity: IntegrityState;
+  minFirmware: string | null;
   addedAt: string;
+  /** Se ha leído entero. Deja de estarlo cuando una versión de Vault5 empieza a leer algo más. */
+  classified: boolean;
 }
 
 export type NewAddon = Omit<
   StoredAddon,
-  'id' | 'addedAt' | 'missing' | 'format' | 'sha256' | 'integrity'
+  'id' | 'addedAt' | 'missing' | 'format' | 'sha256' | 'integrity' | 'classified'
 >;
 export type AddonChanges = Partial<
-  Pick<StoredAddon, 'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes' | 'sha256' | 'integrity'>
+  Pick<
+    StoredAddon,
+    'gameId' | 'kind' | 'title' | 'version' | 'sizeBytes' | 'sha256' | 'integrity' | 'minFirmware'
+  >
 >;
 
 /** Lo que hace falta de cada fichero del catálogo para las estadísticas. */
@@ -263,6 +285,8 @@ export interface Game extends PackageFile {
   score: number | null;
   /** Edad recomendada, o null si no se conoce. */
   minAge: number | null;
+  /** Versión del sistema que pide, o null si no se conoce. */
+  minFirmware: string | null;
   /** Última búsqueda de información terminada, con o sin resultado. */
   infoCheckedAt: string | null;
   coverUpdatedAt: number | null;
@@ -279,7 +303,15 @@ export type NewGame = Pick<Game, 'sourceId' | 'path' | 'title' | 'platform'> &
   Partial<
     Pick<
       Game,
-      'titleId' | 'contentId' | 'version' | 'sizeBytes' | 'notes' | 'sha256' | 'minAge' | 'format'
+      | 'titleId'
+      | 'contentId'
+      | 'version'
+      | 'sizeBytes'
+      | 'notes'
+      | 'sha256'
+      | 'minAge'
+      | 'minFirmware'
+      | 'format'
     >
   >;
 
@@ -324,6 +356,15 @@ export interface Device {
   username: string | null;
   createdAt: string;
   lastSeenAt: string | null;
+  /** Lo último que contó de sí misma, o null si su tienda es anterior a la 0.13. */
+  info: ConsoleInfo | null;
+  /** El último diagnóstico que envió. */
+  report: ConsoleReport | null;
+}
+
+export interface ConsoleReport {
+  at: string;
+  checks: ConsoleCheck[];
 }
 
 type Row = Record<string, unknown>;
@@ -345,6 +386,7 @@ const GAME_COLUMNS = {
   year: 'year',
   score: 'score',
   minAge: 'min_age',
+  minFirmware: 'min_firmware',
   infoCheckedAt: 'info_checked_at',
 } as const satisfies Record<keyof GameChanges, string>;
 
@@ -356,6 +398,7 @@ const ADDON_COLUMNS = {
   sizeBytes: 'size_bytes',
   sha256: 'sha256',
   integrity: 'integrity',
+  minFirmware: 'min_firmware',
 } as const satisfies Record<keyof AddonChanges, string>;
 
 const GAME_ORDER: Record<GameSort, string> = {
@@ -393,6 +436,7 @@ function toGame(row: Row): Game {
     year: row.year as number | null,
     score: row.score as number | null,
     minAge: row.min_age as number | null,
+    minFirmware: row.min_firmware as string | null,
     infoCheckedAt: row.info_checked_at as string | null,
     coverUpdatedAt: row.cover_updated_at as number | null,
     coverOrigin: row.cover_origin as ImageOrigin | null,
@@ -417,10 +461,15 @@ function toAddon(row: Row): StoredAddon {
     sizeBytes: row.size_bytes as number | null,
     sha256: row.sha256 as string | null,
     integrity: row.integrity as IntegrityState,
+    minFirmware: row.min_firmware as string | null,
     addedAt: row.added_at as string,
+    classified: row.classified === 1,
     missing: row.missing === 1,
   };
 }
+
+const fromJson = <T>(value: unknown): T | null =>
+  typeof value === 'string' ? (JSON.parse(value) as T) : null;
 
 const toMediaRef = (row: Row): MediaRef => ({
   id: row.id as string,
@@ -607,6 +656,34 @@ export class Store {
         userId,
         JSON.stringify(gameIds),
       );
+    });
+  }
+
+  /** Con el último marcado primero. Si entre varias consolas hay más de `limit`, no salen los antiguos. */
+  favorites(userId: string, limit: number): string[] {
+    return this.all(
+      'SELECT game_id FROM favorites WHERE user_id = ? ORDER BY position DESC LIMIT ?',
+      userId,
+      limit,
+    ).map((row) => row.game_id as string);
+  }
+
+  /** `add` va del más antiguo al más reciente. Los juegos que ya no existen se ignoran. */
+  changeFavorites(userId: string, { add, remove }: { add: string[]; remove: string[] }): void {
+    this.transaction(() => {
+      for (const id of remove) {
+        this.run('DELETE FROM favorites WHERE user_id = ? AND game_id = ?', userId, id);
+      }
+      for (const id of add) {
+        this.run(
+          `INSERT OR IGNORE INTO favorites (user_id, game_id, position)
+           SELECT ?, id, (SELECT COALESCE(MAX(position), 0) + 1 FROM favorites WHERE user_id = ?)
+           FROM games WHERE id = ?`,
+          userId,
+          userId,
+          id,
+        );
+      }
     });
   }
 
@@ -883,8 +960,8 @@ export class Store {
     const id = randomUUID();
     this.run(
       `INSERT INTO games (id, source_id, path, title, title_id, content_id, version, platform,
-         size_bytes, notes, sha256, min_age, format, added_at, classified)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+         size_bytes, notes, sha256, min_age, min_firmware, format, added_at, classified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
       game.sourceId,
       game.path,
@@ -897,6 +974,7 @@ export class Store {
       game.notes ?? '',
       game.sha256 ?? null,
       game.minAge ?? null,
+      game.minFirmware ?? null,
       game.format ?? 'pkg',
       new Date().toISOString(),
     );
@@ -924,8 +1002,11 @@ export class Store {
     return this.run('DELETE FROM games WHERE id = ?', id) > 0;
   }
 
+  /** Como en `setMissing`, solo cambia una fila. */
   markClassified(id: string): void {
-    this.run('UPDATE games SET classified = 1 WHERE id = ?', id);
+    for (const table of ['games', 'addons']) {
+      this.run(`UPDATE ${table} SET classified = 1 WHERE id = ?`, id);
+    }
   }
 
   // --- Colecciones ---
@@ -1017,8 +1098,8 @@ export class Store {
     const id = randomUUID();
     this.run(
       `INSERT INTO addons (id, game_id, source_id, path, kind, title, title_id, version,
-         size_bytes, added_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         size_bytes, min_firmware, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       addon.gameId,
       addon.sourceId,
@@ -1028,6 +1109,7 @@ export class Store {
       addon.titleId,
       addon.version,
       addon.sizeBytes,
+      addon.minFirmware,
       new Date().toISOString(),
     );
     return this.getAddon(id) as StoredAddon;
@@ -1154,7 +1236,30 @@ export class Store {
       username: row.username as string | null,
       createdAt: row.created_at as string,
       lastSeenAt: row.last_seen_at as string | null,
+      info: fromJson<ConsoleInfo>(row.info),
+      report: fromJson<ConsoleReport>(row.report),
     }));
+  }
+
+  /** Se guarda para poder verlo con la tienda cerrada. */
+  setDeviceInfo(id: string, info: ConsoleInfo): void {
+    this.run('UPDATE devices SET info = ? WHERE id = ?', JSON.stringify(info), id);
+  }
+
+  setDeviceReport(id: string, checks: ConsoleCheck[]): void {
+    const report: ConsoleReport = { at: new Date().toISOString(), checks };
+    this.run('UPDATE devices SET report = ? WHERE id = ?', JSON.stringify(report), id);
+  }
+
+  /** El juego del catálogo que corresponde a cada ID de consola. */
+  gamesByTitleId(titleIds: readonly string[]): Map<string, string> {
+    const rows = this.all(
+      `SELECT title_id, id FROM games WHERE title_id IN (SELECT value FROM json_each(?))
+       ORDER BY missing, added_at`,
+      JSON.stringify(titleIds),
+    );
+    // Gana el primero, así que se recorren del revés.
+    return new Map(rows.reverse().map((row) => [row.title_id as string, row.id as string]));
   }
 
   getDevice(id: string): { user: User | null } | null {

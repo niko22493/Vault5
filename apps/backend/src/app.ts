@@ -3,7 +3,9 @@ import type { Readable } from 'node:stream';
 import {
   ADDON_KINDS,
   API_VERSION,
+  CHECK_STATES,
   CONSOLE_JOB_STATES,
+  GAME_FORMATS,
   GAME_SORTS,
   PLATFORMS,
   type Addon,
@@ -73,6 +75,8 @@ const BACKUP_DAYS = [0, 1, 7, 30];
 /** Lo que cabe en una respuesta que la consola acepte. */
 const FILES_PER_PAGE = 5000;
 const MAX_SCREENSHOTS = 12;
+/** Los que caben en la dirección con la que la consola los pide. */
+const MAX_FAVORITES = 100;
 const text = (max: number) => z.string().trim().max(max);
 const optionalText = (max: number) =>
   text(max)
@@ -105,6 +109,14 @@ const gameFields = z.object({
   year: z.number().int().min(1950).max(2100).nullable(),
   score: z.number().int().min(0).max(100).nullable(),
   minAge: z.number().int().min(0).max(18).nullable(),
+  minFirmware: z
+    .string()
+    .trim()
+    .regex(/^(\d{1,2}\.\d{2})?$/, {
+      error: () => t`El firmware se escribe como 10.40.`,
+    })
+    .nullable()
+    .transform((value) => value || null),
   sha256,
 });
 const gameChanges = gameFields.partial().strict();
@@ -177,6 +189,36 @@ const withRehash = <T extends { sha256?: string | null | undefined }>(
     ? changes
     : { ...changes, integrity: 'unverified' as const };
 
+const amount = z.number().min(0);
+const consoleInfo = z.object({
+  storeVersion: z.string().max(20),
+  firmware: z.string().max(20).nullable(),
+  disks: z.array(z.object({ root: z.string().max(40), total: amount, free: amount })).max(20),
+  titles: z
+    .array(
+      z.object({
+        titleId: z.string().max(9),
+        title: z.string().max(200).nullable(),
+        version: z.string().max(20).nullable(),
+        sizeBytes: amount.nullable(),
+        format: z.enum(GAME_FORMATS),
+        update: z.boolean(),
+      }),
+    )
+    .max(2000),
+});
+const consoleReport = z.object({
+  checks: z
+    .array(
+      z.object({
+        label: z.string().max(100),
+        state: z.enum(CHECK_STATES),
+        detail: z.string().max(500),
+      }),
+    )
+    .max(30),
+});
+
 /** Lo que cuenta la consola solo se muestra en el panel, pero no por eso puede ser enorme. */
 const consoleSync = z.object({
   jobs: z
@@ -192,6 +234,8 @@ const consoleSync = z.object({
     )
     .max(100),
   received: z.array(z.string().max(100)).max(100),
+  /** Solo cuando ha cambiado. */
+  info: consoleInfo.optional(),
 });
 
 const sourceInput = z.object({
@@ -428,6 +472,7 @@ export function createApp(options: AppOptions): App {
     screenshots: media
       .filter(({ kind }) => kind === 'screenshot')
       .map(({ id }) => mediaPath(game, id)),
+    minFirmware: game.minFirmware,
     notes: game.notes,
     fileName: posix.basename(game.path),
     sha256: game.sha256,
@@ -444,6 +489,7 @@ export function createApp(options: AppOptions): App {
     sizeBytes: addon.sizeBytes,
     sha256: addon.sha256,
     integrity: addon.integrity,
+    minFirmware: addon.minFirmware,
     downloadPath: `/api/v1/addons/${addon.id}/download`,
     livePath: livePath(addon, deviceId),
   });
@@ -775,17 +821,41 @@ export function createApp(options: AppOptions): App {
       },
     });
 
+    const consoleOf = (request: FastifyRequest): string => {
+      const principal = auth.identify(request);
+      if (principal.kind === 'console') return principal.deviceId;
+      throw new ApiError(403, 'FORBIDDEN', t`Esta ruta es solo para la consola.`);
+    };
+
+    // Van con la cuenta y no con la consola: así son los mismos en todas.
+    api.post('/api/v1/favorites', (request): { ids: string[] } => {
+      const { user } = auth.identify(request);
+      if (!user) throw notFound(t`La cuenta`);
+      const ids = z.array(z.string().max(100)).max(MAX_FAVORITES).default([]);
+      store.changeFavorites(user.id, z.object({ add: ids, remove: ids }).parse(request.body));
+      return { ids: store.favorites(user.id, MAX_FAVORITES) };
+    });
+
+    api.post('/api/v1/console/report', (request, reply) => {
+      const deviceId = consoleOf(request);
+      store.setDeviceReport(deviceId, consoleReport.parse(request.body).checks);
+      consoles.touch(deviceId);
+      return reply.code(204).send();
+    });
+
     // Se repite cada pocos segundos: sin esto llenaría el registro.
     api.post(
       '/api/v1/console/sync',
       { logLevel: 'warn' },
       (request): { installs: InstallRequest[] } => {
-        const principal = auth.identify(request);
-        if (principal.kind !== 'console') {
-          throw new ApiError(403, 'FORBIDDEN', t`Esta ruta es solo para la consola.`);
+        const deviceId = consoleOf(request);
+        const { jobs: reported, received, info } = consoleSync.parse(request.body);
+        const installs = consoles.sync(deviceId, reported, received);
+        if (info) {
+          store.setDeviceInfo(deviceId, info);
+          consoles.touch(deviceId);
         }
-        const { jobs: reported, received } = consoleSync.parse(request.body);
-        return { installs: consoles.sync(principal.deviceId, reported, received) };
+        return { installs };
       },
     );
 
@@ -1163,7 +1233,20 @@ export function createApp(options: AppOptions): App {
       });
 
       admin.get('/devices', () =>
-        store.listDevices().map((device) => ({ ...device, ...consoles.status(device.id) })),
+        store.listDevices().map(({ info, ...device }) => {
+          const games = store.gamesByTitleId(info?.titles.map(({ titleId }) => titleId) ?? []);
+          return {
+            ...device,
+            ...consoles.status(device.id),
+            info: info && {
+              ...info,
+              titles: info.titles.map((title) => ({
+                ...title,
+                gameId: games.get(title.titleId) ?? null,
+              })),
+            },
+          };
+        }),
       );
       admin.delete('/devices/:id', (request, reply) => {
         const id = idOf(request);

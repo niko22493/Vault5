@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ContractError,
+  firmwareOf,
   parseDiscover,
+  parseFavoriteIds,
   parseGameDetail,
   parseGameFiles,
   parseGamePage,
@@ -49,6 +51,16 @@ it.each([
   expect(Math.sign(compareVersions(a, b))).toBe(sign);
 });
 
+it.each([
+  ['14.230.001', '14.23'],
+  ['04.030.001', '4.03'],
+  ['10.40', '10.40'],
+  ['', null],
+  [null, null],
+])('firmwareOf(%s)', (text, expected) => {
+  expect(firmwareOf(text)).toBe(expected);
+});
+
 describe('validadores', () => {
   const detail = {
     id: 'g1',
@@ -68,6 +80,7 @@ describe('validadores', () => {
     year: 2024,
     score: 80,
     developer: null,
+    minFirmware: '10.40',
     screenshots: ['/api/v1/games/g1/media/m1?exp=1&sig=a'],
     integrity: 'unverified',
     addedAt: '2026-01-01T00:00:00.000Z',
@@ -85,6 +98,7 @@ describe('validadores', () => {
         sizeBytes: 5,
         sha256: 'a'.repeat(64),
         integrity: 'verified',
+        minFirmware: null,
         downloadPath: '/api/v1/addons/a1/download',
         livePath: null,
       },
@@ -99,6 +113,22 @@ describe('validadores', () => {
     const added = 'backdropPath description genres year score developer screenshots'.split(' ');
     const old = Object.fromEntries(Object.entries(detail).filter(([key]) => !added.includes(key)));
     expect(parseGameDetail(old)).toMatchObject({ description: '', genres: [], screenshots: [] });
+  });
+
+  it('entiende a un servidor que no dice el firmware', () => {
+    const [addon] = detail.addons;
+    const old = {
+      ...detail,
+      minFirmware: undefined,
+      addons: [{ ...addon, minFirmware: undefined }],
+    };
+    const parsed = parseGameDetail(old);
+    expect([parsed.minFirmware, parsed.addons[0]?.minFirmware]).toEqual([null, null]);
+  });
+
+  it('valida los favoritos', () => {
+    expect(parseFavoriteIds({ ids: ['a', 'b'] })).toEqual(['a', 'b']);
+    expect(() => parseFavoriteIds({ ids: [1] })).toThrow(ContractError);
   });
 
   it('no acepta ficheros de un juego fuera de su carpeta', () => {

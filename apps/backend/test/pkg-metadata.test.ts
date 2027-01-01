@@ -43,6 +43,7 @@ describe('readPackageMetadata', () => {
       version: '01.07',
       platform: 'ps4',
       minAge: 18,
+      minFirmware: null,
       icon: PNG,
       backdrop: PNG,
     });
@@ -68,6 +69,15 @@ describe('readPackageMetadata', () => {
       platform: 'ps5',
       icon: PNG,
     });
+    for (const [required, firmware] of [
+      ['0x1040000000000000', '10.40'],
+      ['0x0403000000000000', '4.03'],
+      ['0x0000000000000000', null],
+      ['lo que sea', null],
+    ]) {
+      const asking = fakePs5Package({ ...param, requiredSystemSoftwareVersion: required });
+      expect((await read(asking)).minFirmware).toBe(firmware);
+    }
     expect((await read(fakePs5Package(param, { flags: 0x4a020000 }))).kind).toBe('update');
     expect((await read(fakePs5Package(param, { type: 0x21 }))).kind).toBe('dlc');
     const broken = fakePs5Package(param);
