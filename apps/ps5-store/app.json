@@ -6,6 +6,7 @@
   "surface": { "width": 1920, "height": 1080 },
   "timeoutSeconds": 0,
   "networking": true,
+  "video": true,
   "filesystemAccess": "console",
   "textFonts": ["japanese", "symbols"],
   "payloads": [

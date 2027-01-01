@@ -41,6 +41,12 @@ export function formatRemaining(bytes: number, bytesPerSecond: number): string |
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** «1:05», para el tiempo de un vídeo. */
+export function formatClock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 export function formatPercent(fraction: number): string {
   const percent = Math.floor(Math.min(1, Math.max(0, fraction)) * 100);
   return ['en', 'it', 'pt'].includes(language()) ? `${percent}%` : `${percent} %`;

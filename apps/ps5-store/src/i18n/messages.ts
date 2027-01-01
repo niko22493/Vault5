@@ -189,6 +189,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Caricatore di payload',
     'Carregador de payloads',
   ],
+  'Cargando el tráiler': [
+    'Loading the trailer',
+    'Chargement de la bande-annonce',
+    'Trailer wird geladen',
+    'Caricamento del trailer',
+    'Carregando o trailer',
+  ],
   Carpeta: ['Folder', 'Dossier', 'Ordner', 'Cartella', 'Pasta'],
   Carreras: ['Racing', 'Course', 'Rennspiele', 'Corse', 'Corrida'],
   Casual: ['Casual', 'Grand public', 'Gelegenheitsspiele', 'Casual', 'Casual'],
@@ -790,6 +797,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Giochi installati',
     'Jogos instalados',
   ],
+  'Juegos parecidos': [
+    'Similar games',
+    'Jeux similaires',
+    'Ähnliche Spiele',
+    'Giochi simili',
+    'Jogos parecidos',
+  ],
   Jugar: ['Play', 'Jouer', 'Spielen', 'Gioca', 'Jogar'],
   'La actualización anterior sigue en marcha. Espera unos minutos y reintenta.': [
     'The previous update is still running. Wait a few minutes and try again.',
@@ -1010,6 +1024,14 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Musica/Ritmo',
     'Música/Ritmo',
   ],
+  'Ni la consola ni el servidor han podido traerlo de PlayStation Store. Comprueba la conexión a internet.':
+    [
+      'Neither the console nor the server could get it from PlayStation Store. Check the internet connection.',
+      "Ni la console ni le serveur n'ont pu la récupérer sur le PlayStation Store. Vérifiez la connexion à internet.",
+      'Weder die Konsole noch der Server konnte ihn aus dem PlayStation Store laden. Prüfe die Internetverbindung.',
+      'Né la console né il server sono riusciti a scaricarlo da PlayStation Store. Controlla la connessione a internet.',
+      'Nem o console nem o servidor conseguiram obtê-lo da PlayStation Store. Verifique a conexão com a internet.',
+    ],
   Ninguna: ['None', 'Aucune', 'Keine', 'Nessuna', 'Nenhuma'],
   Ninguno: ['None', 'Aucun', 'Keine', 'Nessuno', 'Nenhum'],
   'Ningún juego coincide': [
@@ -1119,6 +1141,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Non è stato possibile inviare il risultato al server.',
     'Não foi possível enviar o resultado ao servidor.',
   ],
+  'No se ha podido ver el tráiler': [
+    "The trailer couldn't be played",
+    "La bande-annonce n'a pas pu être lue",
+    'Der Trailer konnte nicht abgespielt werden',
+    'Impossibile riprodurre il trailer',
+    'Não foi possível reproduzir o trailer',
+  ],
   'No se pudo abrir Descubrir': [
     "Couldn't open Discover",
     "Impossible d'ouvrir Découvrir",
@@ -1174,6 +1203,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Es lässt sich nicht feststellen, was installiert ist. ShadowMount+ muss laufen.',
     'Impossibile sapere cosa è installato. ShadowMount+ deve essere in esecuzione.',
     'Não é possível saber o que está instalado. O ShadowMount+ precisa estar em execução.',
+  ],
+  'Nuevo desde tu última visita': [
+    'New since your last visit',
+    'Nouveautés depuis votre dernière visite',
+    'Neu seit deinem letzten Besuch',
+    "Novità dall'ultima visita",
+    'Novo desde sua última visita',
   ],
   'O abre {0}/admin y escribe': [
     'Or open {0}/admin and enter',
@@ -1303,6 +1339,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Responde e executa os programas da loja.',
   ],
   Rol: ['RPG', 'RPG', 'RPG', 'GDR', 'RPG'],
+  'Saltar {0} segundos': [
+    'Skip {0} seconds',
+    'Sauter {0} secondes',
+    '{0} Sekunden springen',
+    'Salta di {0} secondi',
+    'Pular {0} segundos',
+  ],
   'Se borrará lo que ya se ha descargado.': [
     'What has already been downloaded will be deleted.',
     'Ce qui a déjà été téléchargé sera supprimé.',
@@ -1496,6 +1539,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Installierte Spiele ansehen',
     'Vedi i giochi installati',
     'Ver os jogos instalados',
+  ],
+  'Ver tráiler': [
+    'Watch trailer',
+    'Voir la bande-annonce',
+    'Trailer ansehen',
+    'Guarda il trailer',
+    'Ver trailer',
   ],
   Verificada: ['Verified', 'Vérifiée', 'Geprüft', 'Verificata', 'Verificada'],
   Versión: ['Version', 'Version', 'Version', 'Versione', 'Versão'],

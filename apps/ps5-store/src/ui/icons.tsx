@@ -10,6 +10,8 @@ export type IconName =
   | 'heartFull'
   | 'download'
   | 'play'
+  | 'pause'
+  | 'film'
   | 'server'
   | 'search'
   | 'sliders'
@@ -53,6 +55,15 @@ function shapes(name: IconName, tone: string): ReactNode {
       return <Path d="M12 4 L12 15 M7 10.5 L12 15.5 L17 10.5 M4.5 20 L19.5 20" {...line} />;
     case 'play':
       return <Path d="M8 5 L19 12 L8 19 Z" {...line} fill={tone} />;
+    case 'pause':
+      return <Path d="M8 5 L8 19 M16 5 L16 19" {...line} strokeWidth={3.4} />;
+    case 'film':
+      return (
+        <>
+          <Rect x={3} y={5} width={18} height={14} {...line} />
+          <Path d="M10 9 L15 12 L10 15 Z" {...line} fill={tone} />
+        </>
+      );
     case 'server':
       return (
         <>

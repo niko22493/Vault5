@@ -35,7 +35,10 @@ import {
 } from '../services.ts';
 import { InstallDialog } from '../ui/InstallDialog.tsx';
 import { UninstallDialog } from '../ui/UninstallDialog.tsx';
+import { GameRow } from '../ui/GameRow.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
+import { useRemoteMedia } from '../ui/remote-media.ts';
+import { TrailerPlayer } from '../ui/TrailerPlayer.tsx';
 import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
 import {
   Artwork,
@@ -55,6 +58,7 @@ import {
 import { msg, t, tr } from '../i18n/index.ts';
 
 const COVER_WIDTH = 360;
+const COVER_GAP = 60;
 const COLUMN = 1060;
 const SHOT = { width: 480, height: 270 };
 const SHOT_GAP = 26;
@@ -213,16 +217,18 @@ function Viewer(props: { urls: string[]; first: number; onClose: () => void }) {
     const next = index + (action === 'right' ? 1 : -1);
     setIndex(Math.min(urls.length - 1, Math.max(0, next)));
   });
-  const url = urls[index];
+  const { uri, onLoad, onError } = useRemoteMedia(urls[index] ?? null);
   return (
     <Overlay solid onClose={onClose}>
       <View focusable autoFocus style={{ width: screen.width, height: screen.height }}>
-        {url === undefined ? null : (
+        {uri === null ? null : (
           <Image
-            key={url}
-            source={{ uri: url }}
+            key={uri}
+            source={{ uri }}
             resizeMode="contain"
             style={{ width: screen.width, height: screen.height }}
+            onLoad={onLoad}
+            onError={onError}
           />
         )}
       </View>
@@ -348,12 +354,16 @@ export function GameScreen(props: {
   summary: GameSummary;
   profileId: string;
   client: ApiClient;
+  /** Otro juego desde esta ficha. */
+  onOpen: (game: GameSummary) => void;
   onClose: () => void;
 }) {
   const { summary, profileId, client, onClose } = props;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
+  const [trailer, setTrailer] = useState(false);
+  const [similar, setSimilar] = useState<GameSummary[]>([]);
   const [dialog, setDialog] = useState<'choose' | 'cancel' | 'uninstall' | 'play' | null>(null);
   /** Elegido, a la espera de que se confirme: pide un firmware que la consola no tiene. */
   const [doubtful, setDoubtful] = useState<{ selection: Selection; firmware: string } | null>(null);
@@ -400,6 +410,14 @@ export function GameScreen(props: {
       mounted = false;
     };
   }, [client, summary.id, attempt, start]);
+
+  useEffect(() => {
+    let mounted = true;
+    void client.similar(summary.id).then((games) => mounted && setSimilar(games));
+    return () => {
+      mounted = false;
+    };
+  }, [client, summary.id]);
 
   const retry = () => {
     setLoad({ status: 'loading' });
@@ -454,7 +472,7 @@ export function GameScreen(props: {
             paddingTop: 80,
             paddingLeft: screen.margin,
             flexDirection: 'row',
-            gap: 60,
+            gap: COVER_GAP,
           }}
         >
           <BoxArt
@@ -515,7 +533,16 @@ export function GameScreen(props: {
                 action={{ label: t`Reintentar`, onPress: retry }}
               />
             ) : (
-              <View style={{ flexDirection: 'row', gap: 26, marginTop: 14 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  columnGap: 26,
+                  rowGap: 20,
+                  marginTop: 14,
+                  width: contentWidth - COVER_WIDTH - COVER_GAP,
+                }}
+              >
                 {status === 'installed' ? playButton : null}
                 <InstallButton
                   game={game ?? summary}
@@ -530,6 +557,9 @@ export function GameScreen(props: {
                   }}
                 />
                 {status === 'installed' ? null : playButton}
+                {game?.trailerPath ? (
+                  <Button icon="film" label={t`Ver tráiler`} onPress={() => setTrailer(true)} />
+                ) : null}
                 {/* Siempre presente: garantiza que haya foco cuando no se puede instalar. */}
                 <Button
                   autoFocus
@@ -551,6 +581,16 @@ export function GameScreen(props: {
         </View>
         {urls.length === 0 ? null : <Screenshots urls={urls} onOpen={setViewing} />}
         {game ? <About game={game} /> : null}
+        {game && similar.length > 0 ? (
+          <View style={{ marginLeft: screen.margin - BLEED, marginTop: 40 }}>
+            <GameRow
+              title={t`Juegos parecidos`}
+              games={similar}
+              client={client}
+              onOpen={props.onOpen}
+            />
+          </View>
+        ) : null}
         <View style={{ height: 48 }} />
       </ScrollView>
       <Hints
@@ -606,6 +646,13 @@ export function GameScreen(props: {
       {viewing === null ? null : (
         <Viewer urls={urls} first={viewing} onClose={() => setViewing(null)} />
       )}
+      {trailer && game?.trailerPath ? (
+        <TrailerPlayer
+          url={client.url(game.trailerPath)}
+          title={summary.title}
+          onClose={() => setTrailer(false)}
+        />
+      ) : null}
     </Overlay>
   );
 }

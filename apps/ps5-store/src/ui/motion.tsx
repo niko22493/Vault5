@@ -1,6 +1,7 @@
 /** Animaciones comunes. Las ejecuta el motor; React solo las arranca. */
 import { Animated, Easing, Image, View, useAnimatedValue } from '@ps5-react/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRemoteMedia } from './remote-media.ts';
 import { color, glass } from './theme.ts';
 
 /** Sale rápido y frena al final. */
@@ -224,7 +225,8 @@ export function ProgressBar(props: { width: number; fraction: number | null; bus
 const FADE_MS = 650;
 
 function Layer(props: { url: string; width: number; height: number; onShown: () => void }) {
-  const { url, width, height } = props;
+  const { width, height } = props;
+  const { uri, onLoad, onError } = useRemoteMedia(props.url);
   const opacity = useAnimatedValue(0);
   const show = () =>
     Animated.timing(opacity, { toValue: 1, duration: FADE_MS, easing: Easing.linear }).start(
@@ -234,7 +236,21 @@ function Layer(props: { url: string; width: number; height: number; onShown: () 
     );
   return (
     <Animated.View style={{ position: 'absolute', left: 0, top: 0, width, height, opacity }}>
-      <Image layer source={{ uri: url }} style={{ width, height }} onLoad={show} onError={show} />
+      {uri === null ? null : (
+        <Image
+          layer
+          source={{ uri }}
+          style={{ width, height }}
+          onLoad={() => {
+            onLoad();
+            show();
+          }}
+          onError={() => {
+            // Sin imagen también se quita la anterior.
+            if (onError()) show();
+          }}
+        />
+      )}
     </Animated.View>
   );
 }

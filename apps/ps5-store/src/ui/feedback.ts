@@ -1,6 +1,6 @@
 /** Sonidos y vibración al moverse por la tienda. */
 import { Controller, Sound, useNavigationEvents, type NavigationEvent } from '@ps5-react/core';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { SOUNDS } from '../assets.ts';
 import { useServices } from '../services.ts';
 
@@ -31,6 +31,18 @@ export function cueFor(event: NavigationEvent): Cue | null {
   }
 }
 
+let quiet = 0;
+
+/** Sin sonidos ni vibración mientras esté montado: encima de un vídeo sobran. */
+export function useQuiet(): void {
+  useEffect(() => {
+    quiet += 1;
+    return () => {
+      quiet -= 1;
+    };
+  }, []);
+}
+
 /** Una sola vez, cerca de la raíz. */
 export function useFeedback(): void {
   const { settings } = useServices();
@@ -40,7 +52,7 @@ export function useFeedback(): void {
     // Al mantener pulsado en un extremo, el tope se nota una vez.
     const repeated = cue === 'blocked' && last.current === 'blocked';
     last.current = cue;
-    if (cue === null || repeated) return;
+    if (cue === null || repeated || quiet > 0) return;
     const { sounds, vibration } = settings.state;
     const pan = event.type === 'action' ? (PAN[event.action] ?? 0) : 0;
     try {

@@ -8,7 +8,7 @@ import { ApiClient, checkServer, claimLogin, loginConsole } from './api-client.t
 import { findServers } from './discovery.ts';
 import type { DownloadProgress, DownloadRequest } from './downloader.ts';
 import { AppError } from './errors.ts';
-import { formatBytes, formatDate, formatPercent, formatRemaining } from './format.ts';
+import { formatBytes, formatClock, formatDate, formatPercent, formatRemaining } from './format.ts';
 import { diskOf, listDisks } from './disks.ts';
 import { safeFileName, type GameDisk } from './game-files.ts';
 import { ProfileStore } from './profiles.ts';
@@ -116,6 +116,15 @@ describe('conexión con el servidor', () => {
     await expect(short.gameFiles('g')).rejects.toMatchObject({ code: 'SERVER' });
   });
 
+  it('sin juegos parecidos, la ficha sigue igual', async () => {
+    const similar = (answer: ReturnType<typeof respond>) =>
+      new ApiClient(answer, base, 't').similar('g');
+    expect((await similar(respond(200, { items: [game('b')] }))).map(({ id }) => id)).toEqual([
+      'b',
+    ]);
+    expect(await similar(respond(404, {}))).toEqual([]);
+  });
+
   it('codifica la búsqueda y envía el token en la cabecera', async () => {
     const page = { items: [], page: 1, pageSize: 30, total: 0, totalPages: 1 };
     const request = vi.fn(respond(200, page));
@@ -132,6 +141,15 @@ describe('conexión con el servidor', () => {
     expect(url).not.toContain('secreto');
     expect(options.headers).toEqual({ Authorization: 'Bearer secreto' });
   });
+});
+
+it.each([
+  [0, '0:00'],
+  [65.9, '1:05'],
+  [600, '10:00'],
+  [-1, '0:00'],
+])('formatClock(%s)', (seconds, text) => {
+  expect(formatClock(seconds)).toBe(text);
 });
 
 describe('ProfileStore', () => {
@@ -193,6 +211,7 @@ const game = (id: string, changes: Partial<GameDetail> = {}): GameDetail => ({
   developer: null,
   minFirmware: null,
   screenshots: [],
+  trailerPath: null,
   integrity: 'unverified',
   addedAt: '2026-01-01',
   notes: '',
@@ -260,7 +279,7 @@ describe('discos', () => {
     const store = new SettingsStore(memory.files);
     expect(store.state).toEqual({
       ...{ live: false, maxBytesPerSecond: 0, disk: '/data' },
-      ...{ language: null, sounds: true, vibration: true },
+      ...{ language: null, sounds: true, vibration: true, relayMedia: false },
     });
     store.change({ maxBytesPerSecond: 5e6, disk: '/mnt/usb0' });
     expect(new SettingsStore(memory.files).state).toMatchObject({ maxBytesPerSecond: 5e6 });

@@ -3,6 +3,7 @@
  * El panel cambia el escenario con PUT /__mock/scenario.
  */
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -33,6 +34,8 @@ import {
 const CHUNK = Buffer.alloc(64 * 1024, 'vault5');
 /** Punto en el que se corta la conexión con el escenario `cut`. */
 const CUT_AT = 0.4;
+/** Dibujado para la vista previa: no es de ningún juego. */
+const TRAILER = new URL('./trailer.mp4', import.meta.url);
 const hashes = new Map<string, string>();
 const UPDATE_BYTES = 42_000_000;
 
@@ -108,6 +111,9 @@ function toDetail(game: MockGame, scenario: Scenario): GameDetail {
     screenshots: hasInfo(GAMES.indexOf(game))
       ? Array.from({ length: SCREENSHOTS }, (_, shot) => mediaPath(game, shot + 1))
       : [],
+    trailerPath: hasInfo(GAMES.indexOf(game))
+      ? `/api/v1/games/${game.id}/trailer?exp=0&sig=mock`
+      : null,
     minFirmware: game.minFirmware,
     notes: game.notes,
     fileName: game.fileName,
@@ -174,6 +180,7 @@ function discover(scenario: Scenario): Discover {
   const top = (query: string) => list(new URLSearchParams(`${query}&pageSize=12`), scenario).items;
   const recent = top('sort=recent');
   const rows = [
+    { id: 'new', title: 'Nuevo desde tu última visita', items: recent.slice(0, 4) },
     { id: 'recent', title: 'Añadidos recientemente', items: recent },
     {
       id: 'collection:familia',
@@ -194,6 +201,38 @@ function discover(scenario: Scenario): Discover {
     featured: recent.filter((game) => game.backdropPath !== null).slice(0, 5),
     rows: rows.filter(({ items }) => items.length > 0),
   };
+}
+
+/** Los que comparten más géneros. El de verdad mira más cosas. */
+function similar(game: MockGame): GameSummary[] {
+  const shared = (other: MockGame) => other.genres.filter((name) => game.genres.includes(name));
+  return GAMES.filter((other) => other !== game && shared(other).length > 0)
+    .sort((a, b) => shared(b).length - shared(a).length)
+    .slice(0, 12)
+    .map(toSummary);
+}
+
+async function sendTrailer(
+  request: IncomingMessage,
+  response: ServerResponse,
+  viaServer: boolean,
+  scenario: Scenario,
+): Promise<void> {
+  const { trailer } = scenario;
+  if (trailer === 'broken' || (trailer === 'blocked' && !viaServer)) {
+    return fail(response, 502, 'STORE_UNREACHABLE', 'PlayStation Store no responde.');
+  }
+  const video = await readFile(TRAILER);
+  const [, from = '0', to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? [];
+  const end = to ? Math.min(Number(to) + 1, video.length) : video.length;
+  response
+    .writeHead(request.headers.range ? 206 : 200, {
+      'content-type': 'video/mp4',
+      'content-length': end - Number(from),
+      'content-range': `bytes ${from}-${end - 1}/${video.length}`,
+      'accept-ranges': 'bytes',
+    })
+    .end(video.subarray(Number(from), end));
 }
 
 async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -359,6 +398,10 @@ export function createMockServer(): MockServer {
             : sceneSvg(index, Number(shot), 1920, 1080),
         );
     }
+    if (game && resource === 'trailer') {
+      const viaServer = url.searchParams.get('via') === 'server';
+      return sendTrailer(request, response, viaServer, mock.scenario);
+    }
     if (network === 'unauthorized' || request.headers.authorization !== `Bearer ${MOCK_TOKEN}`) {
       return fail(response, 401, 'UNAUTHORIZED', 'Falta un token válido.');
     }
@@ -398,6 +441,7 @@ export function createMockServer(): MockServer {
     }
     if (!game) return fail(response, 404, 'NOT_FOUND', 'El juego no existe.');
     if (resource === undefined) return json(response, 200, toDetail(game, mock.scenario));
+    if (resource === 'similar') return json(response, 200, { items: similar(game) });
     if (mock.scenario.download === 'missing') {
       return fail(response, 404, 'SOURCE_NOT_FOUND', 'El fichero ya no está en el origen.');
     }

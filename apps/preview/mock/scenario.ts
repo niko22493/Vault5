@@ -7,6 +7,8 @@ export interface Scenario {
   bytesPerSecond: number;
   /** Si hay una versión nueva de la tienda. */
   update: 'available' | 'none' | 'error';
+  /** `blocked`: la consola no llega a PlayStation Store, pero el servidor sí. */
+  trailer: 'ok' | 'blocked' | 'broken';
 }
 
 export const MOCK_UPDATE_VERSION = '9.0.0';
@@ -18,6 +20,7 @@ export const DEFAULT_SCENARIO: Scenario = {
   download: 'ok',
   bytesPerSecond: 12_000_000,
   update: 'available',
+  trailer: 'ok',
 };
 
 export const MOCK_PORT = 8790;

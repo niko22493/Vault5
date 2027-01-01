@@ -160,6 +160,16 @@ export function Panel({
             ]}
           />
           <Choice
+            label="Tráilers"
+            value={scenario.trailer}
+            onChange={(trailer) => change({ trailer })}
+            options={[
+              ['ok', 'Se ven'],
+              ['blocked', 'Solo por el servidor'],
+              ['broken', 'No se ven'],
+            ]}
+          />
+          <Choice
             label="Catálogo"
             value={scenario.catalog}
             onChange={(catalog) => change({ catalog })}
