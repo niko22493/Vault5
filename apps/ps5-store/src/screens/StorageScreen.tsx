@@ -85,7 +85,7 @@ function GameRow(props: {
 /** Los discos y lo que ocupa cada juego instalado, de mayor a menor. */
 export function StorageScreen({ onClose }: { onClose: () => void }) {
   const { disks, installed } = useServices();
-  const { titles, removing } = useInstalled();
+  const { titles, removing } = useInstalled((state) => state);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [chosen, setChosen] = useState<InstalledTitle | null>(null);
   useEffect(() => void installed.refresh(), [installed]);

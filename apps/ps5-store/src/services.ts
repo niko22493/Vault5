@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import {
   DeviceInfo,
   Downloads,
@@ -23,7 +23,7 @@ import {
   type InstalledTitle,
 } from './domain/installed.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
-import { InstallQueue, type QueueJob } from './domain/queue.ts';
+import { InstallQueue, isFinished, jobsOfGame, type QueueJob } from './domain/queue.ts';
 import { ServerLink, type ServerNotice } from './domain/server-link.ts';
 import { SettingsStore, type Settings } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
@@ -188,10 +188,7 @@ export function useServices(): Services {
 
 export function useProfiles(): ProfilesState {
   const { profiles } = useServices();
-  return useSyncExternalStore(
-    (listener) => profiles.subscribe(listener),
-    () => profiles.state,
-  );
+  return useSyncExternalStore(profiles.subscribe, () => profiles.state);
 }
 
 const NONE: readonly string[] = [];
@@ -210,24 +207,19 @@ export function useFavorites(): { ids: readonly string[]; toggle: (gameId: strin
   return { ids: (activeId === null ? null : all[activeId]) ?? NONE, toggle };
 }
 
-export function useInstalled(): InstalledState {
+/** Solo vuelve a dibujar cuando cambia lo que se elige. */
+export function useInstalled<T>(select: (state: InstalledState) => T): T {
   const { installed } = useServices();
-  return useSyncExternalStore(installed.subscribe, () => installed.state);
+  return useSyncExternalStore(installed.subscribe, () => select(installed.state));
 }
 
-/** Solo vuelve a dibujar cuando cambia el de este juego. */
 export function useInstalledStatus(titleId: string | null): InstalledStatus | null {
-  const { installed } = useServices();
-  return useSyncExternalStore(installed.subscribe, () => statusOf(installed.state, titleId));
+  return useInstalled((state) => statusOf(state, titleId));
 }
 
 /** Los datos de un juego si está instalado. */
 export function useInstalledTitle(titleId: string | null): InstalledTitle | null {
-  const { installed } = useServices();
-  return useSyncExternalStore(
-    installed.subscribe,
-    () => installed.state.titles.get(titleId ?? '') ?? null,
-  );
+  return useInstalled(({ titles }) => titles.get(titleId ?? '') ?? null);
 }
 
 export function useSettings(): Settings {
@@ -235,9 +227,10 @@ export function useSettings(): Settings {
   return useSyncExternalStore(settings.subscribe, () => settings.state);
 }
 
-export function useUpdater(): UpdaterState {
+/** Como `useInstalled`. */
+export function useUpdater<T>(select: (state: UpdaterState) => T): T {
   const { updater } = useServices();
-  return useSyncExternalStore(updater.subscribe, () => updater.state);
+  return useSyncExternalStore(updater.subscribe, () => select(updater.state));
 }
 
 export function useNotice(): ServerNotice | null {
@@ -245,10 +238,24 @@ export function useNotice(): ServerNotice | null {
   return useSyncExternalStore(link.subscribe, () => link.notice);
 }
 
+/** Cambia con cada avance de la descarga, varias veces por segundo. */
 export function useJobs(): QueueJob[] {
   const { queue } = useServices();
+  return useSyncExternalStore(queue.subscribe, () => queue.snapshot);
+}
+
+/** Solo vuelve a dibujar cuando cambia alguna de este juego. */
+export function useGameJobs(gameId: string, profileId: string): QueueJob[] {
+  const { queue } = useServices();
+  const read = useMemo(() => jobsOfGame(queue, gameId, profileId), [queue, gameId, profileId]);
+  return useSyncExternalStore(queue.subscribe, read);
+}
+
+/** Cuántas descargas no han terminado. */
+export function usePendingJobs(): number {
+  const { queue } = useServices();
   return useSyncExternalStore(
-    (listener) => queue.subscribe(listener),
-    () => queue.snapshot,
+    queue.subscribe,
+    () => queue.snapshot.filter((job) => !isFinished(job)).length,
   );
 }

@@ -1,6 +1,6 @@
 import type { Discover, DiscoverRow, GameSummary } from '@vault5/contracts';
 import { FocusScope, Image, Pressable, ScrollView, Text, View } from '@ps5-react/core';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import type { Loader } from '../domain/loader.ts';
 import { excerpt } from '../domain/text.ts';
@@ -164,7 +164,13 @@ function FeaturedItem(props: {
   );
 }
 
-function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus: Open }) {
+/** Con cada movimiento del foco cambia la pantalla, pero no las filas. */
+const Row = memo(function Row(props: {
+  row: DiscoverRow;
+  client: ApiClient;
+  onOpen: Open;
+  onFocus: Open;
+}) {
   const { row, client } = props;
   return (
     <View scrollAnchor style={{ paddingBottom: 36 }}>
@@ -204,7 +210,7 @@ function Row(props: { row: DiscoverRow; client: ApiClient; onOpen: Open; onFocus
       </FocusScope>
     </View>
   );
-}
+});
 
 function Showcase(props: {
   discover: Discover;
@@ -231,6 +237,13 @@ function Showcase(props: {
     // Si no se puede adelantar, se cargará al mostrarla.
     Image.prefetch(nextImage, { width: HERO_WIDTH, height: HERO_HEIGHT }).catch(() => undefined);
   }, [nextImage]);
+  const focusCard = useCallback(
+    (game: GameSummary) => {
+      setOnHero(false);
+      onFocus(game);
+    },
+    [onFocus],
+  );
   if (!selected || !next) return null;
   const turning = props.active && onHero && featured.length > 1;
   const turn = () => {
@@ -289,16 +302,7 @@ function Showcase(props: {
         </FocusScope>
       </View>
       {rows.map((row) => (
-        <Row
-          key={row.id}
-          row={row}
-          client={client}
-          onOpen={onOpen}
-          onFocus={(game) => {
-            setOnHero(false);
-            onFocus(game);
-          }}
-        />
+        <Row key={row.id} row={row} client={client} onOpen={onOpen} onFocus={focusCard} />
       ))}
     </ScrollView>
   );

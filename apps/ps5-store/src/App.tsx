@@ -64,7 +64,7 @@ function Toast() {
 /** Una vez por sesión: en la biblioteca se pueden ver todas con el filtro. */
 function useUpdatesNotice(ready: boolean): void {
   const { link } = useServices();
-  const { updates } = useInstalled();
+  const updates = useInstalled((state) => state.updates);
   const shown = useRef(false);
   useEffect(() => {
     if (!ready || shown.current || updates.size === 0) return;
@@ -93,9 +93,9 @@ function Store() {
   });
   const [open, setOpen] = useState<GameSummary | null>(null);
   const [started, setStarted] = useState(false);
-  const { update, error } = useUpdater();
+  const newVersion = useUpdater(({ update }) => update?.version ?? null);
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
-  const [updating, setUpdating] = useState(error !== null);
+  const [updating, setUpdating] = useState(() => updater.state.error !== null);
 
   const baseUrl = active?.baseUrl ?? null;
   const client = useMemo(
@@ -179,7 +179,7 @@ function Store() {
         <Header
           section={section}
           serverName={active?.name ?? null}
-          newVersion={update?.version ?? null}
+          newVersion={newVersion}
           onSelect={setSection}
           onUpdate={() => setUpdating(true)}
         />

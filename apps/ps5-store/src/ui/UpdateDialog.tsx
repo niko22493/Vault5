@@ -1,8 +1,7 @@
 import { Text, View } from '@ps5-react/core';
 import type { ApiClient } from '../domain/api-client.ts';
 import { formatBytes, formatPercent } from '../domain/format.ts';
-import { isFinished } from '../domain/queue.ts';
-import { useJobs, useServices, useUpdater } from '../services.ts';
+import { usePendingJobs, useServices, useUpdater } from '../services.ts';
 import { color, type } from './theme.ts';
 import { ProgressBar } from './motion.tsx';
 import { Button, Dialog } from './widgets.tsx';
@@ -20,8 +19,8 @@ export function UpdateDialog({
   onClose: () => void;
 }) {
   const { updater, version } = useServices();
-  const { phase, update, receivedBytes, error } = useUpdater();
-  const waiting = useJobs().some((job) => !isFinished(job));
+  const { phase, update, receivedBytes, error } = useUpdater((state) => state);
+  const waiting = usePendingJobs() > 0;
   const downloading = phase === 'downloading' || phase === 'verifying';
   const fraction = update ? receivedBytes / update.sizeBytes : 0;
 

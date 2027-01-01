@@ -1,6 +1,6 @@
 import type { GameSummary, Platform } from '@vault5/contracts';
 import { FocusScope, Pressable, ScrollView, Text, View } from '@ps5-react/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { diskLabel, type Disk } from '../domain/disks.ts';
 import { NO_FILTERS } from '../domain/catalog.ts';
@@ -101,12 +101,13 @@ interface Cover {
   platform: Platform;
 }
 
-function JobRow(props: {
+/** Avanza una cada vez: las demás no se vuelven a dibujar. */
+const JobRow = memo(function JobRow(props: {
   job: QueueJob;
   cover: Cover | null;
   first: boolean;
-  onFocus: () => void;
-  onPress: () => void;
+  onFocus: (id: string) => void;
+  onPress: (job: QueueJob) => void;
 }) {
   const { job, cover, first } = props;
   const [focused, focusProps] = useFocused();
@@ -118,10 +119,10 @@ function JobRow(props: {
       autoFocus={first}
       onFocus={() => {
         focusProps.onFocus();
-        props.onFocus();
+        props.onFocus(job.id);
       }}
       onBlur={focusProps.onBlur}
-      onPress={props.onPress}
+      onPress={() => props.onPress(job)}
       style={{
         width: LIST_WIDTH,
         minHeight: 148,
@@ -171,7 +172,7 @@ function JobRow(props: {
       {focused ? <Ring corner={radius.card} /> : null}
     </Pressable>
   );
-}
+});
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -227,7 +228,7 @@ function CardButton(props: { onFocus: () => void; onPress: () => void; children:
   );
 }
 
-function StorageCard({ disks }: { disks: Disk[] }) {
+const StorageCard = memo(function StorageCard({ disks }: { disks: Disk[] }) {
   return (
     <Card title={t`Almacenamiento`}>
       {disks.length === 0 ? (
@@ -241,9 +242,9 @@ function StorageCard({ disks }: { disks: Disk[] }) {
       )}
     </Card>
   );
-}
+});
 
-function SettingsCard() {
+const SettingsCard = memo(function SettingsCard() {
   const { canInstallLive } = useServices();
   const { live, maxBytesPerSecond, disk } = useSettings();
   return (
@@ -253,7 +254,7 @@ function SettingsCard() {
       {canInstallLive ? <Fact label={t`Modo directo`} value={live ? t`Activado` : t`No`} /> : null}
     </Card>
   );
-}
+});
 
 function Activity(props: {
   jobs: QueueJob[];
@@ -319,11 +320,14 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
     { title: t`Terminadas`, items: jobs.filter(isFinished) },
   ].filter(({ items }) => items.length > 0);
 
-  const press = (job: QueueJob) => {
-    if (canPause(job)) queue.pause(job.id);
-    else if (job.state === 'paused') queue.resume(job.id);
-    else if (canRetry(job)) queue.retry(job.id);
-  };
+  const press = useCallback(
+    (job: QueueJob) => {
+      if (canPause(job)) queue.pause(job.id);
+      else if (job.state === 'paused') queue.resume(job.id);
+      else if (canRetry(job)) queue.retry(job.id);
+    },
+    [queue],
+  );
 
   const hints: Hint[] = focusedId === CARD ? [['cross', t`Abrir`]] : [];
   if (focused && canPause(focused)) hints.push(['cross', t`Pausar`]);
@@ -398,8 +402,8 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
                     job={job}
                     cover={covers.get(job.gameId) ?? null}
                     first={job === groups[0]?.items[0]}
-                    onFocus={() => setFocusedId(job.id)}
-                    onPress={() => press(job)}
+                    onFocus={setFocusedId}
+                    onPress={press}
                   />
                 ))}
               </View>
