@@ -1,7 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 import type { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 import {
   ADDON_KINDS,
   API_VERSION,
@@ -35,14 +33,17 @@ import { ApiError, describeError, notFound } from './errors.ts';
 import { PlayStationInfoProvider, type GameInfoProvider } from './game-info.ts';
 import { JobQueue, type Job } from './jobs.ts';
 import { Library, defaultProviderFactory, type ProviderFactory } from './library.ts';
+import { sendPanelFile } from './panel.ts';
 import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
 import { SOURCE_KINDS, providerFor } from './providers/registry.ts';
 import {
   Store,
+  newestVersion,
   viewerOf,
   type Collection,
   type Game,
   type ImageData,
+  type MediaRef,
   type PackageFile,
   type Source,
   type StoredAddon,
@@ -72,17 +73,6 @@ const BACKUP_DAYS = [0, 1, 7, 30];
 /** Lo que cabe en una respuesta que la consola acepte. */
 const FILES_PER_PAGE = 5000;
 const MAX_SCREENSHOTS = 12;
-const PANEL_FILES: Record<string, string> = {
-  'index.html': 'text/html; charset=utf-8',
-  'panel.css': 'text/css; charset=utf-8',
-  'panel.js': 'text/javascript; charset=utf-8',
-  'i18n.js': 'text/javascript; charset=utf-8',
-  'english.js': 'text/javascript; charset=utf-8',
-  'inter.ttf': 'font/ttf',
-  'ps4.svg': 'image/svg+xml',
-  'ps5.svg': 'image/svg+xml',
-};
-
 const text = (max: number) => z.string().trim().max(max);
 const optionalText = (max: number) =>
   text(max)
@@ -398,13 +388,13 @@ export function createApp(options: AppOptions): App {
     return `/api/v1/live/${expires}/${deviceId}/${signature}/${file.id}.pkg`;
   }
 
-  const toSummary = (game: Game): GameSummary => ({
+  const toSummary = (game: Game, addons: readonly StoredAddon[]): GameSummary => ({
     id: game.id,
     title: game.title,
     titleId: game.titleId,
     contentId: game.contentId,
     version: game.version,
-    newestVersion: store.newestVersion(game),
+    newestVersion: newestVersion(game, addons),
     platform: game.platform,
     format: game.format,
     sizeBytes: game.sizeBytes,
@@ -419,12 +409,23 @@ export function createApp(options: AppOptions): App {
     addedAt: game.addedAt,
   });
 
+  const idsOf = (games: readonly Game[]) => games.map(({ id }) => id);
+
+  function toSummaries(games: readonly Game[]): GameSummary[] {
+    const addons = store.addonsOf(idsOf(games));
+    return games.map((game) => toSummary(game, addons.get(game.id) ?? []));
+  }
+
   /** `deviceId` es la consola que pregunta, o null si es el panel. */
-  const toDetail = (game: Game, deviceId: string | null): GameDetail => ({
-    ...toSummary(game),
+  const toDetail = (
+    game: Game,
+    deviceId: string | null,
+    addons: readonly StoredAddon[],
+    media: readonly MediaRef[],
+  ): GameDetail => ({
+    ...toSummary(game, addons),
     developer: game.developer,
-    screenshots: store
-      .listMedia(game.id)
+    screenshots: media
       .filter(({ kind }) => kind === 'screenshot')
       .map(({ id }) => mediaPath(game, id)),
     notes: game.notes,
@@ -432,10 +433,7 @@ export function createApp(options: AppOptions): App {
     sha256: game.sha256,
     downloadPath: `/api/v1/games/${game.id}/download`,
     livePath: livePath(game, deviceId),
-    addons: store
-      .listAddons(game.id)
-      .filter(({ missing }) => !missing)
-      .map((addon) => toAddon(addon, deviceId)),
+    addons: addons.filter(({ missing }) => !missing).map((addon) => toAddon(addon, deviceId)),
   });
 
   const toAddon = (addon: StoredAddon, deviceId: string | null): Addon => ({
@@ -458,17 +456,24 @@ export function createApp(options: AppOptions): App {
     missing: addon.missing,
   });
 
-  const toAdminGame = (game: Game) => ({
-    ...toDetail(game, null),
-    sourceId: game.sourceId,
-    path: game.path,
-    minAge: game.minAge,
-    missing: game.missing,
-    addons: store.listAddons(game.id).map(toAdminAddon),
-    media: store
-      .listMedia(game.id)
-      .map(({ id, kind }) => ({ id, kind, path: mediaPath(game, id) })),
-  });
+  function toAdminGames(games: readonly Game[]) {
+    const allAddons = store.addonsOf(idsOf(games));
+    const allMedia = store.mediaOf(idsOf(games));
+    return games.map((game) => {
+      const addons = allAddons.get(game.id) ?? [];
+      const media = allMedia.get(game.id) ?? [];
+      return {
+        ...toDetail(game, null, addons, media),
+        sourceId: game.sourceId,
+        path: game.path,
+        minAge: game.minAge,
+        missing: game.missing,
+        addons: addons.map(toAdminAddon),
+        media: media.map(({ id, kind }) => ({ id, kind, path: mediaPath(game, id) })),
+      };
+    });
+  }
+  const toAdminGame = (game: Game) => toAdminGames([game])[0];
 
   const toAdminSource = (source: Source) => {
     const { secretKeys } = providerFor(source.kind);
@@ -676,21 +681,9 @@ export function createApp(options: AppOptions): App {
 
   server.get('/', (_request, reply) => reply.redirect('/admin/'));
   server.get('/admin', (_request, reply) => reply.redirect('/admin/'));
-  server.get('/admin/*', async (request, reply) => {
-    const { '*': file } = z.object({ '*': z.string() }).parse(request.params);
-    const name = file || 'index.html';
-    const type = Object.hasOwn(PANEL_FILES, name) ? PANEL_FILES[name] : undefined;
-    if (type === undefined) throw notFound(t`La página`);
-    const path = fileURLToPath(new URL(`../panel/${name}`, import.meta.url));
-    return reply
-      .type(type)
-      .headers({
-        'cache-control': 'no-cache',
-        'content-security-policy':
-          "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-        'referrer-policy': 'no-referrer',
-      })
-      .send(await readFile(path));
+  server.get('/admin/*', (request, reply) => {
+    const { '*': name } = z.object({ '*': z.string() }).parse(request.params);
+    return sendPanelFile(name || 'index.html', request, reply);
   });
 
   // --- Rutas de la consola ---
@@ -700,23 +693,30 @@ export function createApp(options: AppOptions): App {
 
     api.get('/api/v1/games', (request): Page<GameSummary> => {
       const page = store.listGames(toGameQuery(request.query, false, viewer(request)));
-      return { ...page, items: page.items.map(toSummary) };
+      return { ...page, items: toSummaries(page.items) };
     });
 
     api.get('/api/v1/genres', (request): GenreCount[] => store.listGenres(viewer(request)));
 
     api.get('/api/v1/discover', (request): Discover => {
       const { featured, rows } = buildDiscover(store, new Date(), viewer(request));
+      // Un juego suele salir en varias filas.
+      const games = new Map(
+        [...featured, ...rows.flatMap(({ items }) => items)].map((game) => [game.id, game]),
+      );
+      const ready = new Map(toSummaries([...games.values()]).map((game) => [game.id, game]));
+      const summaries = (items: Game[]) => items.flatMap(({ id }) => ready.get(id) ?? []);
       return {
-        featured: featured.map(toSummary),
-        rows: rows.map((row) => ({ ...row, items: row.items.map(toSummary) })),
+        featured: summaries(featured),
+        rows: rows.map((row) => ({ ...row, items: summaries(row.items) })),
       };
     });
 
     api.get('/api/v1/games/:id', (request): GameDetail => {
       const principal = auth.identify(request);
       const deviceId = principal.kind === 'console' ? principal.deviceId : null;
-      return toDetail(visibleGame(request), deviceId);
+      const game = visibleGame(request);
+      return toDetail(game, deviceId, store.listAddons(game.id), store.listMedia(game.id));
     });
 
     // Los juegos que no son un paquete se copian fichero a fichero.
@@ -899,7 +899,7 @@ export function createApp(options: AppOptions): App {
 
       admin.get('/games', (request) => {
         const page = store.listGames(toGameQuery(request.query, true, null));
-        return { ...page, items: page.items.map(toAdminGame) };
+        return { ...page, items: toAdminGames(page.items) };
       });
 
       admin.post('/games', async (request, reply) => {

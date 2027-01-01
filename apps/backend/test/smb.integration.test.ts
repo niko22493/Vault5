@@ -5,13 +5,14 @@
  * y `juegos/muchos` con 1500 ficheros.
  */
 import { describe, expect, it } from 'vitest';
+import { connectSmb } from '../src/providers/smb-session.ts';
 import { SmbProvider, smbConfigSchema } from '../src/providers/smb.ts';
 import { sampleData } from './servers.ts';
 
 const { env } = process;
 
 describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
-  const provider = (password = env.VAULT5_TEST_SMB_PASSWORD) =>
+  const provider = (password = env.VAULT5_TEST_SMB_PASSWORD, connect = connectSmb) =>
     new SmbProvider(
       smbConfigSchema.parse({
         host: env.VAULT5_TEST_SMB_HOST,
@@ -21,6 +22,7 @@ describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
         password,
         path: 'juegos',
       }),
+      connect,
     );
   const game = sampleData(700_001);
 
@@ -50,6 +52,27 @@ describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
       parts.push(part as Buffer);
     }
     expect(Buffer.concat(parts).equals(game.subarray(start, end + 1))).toBe(true);
+  });
+
+  it('hace muchas cosas seguidas con la misma sesión', async () => {
+    let sessions = 0;
+    const nas = provider(undefined, (connection) => {
+      sessions += 1;
+      return connectSmb(connection);
+    });
+    const release = nas.hold();
+    for (let index = 0; index < 20; index += 1) {
+      const start = index * 1000;
+      const parts: Buffer[] = [];
+      for await (const part of await nas.open('uno.pkg', { start, end: start + 99_999 })) {
+        parts.push(part as Buffer);
+      }
+      expect(Buffer.concat(parts).equals(game.subarray(start, start + 100_000))).toBe(true);
+      expect((await nas.list('muchos')).length).toBe(1500);
+      await expect(nas.stat('nada.pkg')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    await release();
+    expect(sessions).toBeLessThanOrEqual(2);
   });
 
   it('distingue credenciales y rutas incorrectas', async () => {

@@ -13,7 +13,7 @@ import {
   useAnimatedValue,
   type StyleProp,
 } from '@ps5-react/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import { PLATFORM_LOGOS } from '../assets.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Crossfade, SlideIn } from './motion.tsx';
@@ -322,7 +322,7 @@ export const coverHeight = (width: number) => Math.round(width * 1.25);
 const MAX_CROP = 0.1;
 
 /** La franja de la consola y la carátula debajo. Esquinas rectas, como la caja del juego. */
-export function BoxArt(props: {
+export const BoxArt = memo(function BoxArt(props: {
   url: string | null;
   /** Ancho entre alto de la imagen; null si no se sabe. */
   ratio: number | null;
@@ -362,14 +362,14 @@ export function BoxArt(props: {
       />
     </View>
   );
-}
+});
 
 /**
  * Imagen de fondo que se funde en negro por la izquierda y por abajo, donde va el texto. Con
  * `fadeRight` también por la derecha, si la imagen no llega al borde de la pantalla; con `fadeTop`,
  * por arriba, y con `floor` no llega a negro por abajo.
  */
-export function Backdrop(props: {
+export const Backdrop = memo(function Backdrop(props: {
   url: string | null;
   width: number;
   height: number;
@@ -441,7 +441,7 @@ export function Backdrop(props: {
       />
     </View>
   );
-}
+});
 
 // --- Avisos y diálogos ---
 

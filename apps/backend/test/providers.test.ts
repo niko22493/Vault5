@@ -280,6 +280,23 @@ describe('SMB (sesión simulada)', () => {
   behavesLikeASource(provider);
   listsFolders(provider);
 
+  it('reutiliza la sesión mientras se retiene, también para leer', async () => {
+    let total = 0;
+    const nas = new SmbProvider(config, () => {
+      total += 1;
+      return connect();
+    });
+    const release = nas.hold();
+    for (let index = 0; index < 5; index += 1) {
+      await nas.list('');
+      await expect(nas.stat('nada.pkg')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect((await read(await nas.open('uno.pkg', { start: 0, end: 9 }))).length).toBe(10);
+    }
+    await release();
+    // Mientras se cierra un fichero puede hacer falta otra.
+    expect(total).toBeLessThanOrEqual(2);
+  });
+
   it('cierra todas las sesiones', async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(openSessions).toBe(0);

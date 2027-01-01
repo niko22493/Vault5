@@ -8,7 +8,7 @@ import {
   View,
   useController,
 } from '@ps5-react/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { toAppError, type AppError } from '../domain/errors.ts';
 import { formatBytes, formatDate, plural } from '../domain/format.ts';
@@ -19,10 +19,10 @@ import { canCancel, canPause, canRetry, isFinished, type QueueJob } from '../dom
 import { excerpt, paragraphs } from '../domain/text.ts';
 import {
   useFavorites,
+  useGameJobs,
   useInstalled,
   useInstalledStatus,
   useInstalledTitle,
-  useJobs,
   useServices,
 } from '../services.ts';
 import { InstallDialog } from '../ui/InstallDialog.tsx';
@@ -157,7 +157,11 @@ function Shot(props: { url: string; onPress: () => void }) {
   );
 }
 
-function Screenshots({ urls, onOpen }: { urls: string[]; onOpen: (index: number) => void }) {
+const Screenshots = memo(function Screenshots(props: {
+  urls: string[];
+  onOpen: (index: number) => void;
+}) {
+  const { urls, onOpen } = props;
   return (
     <View scrollAnchor style={{ paddingTop: 30 }}>
       <Text
@@ -189,7 +193,7 @@ function Screenshots({ urls, onOpen }: { urls: string[]; onOpen: (index: number)
       </FocusScope>
     </View>
   );
-}
+});
 
 /** Capturas a pantalla completa. Izquierda y derecha pasan de una a otra. */
 function Viewer(props: { urls: string[]; first: number; onClose: () => void }) {
@@ -265,7 +269,7 @@ function count(game: GameDetail, kind: AddonKind, one: string, many: string): st
 }
 
 /** Enfocable aunque no haga nada: así la pantalla baja hasta aquí. */
-function About({ game }: { game: GameDetail }) {
+const About = memo(function About({ game }: { game: GameDetail }) {
   const [focused, focusProps] = useFocused();
   // Arriba ya se lee la descripción si cabe entera.
   const long = excerpt(game.description) !== game.description.replace(/\s+/g, ' ').trim();
@@ -321,7 +325,7 @@ function About({ game }: { game: GameDetail }) {
       {focused ? <Ring corner={radius.card} /> : null}
     </View>
   );
-}
+});
 
 type Load =
   | { status: 'loading' }
@@ -346,8 +350,8 @@ export function GameScreen(props: {
   const favorite = favorites.ids.includes(summary.id);
   const status = useInstalledStatus(summary.titleId);
   const installedTitle = useInstalledTitle(summary.titleId);
-  const removing = useInstalled().removing.has(summary.titleId ?? '');
-  const jobs = useJobs().filter((job) => job.gameId === summary.id && job.profileId === profileId);
+  const removing = useInstalled((state) => state.removing.has(summary.titleId ?? ''));
+  const jobs = useGameJobs(summary.id, profileId);
 
   const start = useCallback(
     (game: GameDetail) => {
@@ -381,7 +385,10 @@ export function GameScreen(props: {
   };
 
   const game = load.status === 'ready' ? load.game : null;
-  const urls = game?.screenshots.map((path) => client.url(path)) ?? [];
+  const urls = useMemo(
+    () => game?.screenshots.map((path) => client.url(path)) ?? [],
+    [game, client],
+  );
   const imageUrl = (path: string | null) => (path === null ? null : client.url(path));
   const credits = [game?.developer, summary.year, summary.genres.map(genreName).join(', ')].filter(
     Boolean,

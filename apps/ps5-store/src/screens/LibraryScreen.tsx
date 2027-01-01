@@ -253,7 +253,7 @@ function FilterMenu(props: {
 }) {
   const { menu, catalog, genres, onClose: close } = props;
   const { platform, genre, installed, sort } = catalog.state.filters;
-  const state = useInstalled();
+  const state = useInstalled((current) => current);
   return (
     <>
       {menu === 'platform' ? (
@@ -328,7 +328,7 @@ function GameGrid(props: {
   /** Qué botones se anuncian: los del teclado o los de los juegos. */
   const [typing, setTyping] = useState(false);
   const genres = useGenres(client);
-  const hasInstalled = useInstalled().titles.size > 0;
+  const hasInstalled = useInstalled(({ titles }) => titles.size > 0);
   const [menu, setMenu] = useState<Menu | null>(null);
   const { filters, status } = state;
   const { filtered } = catalog;

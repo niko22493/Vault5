@@ -1,7 +1,6 @@
 import { FocusScope, Pressable, Text, View } from '@ps5-react/core';
 import type { ReactNode } from 'react';
-import { isFinished } from '../domain/queue.ts';
-import { useJobs, useServices } from '../services.ts';
+import { usePendingJobs, useServices } from '../services.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { GlidingPill } from './motion.tsx';
 import { color, radius, screen, type } from './theme.ts';
@@ -99,7 +98,7 @@ export function Header(props: {
 }) {
   const { section, serverName, newVersion, onSelect } = props;
   const { version } = useServices();
-  const pending = useJobs().filter((job) => !isFinished(job)).length;
+  const pending = usePendingJobs();
   return (
     <FocusScope row>
       <View

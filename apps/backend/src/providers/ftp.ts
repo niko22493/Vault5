@@ -1,6 +1,7 @@
 import { PassThrough, Writable, type Readable } from 'node:stream';
 import { Client, FTPError } from 'basic-ftp';
 import { z } from 'zod';
+import { Sessions } from './sessions.ts';
 import {
   SourceError,
   joinPath,
@@ -29,9 +30,20 @@ export type FtpConfig = z.infer<typeof ftpConfigSchema>;
 
 export class FtpProvider implements SourceProvider {
   private readonly config: FtpConfig;
+  private readonly sessions: Sessions<Client>;
 
   constructor(config: FtpConfig) {
     this.config = config;
+    this.sessions = new Sessions({
+      connect: () => this.connect(),
+      close: (client) => client.close(),
+      alive: (client) => !client.closed,
+      translate: (error) => this.translate(error),
+    });
+  }
+
+  hold(): () => Promise<void> {
+    return this.sessions.hold();
   }
 
   async check(): Promise<string> {
@@ -41,7 +53,7 @@ export class FtpProvider implements SourceProvider {
   }
 
   list(path: string): Promise<SourceEntry[]> {
-    return this.withClient(async (client) => {
+    return this.sessions.run(async (client) => {
       const files = await client.list(this.absolute(path));
       return files
         .filter((file) => file.isDirectory || file.isFile)
@@ -55,7 +67,7 @@ export class FtpProvider implements SourceProvider {
   }
 
   stat(path: string): Promise<SourceStat> {
-    return this.withClient(async (client) => {
+    return this.sessions.run(async (client) => {
       const size = await client.size(this.absolute(path));
       // MDTM es opcional en el protocolo.
       const modified = await client.lastMod(this.absolute(path)).catch(() => null);
@@ -65,7 +77,8 @@ export class FtpProvider implements SourceProvider {
 
   async open(path: string, range?: ByteRange): Promise<Readable> {
     const target = this.absolute(path);
-    const client = await this.connect();
+    // Esta no se devuelve: al cortarla se pierde.
+    const client = await this.sessions.take();
     const output = new PassThrough();
     // FTP solo sabe empezar en un punto (REST). El final se corta cerrando la conexión.
     let remaining = range ? range.end - range.start + 1 : Infinity;
@@ -127,18 +140,7 @@ export class FtpProvider implements SourceProvider {
       return client;
     } catch (error) {
       client.close();
-      throw this.translate(error);
-    }
-  }
-
-  private async withClient<T>(work: (client: Client) => Promise<T>): Promise<T> {
-    const client = await this.connect();
-    try {
-      return await work(client);
-    } catch (error) {
-      throw this.translate(error);
-    } finally {
-      client.close();
+      throw error;
     }
   }
 

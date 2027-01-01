@@ -102,7 +102,7 @@ function useDiscovery(): { found: FoundServer[]; searching: boolean; search: () 
 function VersionInfo(props: { client: ApiClient; onUpdate: () => void; onFocus: () => void }) {
   const { client, onUpdate, onFocus } = props;
   const { updater, version } = useServices();
-  const { phase, update, current, error } = useUpdater();
+  const { phase, update, current, error } = useUpdater((state) => state);
   const [asked, setAsked] = useState(false);
   let status: Status = null;
   if (phase === 'checking') status = { tone: 'busy', text: t`Buscando una versión nueva` };

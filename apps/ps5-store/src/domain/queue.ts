@@ -199,6 +199,25 @@ function parseJobs(value: unknown): QueueJob[] {
 }
 
 /** Descarga e instala de uno en uno, en orden. No depende de React ni de la consola. */
+/**
+ * Las descargas de un juego. Devuelve la misma lista mientras ninguna cambie, así que sirve para
+ * comparar en React: el avance de otro juego no cuenta.
+ */
+export function jobsOfGame(
+  queue: { readonly snapshot: QueueJob[] },
+  gameId: string,
+  profileId: string,
+): () => QueueJob[] {
+  let last: QueueJob[] = [];
+  return () => {
+    const jobs = queue.snapshot.filter(
+      (job) => job.gameId === gameId && job.profileId === profileId,
+    );
+    if (jobs.length !== last.length || jobs.some((job, index) => job !== last[index])) last = jobs;
+    return last;
+  };
+}
+
 export class InstallQueue {
   private readonly deps: QueueDependencies;
   private readonly file: JsonFile<{ jobs: QueueJob[] }>;
@@ -220,10 +239,10 @@ export class InstallQueue {
     return this.jobs;
   }
 
-  subscribe(listener: () => void): () => void {
+  readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
+  };
 
   /** Al abrir la tienda: continúa con lo que quedó pendiente. */
   start(): void {

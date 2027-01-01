@@ -422,6 +422,12 @@ function toAddon(row: Row): StoredAddon {
   };
 }
 
+const toMediaRef = (row: Row): MediaRef => ({
+  id: row.id as string,
+  kind: row.kind as MediaKind,
+  origin: row.origin as ImageOrigin,
+});
+
 const toUser = (row: Row): User => ({
   id: row.id as string,
   username: row.username as string,
@@ -447,6 +453,24 @@ const plain = (text: unknown) =>
   typeof text === 'string' ? text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase() : null;
 
 const byVersion = (a: string | null, b: string | null) => compareVersions(a ?? '', b ?? '');
+
+/** Primero las actualizaciones, de la más nueva a la más antigua, y después los DLC. */
+function sortAddons(rows: Row[]): StoredAddon[] {
+  const rank = (addon: StoredAddon) => (addon.kind === 'update' ? 0 : 1);
+  return rows
+    .map(toAddon)
+    .sort(
+      (a, b) => rank(a) - rank(b) || (a.kind === 'update' ? byVersion(b.version, a.version) : 0),
+    );
+}
+
+/** La más alta entre la del juego y las de sus actualizaciones. */
+export function newestVersion(game: Game, addons: readonly StoredAddon[]): string | null {
+  const update = addons.find(({ kind, missing }) => kind === 'update' && !missing);
+  return byVersion(update?.version ?? null, game.version) > 0
+    ? (update?.version ?? null)
+    : game.version;
+}
 
 function migrate(db: DatabaseSync): void {
   const current = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
@@ -962,26 +986,21 @@ export class Store {
 
   /** Los de un juego o, con null, los que no se sabe de qué juego son. */
   listAddons(gameId: string | null): StoredAddon[] {
-    const rows =
-      gameId === null
-        ? this.all('SELECT * FROM addons WHERE game_id IS NULL ORDER BY title COLLATE NOCASE')
-        : this.all('SELECT * FROM addons WHERE game_id = ? ORDER BY title COLLATE NOCASE', gameId);
-    const rank = (addon: StoredAddon) => (addon.kind === 'update' ? 0 : 1);
-    return rows
-      .map(toAddon)
-      .sort(
-        (a, b) => rank(a) - rank(b) || (a.kind === 'update' ? byVersion(b.version, a.version) : 0),
-      );
+    if (gameId !== null) return this.addonsOf([gameId]).get(gameId) ?? [];
+    return sortAddons(
+      this.all('SELECT * FROM addons WHERE game_id IS NULL ORDER BY title COLLATE NOCASE'),
+    );
   }
 
-  /** La más alta entre la del juego y las de sus actualizaciones. */
-  newestVersion(game: Game): string | null {
-    const update = this.listAddons(game.id).find(
-      ({ kind, missing }) => kind === 'update' && !missing,
+  /** Los de varios juegos en una sola consulta. No están los juegos que no tienen ninguno. */
+  addonsOf(gameIds: readonly string[]): Map<string, StoredAddon[]> {
+    const rows = this.all(
+      `SELECT * FROM addons WHERE game_id IN (SELECT value FROM json_each(?))
+       ORDER BY title COLLATE NOCASE`,
+      JSON.stringify(gameIds),
     );
-    return byVersion(update?.version ?? null, game.version) > 0
-      ? (update?.version ?? null)
-      : game.version;
+    const groups = Map.groupBy(rows, (row) => row.game_id as string);
+    return new Map([...groups].map(([id, group]) => [id, sortAddons(group)]));
   }
 
   getAddon(id: string): StoredAddon | null {
@@ -1069,14 +1088,18 @@ export class Store {
   // --- Fondos y capturas ---
 
   listMedia(gameId: string): MediaRef[] {
-    return this.all(
-      'SELECT id, kind, origin FROM media WHERE game_id = ? ORDER BY kind, position',
-      gameId,
-    ).map((row) => ({
-      id: row.id as string,
-      kind: row.kind as MediaKind,
-      origin: row.origin as ImageOrigin,
-    }));
+    return this.mediaOf([gameId]).get(gameId) ?? [];
+  }
+
+  /** Como `addonsOf`. */
+  mediaOf(gameIds: readonly string[]): Map<string, MediaRef[]> {
+    const rows = this.all(
+      `SELECT id, game_id, kind, origin FROM media
+       WHERE game_id IN (SELECT value FROM json_each(?)) ORDER BY kind, position`,
+      JSON.stringify(gameIds),
+    );
+    const groups = Map.groupBy(rows, (row) => row.game_id as string);
+    return new Map([...groups].map(([id, group]) => [id, group.map(toMediaRef)]));
   }
 
   addMedia(gameId: string, kind: MediaKind, image: ImageData, origin: ImageOrigin): void {

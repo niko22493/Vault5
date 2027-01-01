@@ -6,6 +6,10 @@ import ssh2 from 'ssh2';
 
 export interface TestServer {
   port: number;
+  /** Conexiones recibidas desde el principio y las que siguen abiertas. */
+  connections(): { total: number; open: number };
+  /** Las corta todas, como si se reiniciara el NAS. */
+  disconnect(): void;
   close(): Promise<void>;
 }
 
@@ -24,7 +28,12 @@ export function sampleData(size: number): Buffer {
 }
 
 async function listen(server: Server, sockets: Set<Socket>): Promise<TestServer> {
+  const main = new Set<Socket>();
+  let total = 0;
   server.on('connection', (socket: Socket) => {
+    total += 1;
+    main.add(socket);
+    socket.once('close', () => main.delete(socket));
     sockets.add(socket);
     socket.on('error', () => undefined);
     socket.once('close', () => sockets.delete(socket));
@@ -32,6 +41,8 @@ async function listen(server: Server, sockets: Set<Socket>): Promise<TestServer>
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     port: (server.address() as AddressInfo).port,
+    connections: () => ({ total, open: main.size }),
+    disconnect: () => main.forEach((socket) => socket.destroy()),
     close: () =>
       new Promise((resolve) => {
         for (const socket of sockets) socket.destroy();
@@ -162,7 +173,9 @@ export async function startSftp(files: Files): Promise<TestServer> {
   const clean = (path: string) => path.replace(/^\.?\/?/, '');
 
   const clients = new Set<ssh2.Connection>();
+  let total = 0;
   const server = new ssh2.Server({ hostKeys: [privateKey] }, (client) => {
+    total += 1;
     clients.add(client);
     client.on('error', () => undefined);
     client.on('close', () => clients.delete(client));
@@ -228,6 +241,8 @@ export async function startSftp(files: Files): Promise<TestServer> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     port: (server.address() as AddressInfo).port,
+    connections: () => ({ total, open: clients.size }),
+    disconnect: () => clients.forEach((client) => client.end()),
     close: () =>
       new Promise((resolve) => {
         for (const client of clients) client.end();
