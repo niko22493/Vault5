@@ -265,7 +265,9 @@ export function createApp(options: AppOptions): App {
     store.close();
     throw error;
   }
-  const schedule = new ScanSchedule(store, library);
+  const schedule = new ScanSchedule(store, library, (error) =>
+    server.log.error({ err: error }, 'No se pudo lanzar el escaneo programado'),
+  );
   const auth = new Authenticator(store);
   const loginRequests = new LoginRequests();
   const consoles = new ConsoleHub();
@@ -297,7 +299,7 @@ export function createApp(options: AppOptions): App {
         // Sin la query ni la firma: con ellas se podría descargar.
         req: (request) => ({
           method: request.method,
-          path: request.url.split('?')[0]?.replace(/^(\/api\/v1\/live)\/\d+\/[^/]+/, '$1'),
+          path: request.url.split('?')[0]?.replace(/^(\/api\/v1\/live)\/\d+\/[^/]+\/[^/]+/, '$1'),
           range: request.headers?.range,
           ip: request.ip,
         }),
@@ -379,14 +381,21 @@ export function createApp(options: AppOptions): App {
     game.coverUpdatedAt === null ? null : signedPath(game, 'cover', String(game.coverUpdatedAt));
   const mediaPath = (game: Game, mediaId: string) => signedPath(game, `media/${mediaId}`, mediaId);
 
-  const livePayload = (id: string, expires: number) => `live|${id}|${expires}`;
+  const livePayload = (id: string, deviceId: string, expires: number) =>
+    `live|${deviceId}|${id}|${expires}`;
 
-  /** El instalador añade sus propios parámetros a la dirección, así que la firma va en la ruta. */
-  function livePath(file: PackageFile & { sizeBytes: number | null }): string | null {
-    if (file.sizeBytes === null || file.format !== 'pkg') return null;
+  /**
+   * El instalador añade sus propios parámetros a la dirección, así que la firma va en la ruta. Es de una
+   * consola: deja de servir al quitarla. Sin consola (null) no hay dirección.
+   */
+  function livePath(
+    file: PackageFile & { sizeBytes: number | null },
+    deviceId: string | null,
+  ): string | null {
+    if (deviceId === null || file.sizeBytes === null || file.format !== 'pkg') return null;
     const expires = (Math.floor(Date.now() / LIVE_LINK_MS) + 2) * LIVE_LINK_MS;
-    const signature = box.sign(livePayload(file.id, expires));
-    return `/api/v1/live/${expires}/${signature}/${file.id}.pkg`;
+    const signature = box.sign(livePayload(file.id, deviceId, expires));
+    return `/api/v1/live/${expires}/${deviceId}/${signature}/${file.id}.pkg`;
   }
 
   const toSummary = (game: Game): GameSummary => ({
@@ -410,7 +419,8 @@ export function createApp(options: AppOptions): App {
     addedAt: game.addedAt,
   });
 
-  const toDetail = (game: Game): GameDetail => ({
+  /** `deviceId` es la consola que pregunta, o null si es el panel. */
+  const toDetail = (game: Game, deviceId: string | null): GameDetail => ({
     ...toSummary(game),
     developer: game.developer,
     screenshots: store
@@ -421,14 +431,14 @@ export function createApp(options: AppOptions): App {
     fileName: posix.basename(game.path),
     sha256: game.sha256,
     downloadPath: `/api/v1/games/${game.id}/download`,
-    livePath: livePath(game),
+    livePath: livePath(game, deviceId),
     addons: store
       .listAddons(game.id)
       .filter(({ missing }) => !missing)
-      .map(toAddon),
+      .map((addon) => toAddon(addon, deviceId)),
   });
 
-  const toAddon = (addon: StoredAddon): Addon => ({
+  const toAddon = (addon: StoredAddon, deviceId: string | null): Addon => ({
     id: addon.id,
     kind: addon.kind,
     title: addon.title,
@@ -437,11 +447,11 @@ export function createApp(options: AppOptions): App {
     sha256: addon.sha256,
     integrity: addon.integrity,
     downloadPath: `/api/v1/addons/${addon.id}/download`,
-    livePath: livePath(addon),
+    livePath: livePath(addon, deviceId),
   });
 
   const toAdminAddon = (addon: StoredAddon) => ({
-    ...toAddon(addon),
+    ...toAddon(addon, null),
     gameId: addon.gameId,
     titleId: addon.titleId,
     path: addon.path,
@@ -449,7 +459,7 @@ export function createApp(options: AppOptions): App {
   });
 
   const toAdminGame = (game: Game) => ({
-    ...toDetail(game),
+    ...toDetail(game, null),
     sourceId: game.sourceId,
     path: game.path,
     minAge: game.minAge,
@@ -469,6 +479,7 @@ export function createApp(options: AppOptions): App {
       kind: source.kind,
       createdAt: source.createdAt,
       scannedAt: source.scannedAt,
+      locked: source.locked,
       config: Object.fromEntries(entries.filter(([key]) => !secretKeys.includes(key))),
       storedSecrets: entries.filter(([key]) => secretKeys.includes(key)).map(([key]) => key),
     };
@@ -497,6 +508,11 @@ export function createApp(options: AppOptions): App {
     if (!store.canSee(viewer(request), game.id)) throw notFound(t`El juego`);
     return game;
   }
+
+  const canDownload = (who: Viewer, file: Game | StoredAddon): boolean => {
+    const gameId = 'gameId' in file ? file.gameId : file.id;
+    return who === null || (gameId !== null && store.canSee(who, gameId));
+  };
 
   function sourceOf(request: { params: unknown }): Source {
     const source = store.getSource(idOf(request));
@@ -552,7 +568,7 @@ export function createApp(options: AppOptions): App {
   });
   server.post('/api/v1/console/login-requests', (request, reply) => {
     const input = z.object({ deviceName }).parse(request.body);
-    const created: LoginRequest = loginRequests.create(input.deviceName);
+    const created: LoginRequest = loginRequests.create(request.ip, input.deviceName);
     return reply.code(201).send(created);
   });
   // El secreto va en el cuerpo para que no acabe en ningún registro de direcciones.
@@ -569,10 +585,12 @@ export function createApp(options: AppOptions): App {
   // La página que abre el QR. Cualquier cuenta puede conectar sus propias consolas.
   const pendingLogin = (request: FastifyRequest) => {
     const { user } = auth.requireSession(request);
+    const attempts = `codigo:${user.id}`;
+    auth.limiter.assertAllowed(attempts);
     const { code } = z.object({ code: z.string().max(20) }).parse(request.params);
     const pending = loginRequests.find(code);
     if (!pending) {
-      auth.limiter.fail(request.ip);
+      auth.limiter.fail(attempts);
       throw new ApiError(404, 'INVALID_CODE', t`El código no es válido o ha caducado.`);
     }
     return { user, pending };
@@ -628,19 +646,30 @@ export function createApp(options: AppOptions): App {
   // Para el instalador de la consola, que tampoco puede enviar el token.
   server.route({
     method: ['GET', 'HEAD'],
-    url: '/api/v1/live/:exp/:sig/:file',
+    url: '/api/v1/live/:exp/:device/:sig/:file',
     handler: (request, reply) => {
-      const { exp, sig, file } = z
-        .object({ exp: z.coerce.number(), sig: z.string(), file: z.string() })
+      const params = z
+        .object({
+          exp: z.coerce.number(),
+          device: z.string(),
+          sig: z.string(),
+          file: z.string(),
+        })
         .parse(request.params);
+      const { exp, sig, file } = params;
       // También pregunta por ficheros que podrían acompañar al paquete, como un «.crc».
       const id = /^([\w-]+)\.pkg$/.exec(file)?.[1];
       if (id === undefined) throw notFound(t`El fichero`);
-      if (exp < Date.now() || !box.verify(livePayload(id, exp), sig)) {
+      const valid = exp >= Date.now() && box.verify(livePayload(id, params.device, exp), sig);
+      // Se pudo quitar la consola, o cambiar lo que puede ver su cuenta, después de darle la dirección.
+      const device = valid ? store.getDevice(params.device) : null;
+      if (!device) {
         throw new ApiError(403, 'INVALID_LINK', t`El enlace del paquete ha caducado.`);
       }
       const found = store.getGame(id) ?? store.getAddon(id);
-      if (found?.format !== 'pkg') throw notFound(t`El paquete`);
+      if (found?.format !== 'pkg' || !canDownload(viewerOf(device.user), found)) {
+        throw notFound(t`El paquete`);
+      }
       return sendLivePackage(library, found, request, reply);
     },
   });
@@ -684,7 +713,11 @@ export function createApp(options: AppOptions): App {
       };
     });
 
-    api.get('/api/v1/games/:id', (request): GameDetail => toDetail(visibleGame(request)));
+    api.get('/api/v1/games/:id', (request): GameDetail => {
+      const principal = auth.identify(request);
+      const deviceId = principal.kind === 'console' ? principal.deviceId : null;
+      return toDetail(visibleGame(request), deviceId);
+    });
 
     // Los juegos que no son un paquete se copian fichero a fichero.
     api.get('/api/v1/games/:id/files', async (request): Promise<GameFiles> => {
@@ -737,10 +770,7 @@ export function createApp(options: AppOptions): App {
       url: '/api/v1/addons/:id/download',
       handler: (request, reply) => {
         const addon = addonOf(request);
-        const who = viewer(request);
-        if (who !== null && !(addon.gameId !== null && store.canSee(who, addon.gameId))) {
-          throw notFound(t`El paquete`);
-        }
+        if (!canDownload(viewer(request), addon)) throw notFound(t`El paquete`);
         return sendPackage(library, addon, request, reply);
       },
     });
@@ -826,9 +856,12 @@ export function createApp(options: AppOptions): App {
         const source = sourceOf(request);
         const input = sourceInput.omit({ kind: true }).partial().strict().parse(request.body);
         // Un secreto omitido conserva su valor: el panel no lo conoce y no puede reenviarlo.
-        const config = providerFor(source.kind).schema.parse({ ...source.config, ...input.config });
+        const { schema, secretKeys } = providerFor(source.kind);
+        const config = schema.parse({ ...source.config, ...input.config });
+        const given = secretKeys.some((key) => input.config?.[key] !== undefined);
         const updated = {
           ...source,
+          locked: source.locked && !given,
           name: input.name ?? source.name,
           config: config as Record<string, unknown>,
         };
@@ -1167,6 +1200,13 @@ export function createApp(options: AppOptions): App {
           throw new ApiError(400, 'INVALID_INPUT', t`Elige al menos un paquete.`);
         }
         const files = [...(input.game ? [game] : []), ...addons];
+        if (files.some(({ missing }) => missing)) {
+          throw new ApiError(
+            409,
+            'MISSING_FILE',
+            t`El fichero ya no está en su origen. Escanéalo si lo has vuelto a poner.`,
+          );
+        }
         if (files.some(({ integrity }) => integrity === 'mismatch')) {
           throw new ApiError(
             409,
@@ -1232,7 +1272,7 @@ export function createApp(options: AppOptions): App {
         return reply.code(204).send();
       });
 
-      admin.get('/events', (_request, reply) => {
+      admin.get('/events', (request, reply) => {
         reply.hijack();
         const { raw } = reply;
         raw.writeHead(200, {
@@ -1240,12 +1280,22 @@ export function createApp(options: AppOptions): App {
           'cache-control': 'no-store',
           'x-accel-buffering': 'no',
         });
+        // La conexión dura horas: entre tanto se pudo cerrar la sesión o dejar de ser administrador.
+        const send = (text: string) => {
+          if (raw.writableEnded) return;
+          try {
+            auth.requireAdmin(request);
+          } catch {
+            return raw.end();
+          }
+          raw.write(text);
+        };
         const write = (event: string, data: unknown) =>
-          raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
         const sendJob = (job: Job) => write('job', job);
         const sendConsole = (status: ConsoleStatus) => write('console', status);
         raw.write(': conectado\n\n');
-        const heartbeat = setInterval(() => raw.write(': sigo aquí\n\n'), 25_000);
+        const heartbeat = setInterval(() => send(': sigo aquí\n\n'), 25_000);
         jobs.events.on('job', sendJob);
         consoles.events.on('console', sendConsole);
         raw.once('close', () => {

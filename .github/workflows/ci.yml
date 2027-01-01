@@ -1,16 +1,18 @@
 name: CI
 
+# Los cambios de main los comprueba release.yml, que la llama antes de publicar nada.
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
-# En un pull request solo importa el último commit. En main cada commit se comprueba por separado.
+# En un pull request solo importa el último commit. En las ramas cada commit se comprueba por separado.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref_name, github.sha) }}
   cancel-in-progress: true
 
 jobs:
@@ -82,6 +84,27 @@ jobs:
           VAULT5_TEST_SMB_HOST: 127.0.0.1
           VAULT5_TEST_SMB_SHARE: vault5
           VAULT5_TEST_SMB_USER: vault5
+
+  # Compila código de terceros, así que va en un trabajo que solo puede leer el repositorio.
+  ps5:
+    name: Aplicación de PS5
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/compilar-ps5.sh "$RUNNER_TEMP/ps5"
+        env:
+          VAULT5_WORK_DIR: ${{ github.workspace }}
+      # De aquí lo toma release.yml para adjuntarlo a la versión.
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ps5
+          path: ${{ runner.temp }}/ps5/Vault5.pkg
+          if-no-files-found: error
+          retention-days: 7
 
   docker:
     name: Imagen Docker

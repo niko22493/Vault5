@@ -243,8 +243,10 @@ location / {
   reporting what it installs. The QR code works once, expires after 10 minutes and is only valid when someone
   approves it.
 - **Direct mode.** The console's installer can't send the token, so it receives a signed address that only works
-  for one package and expires after 7 to 14 days. It doesn't appear in the logs.
-- **Source credentials.** They are stored encrypted with `VAULT5_SECRET_KEY` and the API never returns them.
+  for one package and one console. It expires after 7 to 14 days, or as soon as you disconnect the console or its
+  account can no longer see the game. It doesn't appear in the logs.
+- **Source credentials.** They are stored encrypted with `VAULT5_SECRET_KEY` and the API never returns them. If
+  you change the key, each affected source says so in **Sources** until you enter them again.
 - **On the PS5** the token is stored in an unencrypted file, because `ps5-react` documents no secure storage. If
   you lose the console, disconnect it in the panel.
 
@@ -289,37 +291,37 @@ English according to `Accept-Language`, and in the server's language without it.
 `Authorization: Bearer <console token>` and admin ones, the token `POST /api/v1/login` returns to an
 administrator.
 
-| Method and route                             | Access  | Use                                                                                |
-| -------------------------------------------- | ------- | ---------------------------------------------------------------------------------- |
-| `GET /api/v1/health`                         | Public  | Status, name and version                                                           |
-| `POST /api/v1/login`                         | Public  | Signs in to the panel with username and password                                   |
-| `GET`, `DELETE /api/v1/session`              | Session | Who is signed in, and signing out                                                  |
-| `POST /api/v1/console/login`                 | Public  | Token for a console, with username and password                                    |
-| `POST /api/v1/console/login-requests`        | Public  | Requests a QR code. With `/claim`, collects the token once approved                |
-| `GET`, `POST /api/v1/login-requests/:code`   | Session | Which console is asking, and approving or rejecting it                             |
-| `POST /api/v1/console/sync`                  | Console | Reports its installs and collects those requested in the panel                     |
-| `GET /api/v1/discover`                       | Console | Featured games and Discover rows                                                   |
-| `GET /api/v1/genres`                         | Console | Genres and how many games each one has                                             |
-| `GET /api/v1/games`                          | Console | Catalogue: `q`, `platform`, `genre`, `ids`, `titleIds`, `sort`, `page`, `pageSize` |
-| `GET /api/v1/games/:id`                      | Console | Game page                                                                          |
-| `GET`, `HEAD /api/v1/games/:id/download`     | Console | Package or image, with `Range`, `If-Range` and `ETag`                              |
-| `GET /api/v1/games/:id/files`                | Console | Files of a folder game. With `/<path>`, downloads one                              |
-| `GET`, `HEAD /api/v1/addons/:id/download`    | Console | Update or DLC                                                                      |
-| `GET`, `HEAD /api/v1/live/:exp/:sig/:file`   | Signed  | Package for direct mode, with `Range`                                              |
-| `GET /api/v1/games/:id/cover`                | Signed  | Cover, with the signed address the catalogue gives                                 |
-| `GET /api/v1/games/:id/media/:mediaId`       | Signed  | Background or screenshot                                                           |
-| `GET /api/v1/store/update`                   | Console | Latest version of the store. `refresh=true` checks again                           |
-| `GET`, `HEAD /api/v1/store/package/:version` | Console | Its package, with `Range`, `If-Range` and `ETag`                                   |
-| `/api/v1/admin/sources`, `games`, `addons`   | Admin   | Sources, games, updates and DLC. With `/:id/verify`, checks a file                 |
-| `GET`, `DELETE /api/v1/admin/missing`        | Admin   | Packages no longer in their source, and removing them                              |
-| `GET`, `PATCH /api/v1/admin/settings`        | Admin   | Language, and how often to scan and back up                                        |
-| `GET`, `PUT /api/v1/admin/notifications`     | Admin   | Phone notifications. With `/test`, sends a test                                    |
-| `GET /api/v1/admin/stats`                    | Admin   | Space per source, duplicates and most installed                                    |
-| `/api/v1/admin/collections`                  | Admin   | Collections and their order                                                        |
-| `/api/v1/admin/backups`                      | Admin   | Backups: create, download, upload (`/upload`), restore and delete                  |
-| `/api/v1/admin/devices`, `users`             | Admin   | Consoles and accounts                                                              |
-| `POST /api/v1/admin/devices/:id/installs`    | Admin   | Installs a game on a console                                                       |
-| `GET`, `POST /api/v1/admin/info`             | Admin   | Games without info and lookup in PlayStation Store                                 |
-| `/api/v1/admin/jobs`, `events`               | Admin   | Jobs and their live progress (SSE)                                                 |
+| Method and route                                   | Access  | Use                                                                                |
+| -------------------------------------------------- | ------- | ---------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                               | Public  | Status, name and version                                                           |
+| `POST /api/v1/login`                               | Public  | Signs in to the panel with username and password                                   |
+| `GET`, `DELETE /api/v1/session`                    | Session | Who is signed in, and signing out                                                  |
+| `POST /api/v1/console/login`                       | Public  | Token for a console, with username and password                                    |
+| `POST /api/v1/console/login-requests`              | Public  | Requests a QR code. With `/claim`, collects the token once approved                |
+| `GET`, `POST /api/v1/login-requests/:code`         | Session | Which console is asking, and approving or rejecting it                             |
+| `POST /api/v1/console/sync`                        | Console | Reports its installs and collects those requested in the panel                     |
+| `GET /api/v1/discover`                             | Console | Featured games and Discover rows                                                   |
+| `GET /api/v1/genres`                               | Console | Genres and how many games each one has                                             |
+| `GET /api/v1/games`                                | Console | Catalogue: `q`, `platform`, `genre`, `ids`, `titleIds`, `sort`, `page`, `pageSize` |
+| `GET /api/v1/games/:id`                            | Console | Game page                                                                          |
+| `GET`, `HEAD /api/v1/games/:id/download`           | Console | Package or image, with `Range`, `If-Range` and `ETag`                              |
+| `GET /api/v1/games/:id/files`                      | Console | Files of a folder game. With `/<path>`, downloads one                              |
+| `GET`, `HEAD /api/v1/addons/:id/download`          | Console | Update or DLC                                                                      |
+| `GET`, `HEAD /api/v1/live/:exp/:device/:sig/:file` | Signed  | Package for direct mode, with `Range`                                              |
+| `GET /api/v1/games/:id/cover`                      | Signed  | Cover, with the signed address the catalogue gives                                 |
+| `GET /api/v1/games/:id/media/:mediaId`             | Signed  | Background or screenshot                                                           |
+| `GET /api/v1/store/update`                         | Console | Latest version of the store. `refresh=true` checks again                           |
+| `GET`, `HEAD /api/v1/store/package/:version`       | Console | Its package, with `Range`, `If-Range` and `ETag`                                   |
+| `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Sources, games, updates and DLC. With `/:id/verify`, checks a file                 |
+| `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Packages no longer in their source, and removing them                              |
+| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Language, and how often to scan and back up                                        |
+| `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Phone notifications. With `/test`, sends a test                                    |
+| `GET /api/v1/admin/stats`                          | Admin   | Space per source, duplicates and most installed                                    |
+| `/api/v1/admin/collections`                        | Admin   | Collections and their order                                                        |
+| `/api/v1/admin/backups`                            | Admin   | Backups: create, download, upload (`/upload`), restore and delete                  |
+| `/api/v1/admin/devices`, `users`                   | Admin   | Consoles and accounts                                                              |
+| `POST /api/v1/admin/devices/:id/installs`          | Admin   | Installs a game on a console                                                       |
+| `GET`, `POST /api/v1/admin/info`                   | Admin   | Games without info and lookup in PlayStation Store                                 |
+| `/api/v1/admin/jobs`, `events`                     | Admin   | Jobs and their live progress (SSE)                                                 |
 
 The types are in [`packages/contracts/src/types.ts`](../packages/contracts/src/types.ts).

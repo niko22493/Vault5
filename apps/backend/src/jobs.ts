@@ -81,8 +81,12 @@ export class JobQueue {
 
   cancel(id: string): boolean {
     const controller = this.controllers.get(id);
-    controller?.abort();
-    return controller !== undefined;
+    if (!controller) return false;
+    controller.abort();
+    // El que está en marcha termina por su cuenta; el que espera se quita ya, sin aguardar su turno.
+    const waiting = this.jobs.find((job) => job.id === id && job.state === 'queued');
+    if (waiting) this.finish(waiting, 'cancelled', t`Cancelado`);
+    return true;
   }
 
   /** Cancela lo pendiente y espera a que termine lo que esté en marcha. */
@@ -96,13 +100,14 @@ export class JobQueue {
     signal: AbortSignal,
     work: (context: JobContext) => Promise<string>,
   ): Promise<void> {
+    if (job.finishedAt !== null) return;
     let lastEmit = 0;
     try {
       signal.throwIfAborted();
       job.state = 'running';
       job.message = t`En marcha`;
       this.emit(job);
-      job.message = await work({
+      const message = await work({
         signal,
         report: (progress, message) => {
           job.progress = progress;
@@ -112,16 +117,17 @@ export class JobQueue {
           this.emit(job);
         },
       });
-      job.state = 'completed';
       job.progress = 1;
+      this.finish(job, 'completed', message);
     } catch (error) {
-      job.state = signal.aborted ? 'cancelled' : 'failed';
-      job.message = signal.aborted
-        ? t`Cancelado`
-        : error instanceof Error
-          ? error.message
-          : String(error);
+      if (signal.aborted) this.finish(job, 'cancelled', t`Cancelado`);
+      else this.finish(job, 'failed', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private finish(job: Job, state: JobState, message: string): void {
+    job.state = state;
+    job.message = message;
     job.finishedAt = new Date().toISOString();
     this.controllers.delete(job.id);
     this.emit(job);

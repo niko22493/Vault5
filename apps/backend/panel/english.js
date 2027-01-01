@@ -60,6 +60,8 @@ export const ENGLISH = {
   Carpeta: 'Folder',
   'Sin género': 'No genre',
   'No está en el origen': 'Not in the source',
+  'Sus credenciales se guardaron con otra VAULT5_SECRET_KEY. Vuelve a escribirlas en Editar.':
+    'Its credentials were saved with a different VAULT5_SECRET_KEY. Enter them again in Edit.',
   '«{0}» ya no está en su origen. Las consolas no lo ven, y volverá solo si el fichero reaparece.':
     '“{0}” is no longer in its source. Consoles can’t see it, and it will come back by itself if the file reappears.',
   '{0} paquetes ya no están en su origen. Las consolas no los ven, y volverán solos si los ficheros reaparecen.':

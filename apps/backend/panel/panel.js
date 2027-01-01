@@ -7,14 +7,13 @@ const $ = (selector, root = document) => root.querySelector(selector);
 
 // Se borra al cerrar la pestaña.
 let token = sessionStorage.getItem(TOKEN_KEY);
-/** Hay cambios sin guardar en la ficha abierta: no se debe redibujar por su cuenta. */
-let dirty = false;
+/** Cambios sin guardar en la ficha de un juego: { id, values }. Se conservan al redibujarla. */
+let draft = null;
 /** Cuenta con la que se ha entrado: { username, role }. */
 let account = null;
 let sources = [];
 const consoles = new Map();
 let eventsAbort = null;
-const jobs = new Map();
 const catalog = { q: '', platform: '', genre: '', sort: 'title', page: 1 };
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
@@ -45,8 +44,7 @@ async function api(method, path, body) {
     },
     body: body === undefined || isFile ? body : JSON.stringify(body),
   });
-  if (response.status === 401 && token !== null)
-    showLogin(t`La sesión ha caducado. Vuelve a entrar.`);
+  if (response.status === 401 && token !== null) sessionExpired();
   const text = await response.text();
   const data = text === '' ? null : JSON.parse(text);
   if (!response.ok) throw new Error(data?.error?.message ?? t`Error HTTP ${response.status}`);
@@ -884,17 +882,16 @@ async function installGame(game) {
     return;
   }
   // De las actualizaciones basta con la más nueva, que es la primera.
-  const newest = game.addons.find(
-    ({ kind, integrity }) => kind === 'update' && integrity !== 'mismatch',
-  );
-  const option = (name, value, label, { sizeBytes, integrity }, checked) => {
-    const broken = integrity === 'mismatch';
+  const unusable = ({ missing, integrity }) => missing || integrity === 'mismatch';
+  const newest = game.addons.find((addon) => addon.kind === 'update' && !unusable(addon));
+  const option = (name, value, label, file, checked) => {
+    const broken = unusable(file);
     return h(
       'label',
       { class: 'check' },
       h('input', { type: 'checkbox', name, value, checked: checked && !broken, disabled: broken }),
-      `${label} (${size(sizeBytes)})`,
-      broken ? h('span', { class: 'bad' }, INTEGRITY.mismatch[0]) : null,
+      `${label} (${size(file.sizeBytes)})`,
+      broken ? fileState(file) : null,
     );
   };
   openDialog(
@@ -946,6 +943,7 @@ function gameForm(game) {
         score: number(score),
         minAge: number(minAge),
       });
+      draft = null;
       toast(t`Cambios guardados`);
       await render();
     },
@@ -986,7 +984,12 @@ function gameForm(game) {
       ),
     ),
   );
-  element.addEventListener('input', () => (dirty = true));
+  if (draft?.id === game.id) {
+    for (const [name, value] of Object.entries(draft.values)) element.elements[name].value = value;
+  }
+  element.addEventListener('input', ({ target }) => {
+    draft = { id: game.id, values: { ...draft?.values, [target.name]: target.value } };
+  });
   return element;
 }
 
@@ -1195,6 +1198,13 @@ async function sourcesView() {
                       .join('/') ||
                     t`toda la biblioteca`,
                 ),
+                source.locked
+                  ? h(
+                      'p',
+                      { class: 'bad' },
+                      t`Sus credenciales se guardaron con otra VAULT5_SECRET_KEY. Vuelve a escribirlas en Editar.`,
+                    )
+                  : null,
                 source.kind === 'http'
                   ? null
                   : h(
@@ -1646,9 +1656,10 @@ const JOB_STATES = {
   cancelled: t`Cancelado`,
 };
 
+const jobText = (job) => [JOB_STATES[job.state], job.message].filter(Boolean).join(': ');
+
 async function jobsView() {
-  for (const job of await api('GET', '/jobs')) jobs.set(job.id, job);
-  const list = [...jobs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const list = await api('GET', '/jobs');
   return [
     h('div', { class: 'bar' }, h('h2', {}, t`Trabajos`)),
     list.length === 0
@@ -1664,8 +1675,12 @@ async function jobsView() {
               [
                 h(
                   'p',
-                  { class: { completed: 'good', failed: 'bad' }[job.state] },
-                  [JOB_STATES[job.state], job.message].filter(Boolean).join(': '),
+                  {
+                    id: `tarea-${job.id}`,
+                    'data-state': job.state,
+                    class: { completed: 'good', failed: 'bad' }[job.state],
+                  },
+                  jobText(job),
                 ),
                 job.state === 'running'
                   ? h('progress', { max: 1, value: job.progress, 'aria-label': job.label })
@@ -2043,18 +2058,25 @@ async function settingsView() {
   ];
 }
 
+/** Entre un intento y otro de recuperar los avisos en directo. */
+const MIN_WAIT_MS = 3000;
+const MAX_WAIT_MS = 30_000;
+
 /** `EventSource` no permite cabeceras, así que el flujo SSE se lee con fetch. */
 async function followEvents() {
   eventsAbort?.abort();
   const controller = new AbortController();
   eventsAbort = controller;
+  let wait = MIN_WAIT_MS;
   while (!controller.signal.aborted) {
     try {
       const response = await fetch(`${API}/events`, {
         headers: { authorization: `Bearer ${token}`, 'accept-language': language },
         signal: controller.signal,
       });
+      if (response.status === 401) return sessionExpired();
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      wait = MIN_WAIT_MS;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -2079,7 +2101,8 @@ async function followEvents() {
     } catch {
       // Se reintenta abajo: el servidor puede estar reiniciándose.
     }
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    wait = Math.min(wait * 2, MAX_WAIT_MS);
   }
 }
 
@@ -2109,12 +2132,20 @@ function onConsole({ deviceId, ...status }) {
 }
 
 function onJob(job) {
-  jobs.set(job.id, job);
   const { name } = route();
-  if (name === 'trabajos') return render();
+  if (name === 'trabajos') {
+    // Si solo avanza no se vuelve a pedir la lista, ni se cambia el botón que se iba a pulsar.
+    const row = document.getElementById(`tarea-${job.id}`);
+    if (row?.dataset.state !== job.state) return render();
+    row.textContent = jobText(job);
+    const bar = $('progress', row.parentElement);
+    if (job.progress === null) bar?.removeAttribute('value');
+    else if (bar) bar.value = job.progress;
+    return;
+  }
   if (job.finishedAt === null) return;
   toast(`${job.label}: ${job.message}`);
-  const busy = dirty || $('#dialog').open || $('#view input:focus');
+  const busy = draft !== null || $('#dialog').open || $('#view input:focus');
   if (!busy && (name === 'biblioteca' || name === 'juego')) render();
 }
 
@@ -2162,6 +2193,7 @@ let renders = 0;
 async function render() {
   const current = (renders += 1);
   const { name, id } = route();
+  if (name !== 'juego' || id !== draft?.id) draft = null;
   for (const link of document.querySelectorAll('.top nav a')) {
     const section = ['juego', 'sueltos'].includes(name) ? 'biblioteca' : name;
     const selected = link.hash === `#${section}`;
@@ -2174,7 +2206,6 @@ async function render() {
     if (current !== renders) return;
     const focused = $('#view').contains(document.activeElement) && document.activeElement.name;
     $('#view').replaceChildren(...content.filter(Boolean));
-    dirty = false;
     if (focused) $(`#view [name="${focused}"]`)?.focus();
   } catch (error) {
     if (current !== renders) return;
@@ -2196,6 +2227,8 @@ function showLogin(message = '', isError = true) {
   $('#login .error').textContent = isError ? message : '';
   $('#login-note').textContent = isError ? '' : message;
 }
+
+const sessionExpired = () => showLogin(t`La sesión ha caducado. Vuelve a entrar.`);
 
 /** El servidor habla en el idioma del primer administrador que entra, hasta que se elija otro. */
 async function shareLanguage() {

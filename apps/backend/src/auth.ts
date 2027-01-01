@@ -10,11 +10,17 @@ const WINDOW_MS = 60_000;
 const MAX_FAILURES = 10;
 const REQUEST_TTL_MS = 10 * 60_000;
 const MAX_REQUESTS = 100;
+const MAX_REQUESTS_PER_IP = 20;
 const SESSION_MS = 12 * 60 * 60_000;
+
+interface Failures {
+  count: number;
+  resetAt: number;
+}
 
 /** Frena la fuerza bruta contra contraseñas y códigos: cuenta solo los intentos fallidos. */
 export class FailureLimiter {
-  private readonly failures = new Map<string, { count: number; resetAt: number }>();
+  private readonly failures = new Map<string, Failures>();
 
   assertAllowed(key: string): void {
     const entry = this.failures.get(key);
@@ -23,17 +29,31 @@ export class FailureLimiter {
     }
   }
 
-  fail(key: string): void {
+  fail(key: string): Failures {
     const now = Date.now();
     for (const [id, entry] of this.failures) if (entry.resetAt <= now) this.failures.delete(id);
     const entry = this.failures.get(key) ?? { count: 0, resetAt: now + WINDOW_MS };
     entry.count += 1;
     this.failures.set(key, entry);
+    return entry;
+  }
+
+  /**
+   * Cuenta el intento antes de comprobarlo y lo descuenta si acierta. Al revés, muchos a la vez pasarían
+   * todos antes de que se anotara el primer fallo.
+   */
+  async attempt<T>(key: string, work: () => Promise<T>): Promise<T> {
+    this.assertAllowed(key);
+    const entry = this.fail(key);
+    const result = await work();
+    entry.count -= 1;
+    return result;
   }
 }
 
 interface PendingRequest {
   id: string;
+  ip: string;
   code: string;
   deviceName: string;
   expires: number;
@@ -48,18 +68,21 @@ interface PendingRequest {
 export class LoginRequests {
   private readonly requests: PendingRequest[] = [];
 
-  create(deviceName: string): LoginRequest {
+  /** Si hay demasiadas se olvida la más antigua: rechazar las nuevas dejaría fuera a todo el mundo. */
+  create(ip: string, deviceName: string): LoginRequest {
     this.prune();
-    if (this.requests.length >= MAX_REQUESTS) {
-      throw new ApiError(
-        429,
-        'RATE_LIMITED',
-        t`Hay demasiadas consolas esperando. Espera un poco.`,
-      );
-    }
+    const same = this.requests.filter((request) => request.ip === ip);
+    const oldest =
+      same.length >= MAX_REQUESTS_PER_IP
+        ? same[0]
+        : this.requests.length >= MAX_REQUESTS
+          ? this.requests[0]
+          : undefined;
+    if (oldest) this.requests.splice(this.requests.indexOf(oldest), 1);
     const [id, code] = [newToken(), newCode()];
     this.requests.push({
       id,
+      ip,
       code,
       deviceName,
       expires: Date.now() + REQUEST_TTL_MS,
@@ -71,7 +94,7 @@ export class LoginRequests {
   find(code: string): PendingRequest | null {
     this.prune();
     const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return this.requests.find((request) => request.code === clean && !request.answer) ?? null;
+    return this.requests.find(({ code: own, answer }) => own === clean && answer === null) ?? null;
   }
 
   /** La respuesta se entrega una sola vez. */
@@ -108,29 +131,31 @@ export class Authenticator {
 
   /** Comprueba usuario y contraseña. El mensaje no dice cuál de los dos falla. */
   async login(ip: string, username: string, password: string): Promise<User> {
-    this.limiter.assertAllowed(ip);
-    const user = this.store.findUser(username);
-    if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
-      this.limiter.fail(ip);
-      throw new ApiError(401, 'INVALID_LOGIN', t`El usuario o la contraseña no son correctos.`);
-    }
-    return user;
+    return this.limiter.attempt(ip, async () => {
+      const user = this.store.findUser(username);
+      if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
+        throw new ApiError(401, 'INVALID_LOGIN', t`El usuario o la contraseña no son correctos.`);
+      }
+      return user;
+    });
   }
 
   startSession(user: User): string {
     return this.store.createSession(user.id, SESSION_MS);
   }
 
-  /** Una sesión abierta en el navegador o una consola conectada. */
+  /**
+   * Una sesión abierta en el navegador o una consola conectada. Un token que no vale no cuenta como intento
+   * fallido: tiene 256 bits, así que no se puede adivinar, y tras un proxy o Docker todos comparten
+   * dirección. Una pestaña con la sesión caducada dejaría fuera a los demás.
+   */
   identify(request: FastifyRequest): Principal {
-    this.limiter.assertAllowed(request.ip);
     const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
     if (token !== undefined) {
       const user = this.store.sessionUser(token);
       if (user) return { kind: 'session', user, token };
       const device = this.store.touchDevice(token);
       if (device) return { kind: 'console', user: device.user, deviceId: device.id };
-      this.limiter.fail(request.ip);
     }
     throw new ApiError(401, 'UNAUTHORIZED', t`Inicia sesión para continuar.`);
   }

@@ -22,18 +22,26 @@ Después, en la configuración del repositorio:
    [docker-hub.yml](.github/workflows/docker-hub.yml).
 3. **Rules**: protege `main` exigiendo pull request y que pase la CI.
 
+Crea también la rama `dev`, que es donde se trabaja: `git switch -c dev` y `git push -u origin dev`.
+
 ## Trabajar en un cambio
 
-`main` siempre está lista para publicarse. Cada cambio va en una rama corta que sale de ella:
+Hay dos ramas permanentes: `main` tiene lo publicado o a punto de publicarse, y `dev`, los cambios de la
+próxima versión. Lo pequeño puede ir directo a `dev`. Lo demás va en una rama corta que sale de ella:
 
 ```sh
+git switch dev
 git switch -c feat/filtro-por-region
 git commit -m "feat(store): filter the catalogue by region / filtra el catálogo por región"
 git push -u origin feat/filtro-por-region
 ```
 
-Abre un pull request y fusiónalo sin aplastar los commits, o cuida el título si usas _squash_: ese
-texto es el que decide la versión.
+Abre un pull request hacia `dev` y fusiónalo sin aplastar los commits, o cuida el título si usas _squash_:
+ese texto es el que decide la versión.
+
+La CI se ejecuta con cada cambio de `dev`: las pruebas en Linux, Windows y macOS, un servidor Samba real, la
+imagen de Docker y la aplicación de PS5. Para probar la aplicación antes de publicarla, descarga el artefacto
+`ps5` de esa ejecución.
 
 ## Mensajes de commit
 
@@ -61,14 +69,16 @@ request.
 
 [release-please](https://github.com/googleapis/release-please) lo hace a partir de los commits:
 
-1. Al llegar cambios a `main`, abre o actualiza un pull request con la versión nueva y el
-   `CHANGELOG.md`.
+1. Abre un pull request de `dev` a `main` y fusiónalo con un **commit de fusión**, nunca con _squash_: el
+   CHANGELOG sale de cada commit. La CI se repite en `main` y, si pasa, release-please abre o actualiza un
+   pull request con la versión nueva y el `CHANGELOG.md`. Si falla, no se publica nada.
 2. Cuando quieras publicar, fusiónalo. Se crean el tag `vX.Y.Z` y la release de GitHub.
 3. A los pocos minutos, GitHub Actions adjunta a la release el `.pkg` de la aplicación de PS5. A
    partir de ahí, los servidores la ofrecen a sus consolas, como mucho una hora después.
 4. También se publica en Docker Hub la imagen del servidor para `amd64` y `arm64`, con la página de
    [docs/docker-hub.md](docs/docker-hub.md) y los cambios de cada versión. Si falla, repítelo en
    **Actions > Docker Hub > Run workflow**.
+5. Lleva la versión nueva a `dev`: `git switch dev`, `git pull origin main` y `git push`.
 
 GitHub no lanza la CI en los pull requests creados con el token por defecto. Si `main` la exige, cierra
 y vuelve a abrir ese pull request a mano para que se ejecute.

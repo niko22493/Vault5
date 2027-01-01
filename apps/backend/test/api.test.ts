@@ -25,6 +25,9 @@ import { parseRange } from '../src/download.ts';
 import type { GameInfo } from '../src/game-info.ts';
 import { hashPassword, hashToken, verifyPassword } from '../src/crypto.ts';
 import { startDiscovery } from '../src/discovery.ts';
+import { JobQueue } from '../src/jobs.ts';
+import { LocalProvider } from '../src/providers/local.ts';
+import { SourceError } from '../src/providers/types.ts';
 import { MIGRATIONS } from '../src/store.ts';
 import { PNG, fakePackage, fakeSfo } from './fixtures.ts';
 
@@ -116,11 +119,11 @@ async function scanLibrary(): Promise<string> {
   return id;
 }
 
-async function firstGame(search = 'prueba') {
-  const page = parseGamePage((await call('GET', `/games?q=${search}`)).json());
+async function firstGame(search = 'prueba', token = admin) {
+  const page = parseGamePage((await call('GET', `/games?q=${search}`, { token })).json());
   const summary = page.items[0];
   if (!summary) throw new Error('El catálogo está vacío');
-  return parseGameDetail((await call('GET', `/games/${summary.id}`)).json());
+  return parseGameDetail((await call('GET', `/games/${summary.id}`, { token })).json());
 }
 
 async function connectConsole(username = 'nadie', password = PASSWORD): Promise<string> {
@@ -323,6 +326,60 @@ describe('acceso', () => {
     expect((await attempt()).statusCode).toBe(429);
   });
 
+  it('frena también los intentos simultáneos, y acertar no cuenta', async () => {
+    for (let index = 0; index < 12; index += 1) {
+      expect(await login('nadie', PASSWORD)).toBeTypeOf('string');
+    }
+    const body = { username: 'nadie', password: 'incorrecta' };
+    const attempts = await Promise.all(
+      Array.from({ length: 30 }, () => call('POST', '/login', { token: null, body })),
+    );
+    const evaluated = attempts.filter(({ statusCode }) => statusCode === 401);
+    expect(evaluated).toHaveLength(10);
+  });
+
+  it('una sesión caducada no deja fuera a los demás', async () => {
+    for (let index = 0; index < 15; index += 1) {
+      expect((await call('GET', '/session', { token: 'caducada' })).statusCode).toBe(401);
+    }
+    expect((await call('GET', '/session')).statusCode).toBe(200);
+    expect(await login('nadie', PASSWORD)).toBeTypeOf('string');
+  });
+
+  it('los códigos no se pueden adivinar, cambiar de respuesta ni agotar', async () => {
+    const ask = async () => {
+      const body = { deviceName: 'Salón' };
+      const response = await call('POST', '/console/login-requests', { token: null, body });
+      return parseLoginRequest(response.json());
+    };
+    const status = async (id: string) => {
+      const response = await call('POST', '/console/login-requests/claim', {
+        token: null,
+        body: { id },
+      });
+      return parseLoginRequestState(response.json()).status;
+    };
+    const answer = async (code: string, approve: boolean) =>
+      (await call('POST', `/login-requests/${code}`, { body: { approve } })).statusCode;
+
+    const rejected = await ask();
+    expect(await answer(rejected.code, false)).toBe(204);
+    expect(await answer(rejected.code, true)).toBe(404);
+    expect(await status(rejected.id)).toBe('denied');
+
+    // Quien pide muchos pierde los suyos más antiguos, pero nadie se queda sin poder entrar.
+    const first = await ask();
+    let last = first;
+    for (let index = 0; index < 20; index += 1) last = await ask();
+    expect(await status(first.id)).toBe('denied');
+    expect(await status(last.id)).toBe('pending');
+
+    const codes = Array.from({ length: 10 }, (_, index) => `AAAA-AA${index}A`);
+    for (const code of codes) await answer(code, true);
+    expect(await answer(last.code, true)).toBe(429);
+    expect(await status(last.id)).toBe('pending');
+  });
+
   it('CORS solo para los orígenes configurados', async () => {
     const preflight = (origin: string) =>
       call('OPTIONS', '/games', { token: null, headers: { origin } });
@@ -471,6 +528,24 @@ describe('instalar desde el panel', () => {
     const fake = await call('POST', '/console/sync', { body: { received: [], jobs: [] } });
     expect(fake.statusCode).toBe(403);
   });
+
+  it('no manda a la consola lo que ya no está en su origen', async () => {
+    const sourceId = await scanLibrary();
+    const { id: gameId } = await firstGame();
+    const token = await connectConsole();
+    await call('POST', '/console/sync', { token, body: { received: [], jobs: [] } });
+    await rm(join(root, 'library/uno.pkg'));
+    await call('POST', `/admin/sources/${sourceId}/scan`);
+    await waitFor(async () =>
+      expect((await call('GET', '/admin/missing')).json()).toEqual(['Juego de prueba']),
+    );
+    const [device] = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    const install = await call('POST', `/admin/devices/${device?.id}/installs`, {
+      body: { gameId, game: true, addonIds: [] },
+    });
+    expect(install.statusCode).toBe(409);
+    expect(install.json()).toMatchObject({ error: { code: 'MISSING_FILE' } });
+  });
 });
 
 describe('orígenes', () => {
@@ -494,6 +569,52 @@ describe('orígenes', () => {
     const { id } = (await call('POST', '/admin/sources', { body: ftp })).json<{ id: string }>();
     await call('PATCH', `/admin/sources/${id}`, { body: { config: { port: 2121 } } });
     expect(app.store.getSource(id)?.config).toMatchObject({ port: 2121, password: 'muy-secreta' });
+  });
+
+  it('con otra clave, pide las credenciales de nuevo sin perder nada más', async () => {
+    const local = { name: 'Disco', kind: 'local', config: {} };
+    await call('POST', '/admin/sources', { body: local });
+    const { id } = (await call('POST', '/admin/sources', { body: ftp })).json<{ id: string }>();
+    const restart = async (key: string) => {
+      await app.server.close();
+      app = start({ VAULT5_SECRET_KEY: key });
+      admin = await login('nadie', PASSWORD);
+    };
+    const list = async () =>
+      (await call('GET', '/admin/sources')).json<{ name: string; locked: boolean }[]>();
+    await restart('otra-clave-de-prueba-9876543210zyxwvu');
+    expect(await list()).toMatchObject([
+      { name: 'Disco', locked: false },
+      { name: 'NAS', locked: true, storedSecrets: [] },
+    ]);
+    const test = await call('POST', `/admin/sources/${id}/test`);
+    expect(test.json<{ error: { message: string } }>().error.message).toContain(
+      'VAULT5_SECRET_KEY',
+    );
+
+    // El escaneo programado avisa en ese origen y sigue con los demás.
+    app.schedule.check(new Date(Date.now() + 7 * 60 * 60_000));
+    await waitFor(() =>
+      expect(Object.fromEntries(app.jobs.list().map((job) => [job.label, job.state]))).toEqual({
+        'Escanear Disco': 'completed',
+        'Escanear NAS': 'failed',
+      }),
+    );
+
+    // Cambiar el nombre no borra lo cifrado: con la clave anterior vuelve a servir.
+    await call('PATCH', `/admin/sources/${id}`, { body: { name: 'NAS viejo' } });
+    await restart(env.VAULT5_SECRET_KEY);
+    expect(app.store.getSource(id)).toMatchObject({
+      name: 'NAS viejo',
+      locked: false,
+      config: { password: 'muy-secreta' },
+    });
+
+    await restart('otra-clave-de-prueba-9876543210zyxwvu');
+    const config = { password: 'nueva' };
+    const saved = await call('PATCH', `/admin/sources/${id}`, { body: { config } });
+    expect(saved.json()).toMatchObject({ locked: false, storedSecrets: ['password'] });
+    expect(app.store.getSource(id)).toMatchObject({ locked: false, config });
   });
 
   it('valida la configuración de cada tipo', async () => {
@@ -565,6 +686,76 @@ describe('catálogo', () => {
     await rescan(sourceId);
     expect((await call('DELETE', '/admin/missing')).statusCode).toBe(204);
     expect(await total('/admin/games')).toBe(1);
+  });
+
+  it('una carpeta que no se puede abrir no impide ver las demás', async () => {
+    const sourceId = await scanLibrary();
+    const list = LocalProvider.prototype.list;
+    const broken = (code: 'AUTH' | 'UNREACHABLE') =>
+      vi.spyOn(LocalProvider.prototype, 'list').mockImplementation(function (
+        this: LocalProvider,
+        path,
+      ) {
+        if (path === 'sub') return Promise.reject(new SourceError(code, 'Sin permiso'));
+        return list.call(this, path);
+      });
+    try {
+      broken('AUTH');
+      await writeFile(join(root, 'library/nuevo.pkg'), Buffer.alloc(600, 1));
+      // Lo que había dentro no se da por perdido, aunque al preguntar por ello tampoco se encuentre.
+      await rm(join(root, 'library/sub/Otro CUSA00002 v2.00.pkg'));
+      expect(await rescan(sourceId)).toBe(
+        '2 paquetes en el catálogo; 1 nuevos; 1 carpetas no se pudieron abrir',
+      );
+      expect(await total()).toBe(3);
+      // Sin conexión no se sabe nada: falla entero.
+      broken('UNREACHABLE');
+      await rescan(sourceId, 'failed');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('un fichero que reaparece se puede volver a añadir a mano', async () => {
+    await writeFile(
+      join(root, 'library/a-extra.pkg'),
+      fakePackage({ TITLE: 'Traje dorado', CATEGORY: 'ac' }),
+    );
+    const sourceId = await scanLibrary();
+    const game = await firstGame();
+    const extra = await readFile(join(root, 'library/a-extra.pkg'));
+    const add = (url: string, path: string) => call('POST', url, { body: { sourceId, path } });
+    for (const name of ['uno.pkg', 'a-extra.pkg']) await rm(join(root, 'library', name));
+    await rescan(sourceId);
+    expect((await call('GET', '/admin/missing')).json()).toHaveLength(2);
+
+    const addons = `/admin/games/${game.id}/addons`;
+    expect((await add(addons, 'a-extra.pkg')).statusCode).toBe(404);
+    await writeFile(join(root, 'library/uno.pkg'), pkg);
+    await writeFile(join(root, 'library/a-extra.pkg'), extra);
+    expect((await add('/admin/games', 'uno.pkg')).statusCode).toBe(201);
+    expect((await add(addons, 'a-extra.pkg')).statusCode).toBe(201);
+    expect((await call('GET', '/admin/missing')).json()).toEqual([]);
+    expect(await firstGame()).toMatchObject({ id: game.id, addons: [{ title: 'Traje dorado' }] });
+  });
+
+  it('un trabajo en espera se cancela sin aguardar su turno', async () => {
+    const jobs = new JobQueue();
+    let finish = (_message: string) => {};
+    jobs.add('scan', 'uno', () => new Promise((resolve) => (finish = resolve)));
+    const work = vi.fn(async () => 'hecho');
+    const { id } = jobs.add('scan', 'dos', work);
+    await waitFor(() => expect(jobs.list()[1]?.state).toBe('running'));
+    expect(jobs.cancel(id)).toBe(true);
+    expect(jobs.list()[0]).toMatchObject({
+      state: 'cancelled',
+      finishedAt: expect.any(String) as string,
+    });
+    expect(jobs.cancel(id)).toBe(false);
+    finish('hecho');
+    await jobs.close();
+    expect(jobs.list().map(({ state }) => state)).toEqual(['cancelled', 'completed']);
+    expect(work).not.toHaveBeenCalled();
   });
 
   it('un disco desmontado no vacía el catálogo', async () => {
@@ -813,7 +1004,9 @@ describe('descarga', () => {
 
   it('sirve el paquete al instalador de la consola con una dirección firmada', async () => {
     await scanLibrary();
-    const { livePath } = await firstGame();
+    // Solo tiene sentido para una consola: el panel no recibe ninguna.
+    expect((await firstGame()).livePath).toBeNull();
+    const { livePath } = await firstGame('prueba', await connectConsole());
     if (livePath === null) throw new Error('Falta la dirección');
     expect(livePath).toMatch(/\.pkg$/);
     const get = (path: string, headers = {}, method: Method = 'GET') =>
@@ -834,7 +1027,7 @@ describe('descarga', () => {
 
     expect((await get(livePath.replace(/pkg$/, 'crc'))).statusCode).toBe(404);
     expect((await get(livePath.replace(/live\/\d/, 'live/9'))).statusCode).toBe(403);
-    const { livePath: other } = await firstGame('Otro');
+    const { livePath: other } = await firstGame('Otro', await connectConsole());
     const swapped = livePath.replace(/[^/]+$/, String(other?.split('/').at(-1)));
     expect((await get(swapped)).statusCode).toBe(403);
   });
@@ -1003,6 +1196,21 @@ describe('permisos y colecciones', () => {
       body: { gameId: game.id, game: true, addonIds: [] },
     });
     expect(install.json()).toMatchObject({ error: { code: 'NOT_ALLOWED' } });
+  });
+
+  it('una dirección de instalación deja de servir con el permiso o la consola', async () => {
+    const { game, token, limit } = await setup();
+    const { livePath } = await firstGame('prueba', token);
+    const status = async () =>
+      (await call('GET', (livePath ?? '').slice(7), { token: null })).statusCode;
+    expect(await status()).toBe(200);
+    await limit({ hiddenGames: [game.id] });
+    expect(await status()).toBe(404);
+    await limit({ hiddenGames: [] });
+    expect(await status()).toBe(200);
+    const [device] = (await call('GET', '/admin/devices')).json<{ id: string }[]>();
+    await call('DELETE', `/admin/devices/${device?.id}`);
+    expect(await status()).toBe(403);
   });
 
   it('con límite de edad solo salen los que se sabe que son aptos', async () => {
@@ -1178,6 +1386,17 @@ describe('por red', () => {
       if (received.includes('"state":"completed"')) break;
     }
     expect(received).toContain('event: job');
+  });
+
+  it('deja de emitir al cerrar la sesión', async () => {
+    const base = await app.server.listen({ host: '127.0.0.1', port: 0 });
+    const token = await login('nadie', PASSWORD);
+    const events = await fetch(`${base}/api/v1/admin/events`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    await call('DELETE', '/session', { token });
+    await scanLibrary();
+    expect(await events.text()).not.toContain('event: job');
   });
 
   it('descarga por HTTP un fichero de varios bloques', async () => {
