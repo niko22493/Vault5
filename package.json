@@ -1,6 +1,6 @@
 {
   "name": "vault5",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "Catálogo self-hosted y cliente homebrew para PS5",
   "license": "GPL-3.0-or-later",

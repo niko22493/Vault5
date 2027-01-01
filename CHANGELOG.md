@@ -4,6 +4,24 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.11.1](https://github.com/niko22493/Vault5/compare/v0.11.0...v0.11.1) (2027-01-01)
+
+
+### Fixes / Correcciones
+
+* **server:** a folder that can't be opened no longer makes the whole scan fail / una carpeta que no se puede abrir ya no hace fallar todo el escaneo ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** a rejected QR code can't be approved afterwards, and requesting many no longer blocks other consoles / un código QR rechazado ya no se puede aprobar después, y pedir muchos no bloquea a otras consolas ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** adding by hand a package that had gone missing makes it visible again / al añadir a mano un paquete que faltaba, vuelve a verse ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** changing VAULT5_SECRET_KEY no longer stops the server, and each source asks for its credentials again / cambiar VAULT5_SECRET_KEY ya no detiene el servidor, y cada origen pide de nuevo sus credenciales ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** direct mode addresses stop working when the console is disconnected or its account loses access to the game / las direcciones del modo directo dejan de servir al quitar la consola o si su cuenta ya no puede ver el juego ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** expired sessions no longer lock everyone else out / una sesión caducada ya no deja fuera a los demás ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** many simultaneous passwords no longer get past the attempt limit / muchas contraseñas a la vez ya no se saltan el límite de intentos ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** packages no longer in their source can't be sent to a console / lo que ya no está en su origen no se puede mandar a una consola ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** queued jobs are cancelled right away / los trabajos en espera se cancelan al momento ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** the panel stops receiving live updates when the session is closed / el panel deja de recibir avisos en directo al cerrar la sesión ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **server:** uploading an image keeps the unsaved changes on the game page, and Jobs no longer redraws with every step / subir una imagen conserva los cambios sin guardar de la ficha, y Trabajos ya no se redibuja con cada avance ([2336803](https://github.com/niko22493/Vault5/commit/233680367abdb7c045bf69006273935cbcc8252a))
+* **store:** cancelling a folder or image game while the console is being checked no longer mounts it / cancelar un juego en carpeta o imagen mientras se comprueba la consola ya no lo monta ([12833fe](https://github.com/niko22493/Vault5/commit/12833fe37f0b00f4a363d0439d6f587844ae937e))
+
 ## [0.11.0](https://github.com/niko22493/Vault5/compare/v0.10.0...v0.11.0) (2026-12-31)
 
 
