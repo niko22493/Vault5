@@ -4,6 +4,18 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.12.0](https://github.com/niko22493/Vault5/compare/v0.11.1...v0.12.0) (2027-01-01)
+
+
+### Performance / Rendimiento
+
+* **server:** a scan reuses its SMB, SFTP or FTP connection instead of opening one per file / un escaneo reutiliza su conexión SMB, SFTP o FTP en vez de abrir una por fichero ([69b1292](https://github.com/niko22493/Vault5/commit/69b12929d9f492fb792924e2ac1b388e7ff1c154))
+* **server:** listing the catalogue takes the same few database queries no matter how many games it shows / listar el catálogo hace las mismas pocas consultas a la base de datos sin importar cuántos juegos muestre ([69b1292](https://github.com/niko22493/Vault5/commit/69b12929d9f492fb792924e2ac1b388e7ff1c154))
+* **server:** package details are read with fewer requests to the source / los datos de un paquete se leen con menos peticiones al origen ([69b1292](https://github.com/niko22493/Vault5/commit/69b12929d9f492fb792924e2ac1b388e7ff1c154))
+* **server:** the panel is sent compressed, and the browser only downloads again what has changed / el panel se envía comprimido, y el navegador solo vuelve a descargar lo que ha cambiado ([69b1292](https://github.com/niko22493/Vault5/commit/69b12929d9f492fb792924e2ac1b388e7ff1c154))
+* **store:** a download only redraws what shows it, not the whole screen / una descarga solo redibuja lo que la muestra, no toda la pantalla ([4e89045](https://github.com/niko22493/Vault5/commit/4e8904500c5acc551f4c8fbbc4e381681e91cb91))
+* **store:** moving around Discover no longer redraws every row / al moverse por Descubrir ya no se redibujan todas las filas ([4e89045](https://github.com/niko22493/Vault5/commit/4e8904500c5acc551f4c8fbbc4e381681e91cb91))
+
 ## [0.11.1](https://github.com/niko22493/Vault5/compare/v0.11.0...v0.11.1) (2027-01-01)
 
 
