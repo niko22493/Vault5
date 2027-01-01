@@ -132,6 +132,20 @@ En **Colecciones** puedes agrupar juegos con el nombre que quieras, como «Para 
 una fila de Descubrir, en el orden que elijas. Un juego puede estar en varias, y quien tenga un límite o juegos
 ocultos solo ve los que le corresponden.
 
+Al crear una puedes elegir los juegos tú o poner unas reglas: plataforma, géneros, nota mínima, años, edad
+recomendada y días desde que se añadió. Entran los que cumplen todo lo que rellenes, y de los géneros basta con
+uno. Mientras las cambias, el panel dice qué juegos hay ahora. Una colección automática se actualiza sola cada
+vez que entra un juego o cambia una ficha; los que no tienen el dato, por ejemplo la nota, se quedan fuera.
+
+## Novedades y juegos parecidos
+
+- **Nuevo desde tu última visita.** La primera fila de Descubrir enseña los juegos, las actualizaciones y los DLC
+  que han llegado desde la última vez que se abrió la tienda en esa consola. Cuenta como otra visita cuando han
+  pasado al menos 4 horas.
+- **Juegos parecidos.** Al final de cada ficha. Los elige tu servidor, sin consultar a nadie, por la saga, los
+  géneros que comparten, la compañía y el año. Solo salen juegos de tu catálogo que la cuenta puede ver, y hacen
+  falta fichas con géneros.
+
 ## Consolas
 
 - **Búsqueda en la red.** El servidor responde en el puerto 8787 UDP con su nombre, versión y puerto. La
@@ -207,9 +221,24 @@ página de cada juego o buscar en PlayStation Store, que no pide cuenta ni clave
   publica el juego, y el año, el de su salida en PlayStation Store.
 - Se usa la web pública de la tienda, que no es una API documentada. Si Sony la cambia, la búsqueda
   puede dejar de funcionar, pero las fichas guardadas se conservan.
-- Las imágenes se guardan en el servidor: la consola nunca se conecta a la tienda para verlas.
 - Las imágenes que subas tú no se sustituyen al buscar. Deben ser PNG o JPEG, de 4 MB y 5 megapíxeles
   como máximo, que es lo que admite la consola.
+
+### Imágenes y tráilers
+
+Al buscar una ficha se guarda la dirección de sus imágenes y de su tráiler, no los ficheros. La consola y el
+panel los piden directamente a PlayStation Store, así que Sony ve la dirección IP desde la que se abren. El
+tráiler solo se descarga al pulsar **Ver tráiler**.
+
+- **Guardarlos en el servidor.** En **Ajustes** del panel, marca **Guardar en este servidor las imágenes y los
+  tráilers**. Descarga los que falten y, desde entonces, también los de cada ficha nueva. Así se ven sin internet
+  y solo se conecta con Sony el servidor. Cada tráiler ocupa entre 30 y 100 MB, en `trailers` dentro de la
+  carpeta de datos.
+- **Si la consola no llega a Sony.** Es habitual tener bloqueada esa conexión. La tienda lo nota, pide las
+  imágenes y los tráilers a través de tu servidor, que los pasa sin guardarlos, y lo recuerda.
+- **Al desmarcar el ajuste** no se borra nada de lo guardado.
+- **Fichas anteriores a la 0.14.0.** Pulsa **Buscar fichas** para añadirles el tráiler. Mientras tanto
+  conservan sus imágenes, que ya estaban en el servidor.
 
 ## Actualizaciones de la tienda
 
@@ -257,6 +286,9 @@ location / {
   consola o su cuenta deja de poder ver el juego. No aparece en los registros.
 - **Credenciales de los orígenes.** Se guardan cifradas con `VAULT5_SECRET_KEY` y la API nunca las
   devuelve. Si cambias la clave, cada origen afectado lo avisa en **Orígenes** hasta que las escribas otra vez.
+- **PlayStation Store.** La consola y el panel se conectan a los servidores de Sony que tienen las imágenes y los
+  tráilers, salvo que elijas [guardarlos](#imágenes-y-tráilers). No envían tu cuenta ni el token. El servidor
+  solo acepta direcciones de esos servidores.
 - **En la PS5** el token se guarda en un fichero sin cifrar, porque `ps5-react` no documenta ningún
   almacén seguro. Si pierdes la consola, desconéctala en el panel.
 
@@ -281,7 +313,8 @@ Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más
 El servidor hace una copia cada semana y conserva las 7 últimas. En **Copias** puedes elegir otro intervalo,
 hacer una al momento, descargarla, subirla y restaurarla.
 
-- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, favoritos, consolas, orígenes y ajustes. Los juegos no.
+- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, favoritos, consolas, orígenes y ajustes. Los juegos
+  no, y los tráilers guardados tampoco: se vuelven a descargar.
 - **Dónde están.** En `backups`, dentro de la carpeta de datos. Si se estropea ese disco se pierden con él, así
   que descarga alguna de vez en cuando.
 - **Al restaurar.** Todo vuelve a estar como el día de la copia, también las contraseñas. Hay que entrar de
@@ -319,14 +352,16 @@ en inglés según `Accept-Language` y, si no se indica, en el idioma del servido
 | `GET`, `HEAD /api/v1/live/:exp/:device/:sig/:file` | Firma   | Paquete para el modo directo, con `Range`                                                   |
 | `GET /api/v1/games/:id/cover`                      | Firma   | Carátula, con la dirección firmada que da el catálogo                                       |
 | `GET /api/v1/games/:id/media/:mediaId`             | Firma   | Fondo o captura                                                                             |
+| `GET`, `HEAD /api/v1/games/:id/trailer`            | Firma   | Tráiler. Con `via=server` lo pasa el servidor en lugar de redirigir                         |
+| `GET /api/v1/games/:id/similar`                    | Consola | Juegos parecidos                                                                            |
 | `GET /api/v1/store/update`                         | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar                              |
 | `GET`, `HEAD /api/v1/store/package/:version`       | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                                |
 | `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Orígenes, juegos, actualizaciones y DLC. Con `/:id/verify`, comprueba un fichero            |
 | `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Paquetes que ya no están en su origen, y quitarlos                                          |
-| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Idioma, y cada cuánto se escanea y se hacen copias                                          |
+| `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Idioma, cada cuánto se escanea y se hacen copias, y si se guardan imágenes y tráilers       |
 | `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Avisos en el móvil. Con `/test`, envía uno de prueba                                        |
 | `GET /api/v1/admin/stats`                          | Admin   | Espacio por origen, duplicados y lo más instalado                                           |
-| `/api/v1/admin/collections`                        | Admin   | Colecciones y su orden                                                                      |
+| `/api/v1/admin/collections`                        | Admin   | Colecciones y su orden. Con `/preview`, los juegos que cumplen unas reglas                  |
 | `/api/v1/admin/backups`                            | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar                |
 | `/api/v1/admin/devices`, `users`                   | Admin   | Consolas y cuentas                                                                          |
 | `POST /api/v1/admin/devices/:id/installs`          | Admin   | Instala un juego en una consola                                                             |
