@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_IMAGE_BYTES, consoleImageMime } from './pkg-metadata.ts';
+import { IMAGE_HOST, downloadImage, readLimited, trailerUrl } from './store-media.ts';
 import type { ImageData } from './store.ts';
 import { t, type Language } from './i18n.ts';
 
@@ -15,6 +15,8 @@ export interface GameInfo {
   cover: ImageData | null;
   backdrop: ImageData | null;
   screenshots: ImageData[];
+  /** Dirección del vídeo en PlayStation Store. */
+  trailer: string | null;
 }
 
 /** Lo que se sabe de un juego del catálogo antes de buscar su ficha. */
@@ -33,7 +35,6 @@ export interface GameInfoProvider {
 
 const STORE = 'https://store.playstation.com';
 const API = `${STORE}/store/api/chihiro/00_09_000`;
-const IMAGES = 'https://image.api.playstation.com';
 const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_SCREENSHOTS = 6;
@@ -92,7 +93,9 @@ const listOf = <T extends z.ZodType>(item: T) =>
     .nullish()
     .catch(null)
     .transform((items) => (items ?? []).filter((value) => value !== null));
-const mediaList = listOf(z.object({ role: z.string(), url: z.string() }));
+const mediaList = listOf(
+  z.object({ role: z.string(), type: z.string().nullish().catch(null), url: z.string() }),
+);
 /** Datos del juego incrustados en su página. Vienen repartidos en varios bloques incompletos. */
 const pageProduct = z.object({
   name: z.string().nullish().catch(null),
@@ -176,21 +179,10 @@ function imageUrl(url: string, width: number): string | null {
   const [, host, path = ''] =
     /^https?:\/\/([\w.]+)(\/[\w./-]+)(?:\?.*)?$/.exec(url) ?? ([] as string[]);
   if (path.includes('..')) return null;
-  if (host === 'vulcan.dl.playstation.net') return `${IMAGES}/vulcan${path}?w=${width}`;
+  if (host === 'vulcan.dl.playstation.net') return `${IMAGE_HOST}/vulcan${path}?w=${width}`;
   // El servidor de las fichas más antiguas.
-  if (host === 'apollo2.dl.playstation.net') return `${IMAGES}${path}?w=${width}`;
-  return host === 'image.api.playstation.com' ? `${IMAGES}${path}?w=${width}` : null;
-}
-
-async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of response.body ?? []) {
-    size += part.length;
-    if (size > maxBytes) throw new Error(`Respuesta de más de ${maxBytes} bytes.`);
-    parts.push(part);
-  }
-  return Buffer.concat(parts);
+  if (host === 'apollo2.dl.playstation.net') return `${IMAGE_HOST}${path}?w=${width}`;
+  return host === 'image.api.playstation.com' ? `${IMAGE_HOST}${path}?w=${width}` : null;
 }
 
 /**
@@ -312,6 +304,7 @@ export class PlayStationInfoProvider implements GameInfoProvider {
       ...page.flatMap((part) => part.concept?.media ?? []),
     ];
     const role = (name: string) => media.find((item) => item.role === name)?.url;
+    const videos = media.filter(({ role, type }) => role === 'PREVIEW' && type === 'VIDEO');
     const image = (type: number) => product?.images?.find((item) => item.type === type)?.url;
     const listed = product?.mediaList?.screenshots ?? [];
     const shots = listed.length > 0 ? listed : media.filter((item) => item.role === 'SCREENSHOT');
@@ -355,6 +348,7 @@ export class PlayStationInfoProvider implements GameInfoProvider {
       cover: cover ?? null,
       backdrop: backdrop ?? null,
       screenshots: screenshots.filter((item) => item !== null),
+      trailer: videos.map(({ url }) => trailerUrl(url)).find((url) => url !== null) ?? null,
     };
   }
 
@@ -401,17 +395,7 @@ export class PlayStationInfoProvider implements GameInfoProvider {
     signal: AbortSignal,
   ): Promise<ImageData | null> {
     const url = original === undefined ? null : imageUrl(original, width);
-    if (url === null) return null;
-    try {
-      const response = await this.request(url, signal);
-      if (!response.ok) return null;
-      const data = await readLimited(response, MAX_IMAGE_BYTES);
-      const mime = consoleImageMime(data);
-      return mime === null ? null : { mime, data };
-    } catch (error) {
-      if (signal.aborted) throw error;
-      return null;
-    }
+    return url === null ? null : downloadImage(this.fetch, url, signal);
   }
 
   private request(url: string, signal: AbortSignal): Promise<Response> {

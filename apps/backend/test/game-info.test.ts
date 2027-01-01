@@ -74,6 +74,10 @@ function fakeStore(products: Record<string, FakeProduct>, status = 200) {
               media: [
                 { role: 'PORTRAIT_BANNER', url: image('vertical.png') },
                 { role: 'MASTER', url: image('cover.png') },
+                { role: 'PREVIEW', type: 'VIDEO', url: 'https://malo.example/a.mp4' },
+                { role: 'PREVIEW', type: 'IMAGE', url: image('previa.png') },
+                { role: 'PREVIEW', type: 'VIDEO', url: image('trailer.mp4') },
+                { role: 'PREVIEW', type: 'VIDEO', url: image('otro.mp4') },
               ],
             },
           },
@@ -177,6 +181,7 @@ describe('PlayStationInfoProvider', () => {
       minAge: 16,
       cover: { mime: 'image/png' },
       backdrop: { mime: 'image/png' },
+      trailer: image('trailer.mp4'),
     });
     expect(info?.screenshots).toHaveLength(1);
     const images = requests.filter((url) => !url.startsWith('https://store.playstation.com/'));

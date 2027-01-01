@@ -49,10 +49,13 @@ import {
   type PackageFile,
   type Source,
   type StoredAddon,
+  type StoredImage,
   type User,
   type Viewer,
 } from './store.ts';
 import { ScanSchedule } from './scan-schedule.ts';
+import { similarGames } from './similar.ts';
+import { StoreMedia, redirectToStore } from './store-media.ts';
 import { StoreUpdates, notesIn } from './store-update.ts';
 import { VERSION } from './version.ts';
 import {
@@ -75,6 +78,7 @@ const BACKUP_DAYS = [0, 1, 7, 30];
 /** Lo que cabe en una respuesta que la consola acepte. */
 const FILES_PER_PAGE = 5000;
 const MAX_SCREENSHOTS = 12;
+const MAX_SIMILAR = 12;
 /** Los que caben en la dirección con la que la consola los pide. */
 const MAX_FAVORITES = 100;
 const text = (max: number) => z.string().trim().max(max);
@@ -161,10 +165,32 @@ const deviceName = text(60).min(1);
 const role = z.enum(['admin', 'user']);
 
 const idArray = z.array(z.string().max(100)).max(20_000);
+const year = z.number().int().min(1950).max(2100).nullable().default(null);
+const collectionRules = z
+  .object({
+    platform: z.enum(PLATFORMS).nullable().default(null),
+    genres: z.array(text(40).min(1)).max(20).default([]),
+    minScore: z.number().int().min(1).max(100).nullable().default(null),
+    fromYear: year,
+    toYear: year,
+    maxAge: z.number().int().min(3).max(18).nullable().default(null),
+    addedDays: z.number().int().min(1).max(3650).nullable().default(null),
+    sort: z.enum(GAME_SORTS).default('title'),
+  })
+  .strict()
+  .refine(
+    ({ sort: _sort, genres, ...rest }) => {
+      return genres.length > 0 || Object.values(rest).some((value) => value !== null);
+    },
+    { error: () => t`Elige al menos una regla.` },
+  );
 const collectionChanges = z
-  .object({ name: text(60).min(1), gameIds: idArray })
+  .object({ name: text(60).min(1), gameIds: idArray, rules: collectionRules.nullable() })
   .partial()
-  .strict();
+  .strict()
+  .refine(({ gameIds, rules }) => !gameIds || !rules, {
+    error: () => t`Una colección automática no tiene juegos elegidos a mano.`,
+  });
 const permissions = z
   .object({ maxAge: z.number().int().min(3).max(18).nullable(), hiddenGames: idArray })
   .partial();
@@ -261,6 +287,8 @@ export interface AppOptions {
   infoProvider?: GameInfoProvider;
   /** Con qué se consulta GitHub. */
   updatesFetch?: typeof fetch;
+  /** Con qué se descargan las imágenes y los tráilers de PlayStation Store. */
+  mediaFetch?: typeof fetch;
   /** Las pruebas lo bajan para no esperar por cada contraseña. */
   passwordCost?: number;
   /** Y estas, para no esperar entre un intento y otro. */
@@ -278,6 +306,9 @@ export function createApp(options: AppOptions): App {
   applyLanguage();
   const notifier = new Notifier(store, box, options.noticeRetries);
   const jobs = new JobQueue();
+  const storeMedia = new StoreMedia(dirname(databaseFile), options.mediaFetch);
+  const savesMedia = () => store.getSetting('save-media') === 'yes';
+  const media = { files: storeMedia, keep: savesMedia };
   const library = new Library(
     store,
     jobs,
@@ -288,6 +319,7 @@ export function createApp(options: AppOptions): App {
           ? null
           : (infoProvider ?? new PlayStationInfoProvider(fetch, config.gameInfoLanguage)),
       automatic: config.gameInfo === 'auto',
+      media,
       ...(infoProvider ? { pauseMs: 0 } : {}),
     },
     (titles) => notifier.newGames(titles),
@@ -299,6 +331,7 @@ export function createApp(options: AppOptions): App {
     store.close();
     throw error;
   }
+  void storeMedia.clean(store.listTrailers().map(({ id }) => id));
   const schedule = new ScanSchedule(store, library, (error) =>
     server.log.error({ err: error }, 'No se pudo lanzar el escaneo programado'),
   );
@@ -347,6 +380,7 @@ export function createApp(options: AppOptions): App {
     consoles.close();
     schedule.close();
     await Promise.all([jobs.close(), updates?.close(), backups.close(), notifier.close()]);
+    await storeMedia.close();
     store.close();
   });
 
@@ -472,6 +506,7 @@ export function createApp(options: AppOptions): App {
     screenshots: media
       .filter(({ kind }) => kind === 'screenshot')
       .map(({ id }) => mediaPath(game, id)),
+    trailerPath: game.trailerId && signedPath(game, 'trailer', game.trailerId),
     minFirmware: game.minFirmware,
     notes: game.notes,
     fileName: posix.basename(game.path),
@@ -657,18 +692,34 @@ export function createApp(options: AppOptions): App {
   });
 
   // La firma sustituye al token porque <Image> no puede enviar cabeceras en la consola.
-  function sendImage(
+  function signedGame(request: FastifyRequest, version: (game: Game) => string | null) {
+    const game = store.getGame(idOf(request));
+    const { exp, sig, via } = z
+      .object({
+        exp: z.coerce.number(),
+        sig: z.string(),
+        /** La consola pide que lo de PlayStation Store pase por aquí cuando no llega a ella. */
+        via: z.string().optional(),
+      })
+      .parse(request.query);
+    const signed = game && version(game);
+    if (!game || !signed || exp < Date.now()) return null;
+    if (!box.verify(imagePayload(game, signed, exp), sig)) return null;
+    return { game, relay: via === 'server' };
+  }
+
+  async function sendImage(
     request: FastifyRequest,
     reply: FastifyReply,
     version: (game: Game) => string,
-    read: (game: Game) => { mime: string; data: Buffer } | null,
+    read: (game: Game) => StoredImage | null,
   ) {
-    const game = store.getGame(idOf(request));
-    const { exp, sig } = z.object({ exp: z.coerce.number(), sig: z.string() }).parse(request.query);
-    if (!game || exp < Date.now() || !box.verify(imagePayload(game, version(game), exp), sig)) {
-      throw new ApiError(403, 'INVALID_LINK', t`El enlace de la imagen ha caducado.`);
-    }
-    const image = read(game);
+    const found = signedGame(request, version);
+    if (!found) throw new ApiError(403, 'INVALID_LINK', t`El enlace de la imagen ha caducado.`);
+    const stored = read(found.game);
+    const url = stored?.data.length === 0 ? stored.url : null;
+    if (url !== null && !found.relay) return redirectToStore(url, reply);
+    const image = url === null ? stored : await storeMedia.image(url);
     if (!image) throw notFound(t`La imagen`);
     return reply
       .type(image.mime)
@@ -692,6 +743,19 @@ export function createApp(options: AppOptions): App {
       () => mediaId,
       (game) => store.getMedia(game.id, mediaId),
     );
+  });
+
+  server.route({
+    method: ['GET', 'HEAD'],
+    url: '/api/v1/games/:id/trailer',
+    handler: async (request, reply) => {
+      const found = signedGame(request, (game) => game.trailerId);
+      const trailer = found && store.getTrailer(found.game.id);
+      if (!trailer) {
+        throw new ApiError(403, 'INVALID_LINK', t`El enlace del tráiler ha caducado.`);
+      }
+      return storeMedia.sendTrailer(trailer, found.relay, request, reply);
+    },
   });
 
   // Para el instalador de la consola, que tampoco puede enviar el token.
@@ -745,7 +809,9 @@ export function createApp(options: AppOptions): App {
     api.get('/api/v1/genres', (request): GenreCount[] => store.listGenres(viewer(request)));
 
     api.get('/api/v1/discover', (request): Discover => {
-      const { featured, rows } = buildDiscover(store, new Date(), viewer(request));
+      const principal = auth.identify(request);
+      const newsSince = principal.kind === 'console' ? store.newsSince(principal.deviceId) : null;
+      const { featured, rows } = buildDiscover(store, new Date(), viewer(request), newsSince);
       // Un juego suele salir en varias filas.
       const games = new Map(
         [...featured, ...rows.flatMap(({ items }) => items)].map((game) => [game.id, game]),
@@ -764,6 +830,10 @@ export function createApp(options: AppOptions): App {
       const game = visibleGame(request);
       return toDetail(game, deviceId, store.listAddons(game.id), store.listMedia(game.id));
     });
+
+    api.get('/api/v1/games/:id/similar', (request): { items: GameSummary[] } => ({
+      items: toSummaries(similarGames(store, visibleGame(request), MAX_SIMILAR, viewer(request))),
+    }));
 
     // Los juegos que no son un paquete se copian fichero a fichero.
     api.get('/api/v1/games/:id/files', async (request): Promise<GameFiles> => {
@@ -1081,6 +1151,13 @@ export function createApp(options: AppOptions): App {
         return toAdminGame(store.getGame(game.id) as Game);
       });
 
+      admin.delete('/games/:id/trailer', async (request) => {
+        const game = gameOf(request);
+        store.setTrailer(game.id, null);
+        await storeMedia.clean(store.listTrailers().map(({ id }) => id));
+        return toAdminGame(store.getGame(game.id) as Game);
+      });
+
       admin.post('/games/:id/info', (request, reply) => {
         const { query } = z.object({ query: text(200).optional() }).parse(request.body ?? {});
         return reply.code(202).send(library.findInfo(gameOf(request), query || null));
@@ -1111,6 +1188,7 @@ export function createApp(options: AppOptions): App {
         scanMinutes: schedule.minutes,
         backupDays: backups.days,
         language: savedLanguage(),
+        saveMedia: savesMedia(),
       });
       admin.get('/settings', settings);
       admin.patch('/settings', (request) => {
@@ -1119,6 +1197,7 @@ export function createApp(options: AppOptions): App {
             scanMinutes: z.number().refine((value) => SCAN_MINUTES.includes(value)),
             backupDays: z.number().refine((value) => BACKUP_DAYS.includes(value)),
             language: z.enum(LANGUAGES),
+            saveMedia: z.boolean(),
           })
           .partial()
           .strict()
@@ -1128,6 +1207,11 @@ export function createApp(options: AppOptions): App {
         if (input.language !== undefined) {
           store.setSetting('language', input.language satisfies Language);
           applyLanguage();
+        }
+        if (input.saveMedia !== undefined && input.saveMedia !== savesMedia()) {
+          store.setSetting('save-media', input.saveMedia ? 'yes' : 'no');
+          // Lo ya guardado no se borra al desactivarlo.
+          if (input.saveMedia) library.keepMedia(media);
         }
         return settings();
       });
@@ -1168,20 +1252,39 @@ export function createApp(options: AppOptions): App {
         if (!collection) throw notFound(t`La colección`);
         return collection;
       };
+      const changesOf = ({ name, gameIds, rules }: z.infer<typeof collectionChanges>) => ({
+        ...(name === undefined ? {} : { name }),
+        ...(gameIds === undefined ? {} : { gameIds }),
+        ...(rules === undefined ? {} : { rules }),
+      });
       admin.get('/collections', () => store.listCollections());
       admin.post('/collections', (request, reply) => {
-        const { name, gameIds = [] } = collectionChanges
-          .required({ name: true })
-          .parse(request.body);
-        const id = store.createCollection(name);
-        store.updateCollection(id, { gameIds });
+        const changes = collectionChanges.parse(request.body);
+        const id = store.createCollection(text(60).min(1).parse(changes.name));
+        store.updateCollection(id, changesOf(changes));
         return reply.code(201).send(collectionOf(id));
       });
       admin.patch('/collections/:id', (request) => {
-        const { id } = collectionOf(idOf(request));
-        const { name, gameIds } = collectionChanges.parse(request.body);
-        store.updateCollection(id, { ...(name ? { name } : {}), ...(gameIds ? { gameIds } : {}) });
+        const { id, rules } = collectionOf(idOf(request));
+        const changes = collectionChanges.parse(request.body);
+        if (rules && changes.gameIds && changes.rules === undefined) {
+          throw new ApiError(
+            409,
+            'AUTOMATIC_COLLECTION',
+            t`Una colección automática no tiene juegos elegidos a mano.`,
+          );
+        }
+        store.updateCollection(id, changesOf(changes));
         return collectionOf(id);
+      });
+      // Para ver qué juegos cumplen unas reglas antes de guardarlas.
+      admin.post('/collections/preview', (request) => {
+        const rules = collectionRules.parse(request.body);
+        const { total, items } = store.listGames({
+          ...{ search: '', platform: null, genre: null, ids: null, titleIds: null, missing: false },
+          ...{ viewer: null, rules, sort: rules.sort, page: 1, pageSize: 5 },
+        });
+        return { total, titles: items.map(({ title }) => title) };
       });
       admin.put('/collections', (request) => {
         const { ids } = z.object({ ids: idArray }).strict().parse(request.body);

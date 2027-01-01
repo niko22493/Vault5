@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { notFound } from './errors.ts';
+import { IMAGE_HOST, VIDEO_HOST } from './store-media.ts';
 import { t } from './i18n.ts';
 
 const TYPES: Record<string, string> = {
@@ -65,8 +66,7 @@ export async function sendPanelFile(
     'cache-control': 'no-cache',
     etag,
     vary: 'Accept-Encoding',
-    'content-security-policy':
-      "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'content-security-policy': `default-src 'self'; img-src 'self' blob: ${IMAGE_HOST}; media-src 'self' ${VIDEO_HOST}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     'referrer-policy': 'no-referrer',
   });
   const known = request.headers['if-none-match']?.split(',').map((value) => value.trim());

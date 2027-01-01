@@ -159,7 +159,24 @@ export const MIGRATIONS = [
      position INTEGER NOT NULL,
      PRIMARY KEY (user_id, game_id)
    ) STRICT;`,
+  // Las fichas encontradas se vuelven a pedir para saber de dónde salen sus imágenes y su tráiler.
+  // Lo que se ve directamente de PlayStation Store tiene `url` y `data` vacío.
+  `ALTER TABLE covers ADD COLUMN url TEXT;
+   ALTER TABLE media ADD COLUMN url TEXT;
+   CREATE TABLE trailers (
+     game_id TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+     id TEXT NOT NULL UNIQUE,
+     url TEXT NOT NULL
+   ) STRICT;
+   UPDATE games SET info_checked_at = NULL
+     WHERE id IN (SELECT game_id FROM covers WHERE origin = 'provider'
+       UNION SELECT game_id FROM media WHERE origin = 'provider');
+   ALTER TABLE collections ADD COLUMN rules TEXT;
+   ALTER TABLE devices ADD COLUMN news_since TEXT;`,
 ];
+
+/** Tras este tiempo sin abrir la tienda, volver a abrirla es otra visita. */
+const VISIT_GAP_MS = 4 * 60 * 60 * 1000;
 
 export type UserRole = 'admin' | 'user';
 
@@ -184,8 +201,32 @@ export const viewerOf = (user: User | null): Viewer => (user?.role === 'user' ? 
 export interface Collection {
   id: string;
   name: string;
+  /** En las automáticas, los que ahora cumplen las reglas. */
   gameIds: string[];
+  /** null si los juegos se eligen a mano. */
+  rules: CollectionRules | null;
 }
+
+/** Lo que cumplen los juegos de una colección automática. Los criterios vacíos no cuentan. */
+export interface CollectionRules {
+  platform: Platform | null;
+  /** Basta con uno. */
+  genres: string[];
+  minScore: number | null;
+  fromYear: number | null;
+  toYear: number | null;
+  /** Edad recomendada más alta. Los juegos sin ella no entran. */
+  maxAge: number | null;
+  /** Solo los añadidos en estos últimos días. */
+  addedDays: number | null;
+  sort: GameSort;
+}
+
+/** Lo que se compara para saber si dos juegos se parecen. */
+export type GameTraits = Pick<
+  Game,
+  'id' | 'title' | 'genres' | 'developer' | 'platform' | 'year' | 'score'
+>;
 
 /** De dónde salió una imagen. Las del usuario nunca se sustituyen solas. */
 export type ImageOrigin = 'package' | 'provider' | 'user';
@@ -194,7 +235,35 @@ export type MediaKind = 'backdrop' | 'screenshot';
 export interface ImageData {
   mime: string;
   data: Uint8Array;
+  /** De dónde se descargó, si se puede volver a ver allí. */
+  url?: string;
 }
+
+/** Una imagen guardada. Si no tiene datos, hay que verla en `url`. */
+export interface StoredImage {
+  mime: string;
+  data: Buffer;
+  url: string | null;
+}
+
+/** Imagen que todavía se ve directamente de PlayStation Store. */
+export interface RemoteImage {
+  table: 'covers' | 'media';
+  /** El del juego en las carátulas y el suyo en las demás. */
+  id: string;
+  url: string;
+}
+
+export interface Trailer {
+  id: string;
+  gameId: string;
+  url: string;
+}
+
+const NO_DATA = new Uint8Array();
+/** Solo se puede dejar fuera lo que tiene dirección. */
+const savedData = ({ data, url }: ImageData, keep: boolean) =>
+  keep || url === undefined ? data : NO_DATA;
 
 export interface MediaRef {
   id: string;
@@ -295,6 +364,7 @@ export interface Game extends PackageFile {
   coverRatio: number | null;
   /** Fondo o, si no hay, la primera captura. */
   backdropId: string | null;
+  trailerId: string | null;
   /** Se ha mirado dentro del paquete que es un juego y no una actualización o un DLC. */
   classified: boolean;
 }
@@ -325,6 +395,7 @@ export type GameChanges = Partial<
     | 'coverOrigin'
     | 'coverRatio'
     | 'backdropId'
+    | 'trailerId'
     | 'classified'
     | 'missing'
     | 'format'
@@ -341,8 +412,10 @@ export interface GameQuery {
   titleIds: string[] | null;
   /** Si entran también los que ya no están en su origen. */
   missing: boolean;
-  /** Solo los de esta colección. */
+  /** Solo los de esta colección hecha a mano. */
   collection?: string;
+  /** Solo los que cumplen estas reglas. */
+  rules?: CollectionRules;
   viewer: Viewer;
   sort: GameSort;
   page: number;
@@ -411,7 +484,8 @@ const GAME_ORDER: Record<GameSort, string> = {
 const SELECT_GAME = `SELECT games.*, covers.updated_at AS cover_updated_at,
     covers.origin AS cover_origin, covers.ratio AS cover_ratio,
     (SELECT id FROM media WHERE media.game_id = games.id
-      ORDER BY kind = 'backdrop' DESC, position LIMIT 1) AS backdrop_id
+      ORDER BY kind = 'backdrop' DESC, position LIMIT 1) AS backdrop_id,
+    (SELECT id FROM trailers WHERE trailers.game_id = games.id) AS trailer_id
   FROM games LEFT JOIN covers ON covers.game_id = games.id`;
 
 function toGame(row: Row): Game {
@@ -442,6 +516,7 @@ function toGame(row: Row): Game {
     coverOrigin: row.cover_origin as ImageOrigin | null,
     coverRatio: row.cover_ratio as number | null,
     backdropId: row.backdrop_id as string | null,
+    trailerId: row.trailer_id as string | null,
     classified: row.classified === 1,
     missing: row.missing === 1,
   };
@@ -477,6 +552,18 @@ const toMediaRef = (row: Row): MediaRef => ({
   origin: row.origin as ImageOrigin,
 });
 
+const toImage = (row: Row): StoredImage => ({
+  mime: row.mime as string,
+  data: Buffer.from(row.data as Uint8Array),
+  url: row.url as string | null,
+});
+
+const toTrailer = (row: Row): Trailer => ({
+  id: row.id as string,
+  gameId: row.game_id as string,
+  url: row.url as string,
+});
+
 const toUser = (row: Row): User => ({
   id: row.id as string,
   username: row.username as string,
@@ -495,6 +582,27 @@ function visibleTo(viewer: Viewer): { sql: string; params: SQLInputValue[] } {
     sql: `${hidden} AND games.min_age IS NOT NULL AND games.min_age <= ?`,
     params: [viewer.id, viewer.maxAge],
   };
+}
+
+function matching(rules: CollectionRules): { sql: string[]; params: SQLInputValue[] } {
+  const { platform, genres, minScore, fromYear, toYear, maxAge, addedDays } = rules;
+  const since =
+    addedDays === null ? null : new Date(Date.now() - addedDays * 86_400_000).toISOString();
+  const filters: [string, SQLInputValue | null][] = [
+    ['platform = ?', platform],
+    [
+      `EXISTS (SELECT 1 FROM json_each(games.genres)
+         WHERE value IN (SELECT value FROM json_each(?)))`,
+      genres.length === 0 ? null : JSON.stringify(genres),
+    ],
+    ['score >= ?', minScore],
+    ['year >= ?', fromYear],
+    ['year <= ?', toYear],
+    ['min_age <= ?', maxAge],
+    ['added_at >= ?', since],
+  ];
+  const used = filters.filter(([, value]) => value !== null);
+  return { sql: used.map(([sql]) => sql), params: used.map(([, value]) => value) };
 }
 
 /** Sin mayúsculas ni acentos: con el mando se busca «cartografos», no «Cartógrafos». */
@@ -802,6 +910,11 @@ export class Store {
       where.push('games.id IN (SELECT game_id FROM collection_games WHERE collection_id = ?)');
       params.push(query.collection);
     }
+    if (query.rules !== undefined) {
+      const rules = matching(query.rules);
+      where.push(...rules.sql);
+      params.push(...rules.params);
+    }
     if (!query.missing) where.push('missing = 0');
     const visible = visibleTo(query.viewer);
     where.push(visible.sql);
@@ -843,6 +956,45 @@ export class Store {
       seed,
       seed,
       limit,
+    ).map(toGame);
+  }
+
+  /** Juegos añadidos después de una fecha, o con actualizaciones o DLC que lo fueron. */
+  gamesSince(since: string, limit: number, viewer: Viewer): Game[] {
+    const visible = visibleTo(viewer);
+    const newest = `max(games.added_at, COALESCE((SELECT MAX(addons.added_at) FROM addons
+      WHERE addons.game_id = games.id AND addons.missing = 0), ''))`;
+    return this.all(
+      `${SELECT_GAME} WHERE missing = 0 AND ${visible.sql} AND ${newest} > ?
+       ORDER BY ${newest} DESC, games.id LIMIT ?`,
+      ...visible.params,
+      since,
+      limit,
+    ).map(toGame);
+  }
+
+  listTraits(viewer: Viewer): GameTraits[] {
+    const visible = visibleTo(viewer);
+    return this.all(
+      `SELECT id, title, genres, developer, platform, year, score FROM games
+       WHERE missing = 0 AND ${visible.sql}`,
+      ...visible.params,
+    ).map((row) => ({
+      id: row.id as string,
+      title: row.title as string,
+      genres: JSON.parse(row.genres as string) as string[],
+      developer: row.developer as string | null,
+      platform: row.platform as Platform,
+      year: row.year as number | null,
+      score: row.score as number | null,
+    }));
+  }
+
+  /** En cualquier orden. */
+  gamesById(ids: readonly string[]): Game[] {
+    return this.all(
+      `${SELECT_GAME} WHERE games.id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(ids),
     ).map(toGame);
   }
 
@@ -1013,14 +1165,26 @@ export class Store {
 
   listCollections(): Collection[] {
     return this.all(
-      `SELECT collections.id, name, json_group_array(game_id) FILTER (WHERE game_id IS NOT NULL) AS games
+      `SELECT collections.id, name, rules, json_group_array(game_id) FILTER (WHERE game_id IS NOT NULL) AS games
        FROM collections LEFT JOIN collection_games ON collection_id = collections.id
        GROUP BY collections.id ORDER BY position`,
-    ).map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      gameIds: JSON.parse(row.games as string) as string[],
-    }));
+    ).map((row) => {
+      const rules = fromJson<CollectionRules>(row.rules);
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        gameIds: rules ? this.matchingIds(rules) : (JSON.parse(row.games as string) as string[]),
+        rules,
+      };
+    });
+  }
+
+  private matchingIds(rules: CollectionRules): string[] {
+    const { sql, params } = matching(rules);
+    return this.all(
+      `SELECT id FROM games WHERE ${['missing = 0', ...sql].join(' AND ')}`,
+      ...params,
+    ).map((row) => row.id as string);
   }
 
   createCollection(name: string): string {
@@ -1034,13 +1198,22 @@ export class Store {
     return id;
   }
 
-  updateCollection(id: string, changes: { name?: string; gameIds?: string[] }): void {
+  /** Con `rules` pasa a ser automática y pierde los juegos elegidos; con null, vuelve a ser manual. */
+  updateCollection(
+    id: string,
+    changes: { name?: string; gameIds?: string[]; rules?: CollectionRules | null },
+  ): void {
     this.transaction(() => {
       if (changes.name !== undefined) {
         this.run('UPDATE collections SET name = ? WHERE id = ?', changes.name, id);
       }
-      if (!changes.gameIds) return;
+      if (changes.rules !== undefined) {
+        const rules = changes.rules && JSON.stringify(changes.rules);
+        this.run('UPDATE collections SET rules = ? WHERE id = ?', rules, id);
+      }
+      if (!changes.gameIds && !changes.rules) return;
       this.run('DELETE FROM collection_games WHERE collection_id = ?', id);
+      if (!changes.gameIds) return;
       this.run(
         `INSERT INTO collection_games (collection_id, game_id)
          SELECT ?, id FROM games WHERE id IN (SELECT value FROM json_each(?))`,
@@ -1148,23 +1321,27 @@ export class Store {
     );
   }
 
-  setCover(gameId: string, { mime, data }: ImageData, origin: ImageOrigin): void {
+  /** Con `keep` a false solo se guarda su dirección, si la tiene. */
+  setCover(gameId: string, image: ImageData, origin: ImageOrigin, keep = true): void {
     this.run(
-      `INSERT INTO covers (game_id, mime, data, updated_at, origin, ratio) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO covers (game_id, mime, data, url, updated_at, origin, ratio)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (game_id) DO UPDATE SET mime = excluded.mime, data = excluded.data,
-         updated_at = excluded.updated_at, origin = excluded.origin, ratio = excluded.ratio`,
+         url = excluded.url, updated_at = excluded.updated_at, origin = excluded.origin,
+         ratio = excluded.ratio`,
       gameId,
-      mime,
-      data,
+      image.mime,
+      savedData(image, keep),
+      image.url ?? null,
       Date.now(),
       origin,
-      imageRatio(data),
+      imageRatio(image.data),
     );
   }
 
-  getCover(gameId: string): { mime: string; data: Buffer } | null {
-    const row = this.get('SELECT mime, data FROM covers WHERE game_id = ?', gameId);
-    return row ? { mime: row.mime as string, data: Buffer.from(row.data as Uint8Array) } : null;
+  getCover(gameId: string): StoredImage | null {
+    const row = this.get('SELECT mime, data, url FROM covers WHERE game_id = ?', gameId);
+    return row ? toImage(row) : null;
   }
 
   // --- Fondos y capturas ---
@@ -1184,23 +1361,79 @@ export class Store {
     return new Map([...groups].map(([id, group]) => [id, group.map(toMediaRef)]));
   }
 
-  addMedia(gameId: string, kind: MediaKind, image: ImageData, origin: ImageOrigin): void {
+  /** `keep`, como en `setCover`. */
+  addMedia(
+    gameId: string,
+    kind: MediaKind,
+    image: ImageData,
+    origin: ImageOrigin,
+    keep = true,
+  ): void {
     this.run(
-      `INSERT INTO media (id, game_id, kind, origin, position, mime, data)
-       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM media WHERE game_id = ?), ?, ?)`,
+      `INSERT INTO media (id, game_id, kind, origin, position, mime, data, url)
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM media WHERE game_id = ?),
+         ?, ?, ?)`,
       randomUUID(),
       gameId,
       kind,
       origin,
       gameId,
       image.mime,
-      image.data,
+      savedData(image, keep),
+      image.url ?? null,
     );
   }
 
-  getMedia(gameId: string, id: string): { mime: string; data: Buffer } | null {
-    const row = this.get('SELECT mime, data FROM media WHERE id = ? AND game_id = ?', id, gameId);
-    return row ? { mime: row.mime as string, data: Buffer.from(row.data as Uint8Array) } : null;
+  getMedia(gameId: string, id: string): StoredImage | null {
+    const row = this.get(
+      'SELECT mime, data, url FROM media WHERE id = ? AND game_id = ?',
+      id,
+      gameId,
+    );
+    return row ? toImage(row) : null;
+  }
+
+  listRemoteImages(): RemoteImage[] {
+    return this.all(
+      `SELECT 'covers' AS source, game_id AS id, url FROM covers
+         WHERE url IS NOT NULL AND length(data) = 0
+       UNION ALL SELECT 'media', id, url FROM media WHERE url IS NOT NULL AND length(data) = 0`,
+    ).map((row) => ({
+      table: row.source as RemoteImage['table'],
+      id: row.id as string,
+      url: row.url as string,
+    }));
+  }
+
+  /** No hace nada si entretanto cambió por otra. */
+  keepImage({ table, id, url }: RemoteImage, { mime, data }: ImageData): void {
+    const key = table === 'covers' ? 'game_id' : 'id';
+    this.run(
+      `UPDATE ${table} SET mime = ?, data = ? WHERE ${key} = ? AND url = ?`,
+      mime,
+      data,
+      id,
+      url,
+    );
+  }
+
+  // --- Tráilers ---
+
+  getTrailer(gameId: string): Trailer | null {
+    const row = this.get('SELECT * FROM trailers WHERE game_id = ?', gameId);
+    return row ? toTrailer(row) : null;
+  }
+
+  listTrailers(): Trailer[] {
+    return this.all('SELECT * FROM trailers').map(toTrailer);
+  }
+
+  /** El identificador cambia con la dirección: es también el nombre del fichero guardado. */
+  setTrailer(gameId: string, url: string | null): void {
+    if (url !== null && this.getTrailer(gameId)?.url === url) return;
+    this.run('DELETE FROM trailers WHERE game_id = ?', gameId);
+    if (url === null) return;
+    this.run('INSERT INTO trailers (game_id, id, url) VALUES (?, ?, ?)', gameId, randomUUID(), url);
   }
 
   deleteMedia(gameId: string, id: string): boolean {
@@ -1297,8 +1530,22 @@ export class Store {
         row.id as string,
       );
     }
+    // Empieza otra visita: lo nuevo es lo que ha llegado desde la anterior.
+    if (lastSeen > 0 && Date.now() - lastSeen > VISIT_GAP_MS) {
+      this.run(
+        'UPDATE devices SET news_since = ? WHERE id = ?',
+        row.last_seen_at as string,
+        row.id as string,
+      );
+    }
     const user = row.user_id === null ? null : this.getUser(row.user_id as string);
     return { id: row.id as string, user };
+  }
+
+  /** Cuándo terminó la visita anterior de una consola, o null si es la primera. */
+  newsSince(deviceId: string): string | null {
+    const row = this.get('SELECT news_since FROM devices WHERE id = ?', deviceId);
+    return (row?.news_since as string | null | undefined) ?? null;
   }
 
   /** Las consolas emparejadas antes de que hubiera cuentas pasan a ser de este usuario. */

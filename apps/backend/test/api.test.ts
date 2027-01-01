@@ -17,6 +17,7 @@ import {
   parseInstallRequests,
   parseLoginRequest,
   parseLoginRequestState,
+  parseSimilarGames,
 } from '@vault5/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type App } from '../src/app.ts';
@@ -62,6 +63,38 @@ const info: GameInfo = {
   cover: image,
   backdrop: image,
   screenshots: [image, image],
+  trailer: null,
+};
+
+/** Como `info`, con las direcciones de las que salió todo. */
+const SONY = 'https://image.api.playstation.com/vulcan/ap';
+const TRAILER = 'https://vulcan.dl.playstation.net/ap/trailer.mp4';
+const remote = (name: string) => ({ ...image, url: `${SONY}/${name}.png?w=720` });
+const storeInfo: GameInfo = {
+  ...info,
+  cover: remote('cover'),
+  backdrop: remote('fondo'),
+  screenshots: [remote('a'), remote('b')],
+  trailer: TRAILER,
+};
+const VIDEO = Buffer.from('vídeo de mentira para las pruebas');
+/** PlayStation Store para las imágenes y los vídeos. Con `down`, no contesta. */
+const sony = { down: false, requests: [] as string[] };
+const fakeSony: typeof fetch = async (input, init) => {
+  sony.requests.push(String(input));
+  if (sony.down) throw new Error('sin conexión');
+  if (!String(input).endsWith('.mp4')) return new Response(new Uint8Array(PNG));
+  const range = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range') ?? '');
+  const [from, to] = range ? [Number(range[1]), Number(range[2])] : [0, VIDEO.length - 1];
+  const part = VIDEO.subarray(from, to + 1);
+  return new Response(new Uint8Array(part), {
+    status: range ? 206 : 200,
+    headers: {
+      'content-type': 'video/mp4',
+      'content-length': String(part.length),
+      ...(range ? { 'content-range': `bytes ${from}-${to}/${VIDEO.length}` } : {}),
+    },
+  });
 };
 
 const start = (extraEnv: Record<string, string> = {}) =>
@@ -69,9 +102,13 @@ const start = (extraEnv: Record<string, string> = {}) =>
     config: loadConfig({ ...env, VAULT5_LIBRARY_DIR: join(root, 'library'), ...extraEnv }),
     databaseFile: join(root, 'vault5.sqlite'),
     passwordCost: 16,
+    mediaFetch: fakeSony,
     infoProvider: {
       find: async ({ title }) => (title === info.title ? info : null),
-      lookup: async (query) => ({ ...info, title: query, description: `Ficha de ${query}` }),
+      lookup: async (query) =>
+        query === 'de Sony'
+          ? storeInfo
+          : { ...info, title: query, description: `Ficha de ${query}` },
     },
   });
 
@@ -836,6 +873,7 @@ describe('catálogo', () => {
     expect((await call('GET', '/admin/settings')).json()).toEqual({
       scanMinutes: 360,
       backupDays: 7,
+      saveMedia: false,
       language: null,
     });
     await call('PATCH', '/admin/settings', { body: { scanMinutes: 0 } });
@@ -985,6 +1023,93 @@ describe('fichas', () => {
     app = start({ VAULT5_GAME_INFO: 'off' });
     expect((await call('POST', '/admin/info')).json()).toMatchObject({
       error: { code: 'INFO_DISABLED' },
+    });
+  });
+
+  describe('de PlayStation Store', () => {
+    const get = (path: string | null, headers = {}) =>
+      app.server.inject({ url: path ?? '', headers });
+    const find = async () => {
+      sony.down = false;
+      sony.requests.length = 0;
+      await scanLibrary();
+      const { id } = await firstGame();
+      await call('POST', `/admin/games/${id}/info`, { body: { query: 'de Sony' } });
+      await finished();
+      return firstGame();
+    };
+
+    it('manda a la consola a la dirección original y no guarda nada', async () => {
+      const game = await find();
+      expect(game.coverRatio).toBe(1);
+      for (const [path, url] of [
+        [game.coverPath, storeInfo.cover?.url],
+        [game.backdropPath, storeInfo.backdrop?.url],
+        [game.screenshots[1] ?? null, storeInfo.screenshots[1]?.url],
+        [game.trailerPath, TRAILER],
+      ] as const) {
+        const response = await get(path);
+        expect(response.statusCode).toBe(302);
+        expect(response.headers.location).toBe(url);
+      }
+      expect(sony.requests).toEqual([]);
+      expect((await get((game.trailerPath ?? '').replace(/sig=./, 'sig=_'))).statusCode).toBe(403);
+      await expect(readdir(join(root, 'trailers'))).rejects.toThrow();
+    });
+
+    it('si la consola no llega a ella, lo pasa el servidor', async () => {
+      const game = await find();
+      const cover = await get(`${game.coverPath}&via=server`);
+      expect(cover.rawPayload.equals(PNG)).toBe(true);
+      const part = await get(`${game.trailerPath}&via=server`, { range: 'bytes=2-5' });
+      expect(part.statusCode).toBe(206);
+      expect(part.headers['content-range']).toBe(`bytes 2-5/${VIDEO.length}`);
+      expect(part.rawPayload.equals(VIDEO.subarray(2, 6))).toBe(true);
+      sony.down = true;
+      const failed = await get(`${game.trailerPath}&via=server`);
+      expect(failed.json()).toMatchObject({ error: { code: 'STORE_UNREACHABLE' } });
+    });
+
+    it('al elegir guardarlo, lo descarga y lo sirve sin volver a conectar', async () => {
+      const game = await find();
+      expect(
+        (await call('PATCH', '/admin/settings', { body: { saveMedia: true } })).json(),
+      ).toMatchObject({ saveMedia: true });
+      await finished();
+      expect(app.jobs.list()[0]?.message).toBe('5 de 5 ficheros guardados');
+      sony.down = true;
+      for (const path of [game.coverPath, game.backdropPath, ...game.screenshots]) {
+        expect((await get(path)).rawPayload.equals(PNG)).toBe(true);
+      }
+      const trailer = await get(game.trailerPath, { range: 'bytes=0-3' });
+      expect(trailer.statusCode).toBe(206);
+      expect(trailer.headers['content-type']).toBe('video/mp4');
+      expect(trailer.rawPayload.equals(VIDEO.subarray(0, 4))).toBe(true);
+
+      // Al quitarlo no queda el fichero.
+      expect(await readdir(join(root, 'trailers'))).toHaveLength(1);
+      await call('DELETE', `/admin/games/${game.id}/trailer`);
+      expect(await readdir(join(root, 'trailers'))).toEqual([]);
+      expect((await firstGame()).trailerPath).toBeNull();
+    });
+
+    it('con el ajuste activado se guarda al buscar la ficha', async () => {
+      await call('PATCH', '/admin/settings', { body: { saveMedia: true } });
+      await finished();
+      const game = await find();
+      expect(await readdir(join(root, 'trailers'))).toHaveLength(1);
+      expect((await get(game.coverPath)).statusCode).toBe(200);
+    });
+
+    it('dice cuántos no se han podido guardar', async () => {
+      const game = await find();
+      sony.down = true;
+      await call('PATCH', '/admin/settings', { body: { saveMedia: true } });
+      await finished();
+      expect(app.jobs.list()[0]).toMatchObject({ state: 'failed' });
+      expect(app.jobs.list()[0]?.message).toContain('0 de 5');
+      expect((await get(game.trailerPath)).statusCode).toBe(302);
+      expect(await readdir(join(root, 'trailers'))).toEqual([]);
     });
   });
 
@@ -1313,6 +1438,89 @@ describe('permisos y colecciones', () => {
     expect((await call('DELETE', `/admin/collections/${family}`)).statusCode).toBe(204);
     expect((await call('DELETE', `/admin/collections/${family}`)).statusCode).toBe(404);
     expect(await rows()).toEqual([]);
+  });
+});
+
+describe('Descubrir', () => {
+  const setup = async () => {
+    await scanLibrary();
+    const token = await connectConsole();
+    const { items } = parseGamePage((await call('GET', '/games')).json());
+    const [first, second] = items;
+    if (!first || !second) throw new Error('Faltan juegos');
+    const change = (id: string, body: object) => call('PATCH', `/admin/games/${id}`, { body });
+    const row = async (id: string) =>
+      parseDiscover((await call('GET', '/discover', { token })).json())
+        .rows.find((item) => item.id.startsWith(id))
+        ?.items.map((game) => game.id) ?? null;
+    return { first, second, token, change, row };
+  };
+
+  it('las colecciones automáticas siguen a sus reglas', async () => {
+    const { first, second, change, row } = await setup();
+    await change(first.id, { genres: ['Rol'], score: 85, platform: 'ps5', year: 2022 });
+    await change(second.id, { genres: ['Rol'], score: 60, platform: 'ps5', year: 2024 });
+    const create = (rules: object, extra = {}) =>
+      call('POST', '/admin/collections', { body: { name: 'Lo mejor', rules, ...extra } });
+    const made = await create({ platform: 'ps5', genres: ['Rol', 'Otro'], minScore: 80 });
+    expect(made.statusCode).toBe(201);
+    const { id, gameIds } = made.json<{ id: string; gameIds: string[] }>();
+    expect(gameIds).toEqual([first.id]);
+    expect(await row('collection:')).toEqual([first.id]);
+    await change(second.id, { score: 90 });
+    expect(await row('collection:')).toHaveLength(2);
+
+    const preview = (rules: object) => call('POST', '/admin/collections/preview', { body: rules });
+    expect((await preview({ fromYear: 2023 })).json()).toMatchObject({ total: 1 });
+    expect((await preview({ toYear: 2023, addedDays: 1 })).json()).toMatchObject({ total: 1 });
+    expect((await preview({ maxAge: 12 })).json()).toMatchObject({ total: 0 });
+    expect((await preview({ sort: 'recent' })).statusCode).toBe(400);
+
+    const patch = (body: object) => call('PATCH', `/admin/collections/${id}`, { body });
+    expect((await create({ minScore: 1 }, { gameIds: [first.id] })).statusCode).toBe(400);
+    expect((await patch({ gameIds: [first.id] })).statusCode).toBe(409);
+    expect((await patch({ gameIds: [second.id], rules: null })).json()).toMatchObject({
+      gameIds: [second.id],
+      rules: null,
+    });
+    expect(await row('collection:')).toEqual([second.id]);
+  });
+
+  it('enseña lo que ha llegado desde la última visita', async () => {
+    const { first, second, row } = await setup();
+    expect(await row('new')).toBeNull();
+    const db = new DatabaseSync(join(root, 'vault5.sqlite'));
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    try {
+      db.prepare('UPDATE games SET added_at = ? WHERE id = ?').run(ago(48), second.id);
+      // Un rato después sigue siendo la misma visita.
+      db.prepare('UPDATE devices SET last_seen_at = ?').run(ago(2));
+      expect(await row('new')).toBeNull();
+      db.prepare('UPDATE devices SET last_seen_at = ?').run(ago(24));
+      expect(await row('new')).toEqual([first.id]);
+      // Y no desaparece mientras dura la visita.
+      expect(await row('new')).toEqual([first.id]);
+      db.prepare(
+        `INSERT INTO addons (id, game_id, source_id, path, kind, title, added_at)
+         SELECT 'dlc', id, source_id, 'dlc.pkg', 'dlc', 'DLC', ? FROM games WHERE id = ?`,
+      ).run(new Date(Date.now() + 1000).toISOString(), second.id);
+      expect(await row('new')).toEqual([second.id, first.id]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('propone juegos parecidos que la cuenta puede ver', async () => {
+    const { first, second, change } = await setup();
+    const similar = async () =>
+      parseSimilarGames((await call('GET', `/games/${first.id}/similar`)).json()).map(
+        ({ id }) => id,
+      );
+    expect(await similar()).toEqual([]);
+    await change(first.id, { genres: ['Rol'] });
+    await change(second.id, { genres: ['Rol'] });
+    expect(await similar()).toEqual([second.id]);
+    expect((await call('GET', '/games/no-existe/similar')).statusCode).toBe(404);
   });
 });
 

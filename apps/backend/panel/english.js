@@ -92,7 +92,7 @@ export const ENGLISH = {
   // Fichas de PlayStation Store
   'La información viene de PlayStation Store. Para buscarla, este servidor le envía el ID y el título de cada juego.':
     'The information comes from PlayStation Store. To look it up, this server sends it the ID and title of each game.',
-  'Se completarán la descripción, los géneros, la nota y las capturas de los juegos sin ficha. {0}':
+  'Se completarán la descripción, los géneros, la nota, las capturas y el tráiler de los juegos sin ficha. {0}':
     'The description, genres, score and screenshots will be filled in for games without info. {0}',
   'Volver a probar con los {0} que no se encontraron': 'Try the {0} not found again',
   'Búsqueda en marcha. Síguela en Trabajos.': 'Lookup started. Follow it in Jobs.',
@@ -166,6 +166,17 @@ export const ENGLISH = {
     "These are updates and DLC for games that aren't in the library, or whose ID doesn't match. Select Edit to choose the game.",
   'No queda ninguno.': 'None left.',
 
+  // Tráiler
+  Tráiler: 'Trailer',
+  'Quitar tráiler': 'Remove trailer',
+  'Imágenes y tráilers de PlayStation Store': 'Images and trailers from PlayStation Store',
+  'Guardar en este servidor las imágenes y los tráilers': 'Save images and trailers on this server',
+  'Guardando lo que falta. Síguelo en Trabajos.': "Saving what's missing. Follow it in Jobs.",
+  'Sin marcar, la consola y este panel los piden directamente a Sony y no ocupan sitio aquí. Si los guardas, se ven aunque no haya internet o la consola tenga bloqueada la conexión con Sony. Cada tráiler ocupa entre 30 y 100 MB.':
+    "When off, the console and this panel request them directly from Sony and they take no space here. If you save them, they can be seen without internet or if the console's connection to Sony is blocked. Each trailer takes between 30 and 100 MB.",
+  'Al desmarcarlo no se borra lo que ya esté guardado.':
+    "Turning it off doesn't delete what is already saved.",
+
   // Colecciones
   'Ningún juego coincide.': 'No games match.',
   'Busca para ver los demás.': 'Search to see the rest.',
@@ -176,6 +187,27 @@ export const ENGLISH = {
     'There are none yet. Create the first one, for example “Family games”.',
   '¿Eliminar «{0}»? Los juegos no se borran.': 'Delete “{0}”? The games are not deleted.',
   'Colección creada': 'Collection created',
+  'Automática: {0}': 'Automatic: {0}',
+  'nota de {0} o más': 'score of {0} or more',
+  'desde {0}': 'from {0}',
+  'hasta {0}': 'up to {0}',
+  'hasta {0} años': 'up to age {0}',
+  'añadidos en el último día': 'added in the last day',
+  'añadidos en los últimos {0} días': 'added in the last {0} days',
+  'Entran los juegos que cumplen todo lo que rellenes.':
+    'It includes the games that match everything you fill in.',
+  'Nota mínima': 'Minimum score',
+  'Desde el año': 'From year',
+  'Hasta el año': 'To year',
+  Cualquiera: 'Any',
+  'Hasta {0} años': 'Up to age {0}',
+  'Añadidos en los últimos días': 'Added in the last (days)',
+  'Géneros (basta con uno)': 'Genres (any of them)',
+  'Elige al menos una regla.': 'Choose at least one rule.',
+  'Qué juegos tiene': 'Which games it has',
+  'Los que yo elija': 'The ones I choose',
+  'Los que cumplan unas reglas': 'The ones that match some rules',
+  'Cumple las reglas de: {0}.': 'It matches the rules of: {0}.',
   Juegos: 'Games',
   'Agrupa juegos en filas propias de Descubrir desde la sección Colecciones.':
     'Group games into your own Discover rows from the Collections section.',

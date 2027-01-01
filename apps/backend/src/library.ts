@@ -32,6 +32,7 @@ import type {
   Store,
   StoredAddon,
 } from './store.ts';
+import type { StoreMedia } from './store-media.ts';
 import { t } from './i18n.ts';
 
 const STAT_TTL_MS = 30_000;
@@ -112,6 +113,8 @@ export interface InfoOptions {
   /** Buscar también al terminar un escaneo. */
   automatic: boolean;
   pauseMs?: number;
+  /** Dónde se guarda lo de PlayStation Store, y si se ha elegido guardarlo. Sin esto, no se guarda. */
+  media?: { files: StoreMedia; keep: () => boolean };
 }
 
 /** Lo que ha cambiado un fichero en el catálogo. */
@@ -623,6 +626,9 @@ export class Library {
       signal.throwIfAborted();
       this.applyInfo(game.id, info, query !== null);
       if (!info) throw new Error(t`No se ha encontrado ese juego en PlayStation Store.`);
+      await this.keepTrailer(game.id, signal, (progress) =>
+        report(progress, t`Guardando el tráiler`),
+      );
       return t`Ficha de ${info.title}`;
     });
   }
@@ -644,6 +650,9 @@ export class Library {
           this.applyInfo(id, info, false);
           if (info) found += 1;
           failures = 0;
+          await this.keepTrailer(id, signal, () =>
+            report(index / ids.length, t`Guardando el tráiler de ${game.title}`),
+          );
         } catch (error) {
           signal.throwIfAborted();
           failures += 1;
@@ -653,6 +662,56 @@ export class Library {
         signal.throwIfAborted();
       }
       return t`${found} de ${ids.length} fichas encontradas`;
+    });
+  }
+
+  /** Un tráiler que no se puede guardar se sigue viendo de PlayStation Store. */
+  private async keepTrailer(
+    gameId: string,
+    signal: AbortSignal,
+    onProgress: (fraction: number | null) => void,
+  ): Promise<void> {
+    const { media } = this.info;
+    if (!media) return;
+    await media.files.clean(this.store.listTrailers().map(({ id }) => id));
+    const trailer = media.keep() ? this.store.getTrailer(gameId) : null;
+    if (!trailer) return;
+    try {
+      await media.files.saveTrailer(trailer, signal, onProgress);
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+
+  /** Guarda en el servidor lo que hasta ahora se veía directamente de PlayStation Store. */
+  keepMedia({ files }: NonNullable<InfoOptions['media']>): Job {
+    return this.jobs.add('info', t`Guardar imágenes y tráilers`, async ({ signal, report }) => {
+      const images = this.store.listRemoteImages();
+      const trailers = this.store.listTrailers();
+      const total = images.length + trailers.length;
+      let failed = 0;
+      for (const [index, remote] of images.entries()) {
+        signal.throwIfAborted();
+        report(index / total, t`Guardando imágenes`);
+        const image = await files.image(remote.url, signal);
+        if (image) this.store.keepImage(remote, image);
+        else failed += 1;
+      }
+      for (const [index, trailer] of trailers.entries()) {
+        const title = this.store.getGame(trailer.gameId)?.title ?? '';
+        const text = t`Guardando el tráiler de ${title}`;
+        try {
+          await files.saveTrailer(trailer, signal, (fraction) =>
+            report((images.length + index + (fraction ?? 0)) / total, text),
+          );
+        } catch {
+          signal.throwIfAborted();
+          failed += 1;
+        }
+      }
+      const saved = t`${total - failed} de ${total} ficheros guardados`;
+      if (failed > 0) throw new Error(t`${saved}. Los demás se ven de PlayStation Store.`);
+      return saved;
     });
   }
 
@@ -666,6 +725,7 @@ export class Library {
   }
 
   private applyInfo(id: string, info: GameInfo | null, replace: boolean): void {
+    const keep = this.info.media?.keep() ?? true;
     this.store.transaction(() => {
       // Se relee: el usuario pudo editar o borrar el juego durante la búsqueda.
       const game = this.store.getGame(id);
@@ -680,19 +740,20 @@ export class Library {
         // La que diga el paquete o el usuario no se cambia por la de otra edición.
         if (game.minAge === null) changes.minAge = info.minAge;
         if (info.cover && game.coverOrigin !== 'user') {
-          this.store.setCover(id, info.cover, 'provider');
+          this.store.setCover(id, info.cover, 'provider', keep);
         }
         this.store.deleteMediaFrom(id, 'provider');
         const kept = this.store.listMedia(id);
         const missing = (kind: MediaKind) => !kept.some((media) => media.kind === kind);
         if (info.backdrop && missing('backdrop')) {
-          this.store.addMedia(id, 'backdrop', info.backdrop, 'provider');
+          this.store.addMedia(id, 'backdrop', info.backdrop, 'provider', keep);
         }
         if (missing('screenshot')) {
           for (const image of info.screenshots) {
-            this.store.addMedia(id, 'screenshot', image, 'provider');
+            this.store.addMedia(id, 'screenshot', image, 'provider', keep);
           }
         }
+        this.store.setTrailer(id, info.trailer);
       }
       this.store.updateGame(id, changes);
     });

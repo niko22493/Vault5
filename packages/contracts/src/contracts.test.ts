@@ -82,6 +82,7 @@ describe('validadores', () => {
     developer: null,
     minFirmware: '10.40',
     screenshots: ['/api/v1/games/g1/media/m1?exp=1&sig=a'],
+    trailerPath: '/api/v1/games/g1/trailer?exp=1&sig=a',
     integrity: 'unverified',
     addedAt: '2026-01-01T00:00:00.000Z',
     notes: '',

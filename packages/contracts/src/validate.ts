@@ -181,6 +181,7 @@ export function parseGameDetail(value: unknown): GameDetail {
     developer: optional(string, fields, 'developer', 'game'),
     minFirmware: optional(string, fields, 'minFirmware', 'game'),
     screenshots: optional(serverPaths, fields, 'screenshots', 'game') ?? [],
+    trailerPath: optional(serverPath, fields, 'trailerPath', 'game'),
     notes: string(fields, 'notes', 'game'),
     fileName: string(fields, 'fileName', 'game'),
     sha256: fields.sha256 === null ? null : sha256(fields, 'sha256', 'game'),
@@ -244,6 +245,10 @@ export function parseDiscover(value: unknown): Discover {
     }),
   };
 }
+
+/** Los juegos parecidos a otro, primero el que más. */
+export const parseSimilarGames = (value: unknown): GameSummary[] =>
+  list(object(value, 'similar').items, 'items', parseGameSummary);
 
 export function parseGenres(value: unknown): GenreCount[] {
   return list(value, 'genres', (item, path) => {

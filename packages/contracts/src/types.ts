@@ -74,6 +74,8 @@ export interface GameDetail extends GameSummary {
   minFirmware: string | null;
   /** Rutas firmadas, en el orden en que se muestran. */
   screenshots: string[];
+  /** Vídeo en MP4, también con la ruta firmada. */
+  trailerPath: string | null;
   notes: string;
   fileName: string;
   sha256: string | null;
