@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { Client, type SFTPWrapper } from 'ssh2';
 import { z } from 'zod';
+import { Sessions } from './sessions.ts';
 import {
   SourceError,
   joinPath,
@@ -43,49 +44,63 @@ export type SftpConfig = z.infer<typeof sftpConfigSchema>;
 interface Session {
   sftp: SFTPWrapper;
   fingerprint: string;
+  alive: boolean;
   close(): void;
 }
 
 export class SftpProvider implements SourceProvider {
   private readonly config: SftpConfig;
+  private readonly sessions: Sessions<Session>;
 
   constructor(config: SftpConfig) {
     this.config = config;
+    this.sessions = new Sessions({
+      connect: () => this.connect(),
+      close: (session) => session.close(),
+      alive: (session) => session.alive,
+      translate: (error) => this.translate(error),
+    });
+  }
+
+  hold(): () => Promise<void> {
+    return this.sessions.hold();
   }
 
   async check(): Promise<string> {
-    const session = await this.connect();
-    session.close();
-    const entries = await this.list('');
+    const { fingerprint, count } = await this.sessions.run(async (session) => ({
+      fingerprint: session.fingerprint,
+      count: (await this.entries(session, '')).length,
+    }));
     const trust = this.config.hostFingerprint
       ? t`La huella del servidor coincide.`
-      : t`Huella sin fijar: ${session.fingerprint}`;
-    return t`Conexión correcta: ${entries.length} elementos en la carpeta. ${trust}`;
+      : t`Huella sin fijar: ${fingerprint}`;
+    return t`Conexión correcta: ${count} elementos en la carpeta. ${trust}`;
   }
 
   list(path: string): Promise<SourceEntry[]> {
-    return this.withSession(
-      ({ sftp }) =>
-        new Promise((resolve, reject) => {
-          sftp.readdir(this.absolute(path), (error, files) => {
-            if (error) return reject(error);
-            resolve(
-              files
-                .filter(({ attrs }) => attrs.isDirectory() || attrs.isFile())
-                .map(({ filename, attrs }) => ({
-                  name: filename,
-                  path: joinPath(path, filename),
-                  type: attrs.isDirectory() ? 'directory' : 'file',
-                  size: attrs.isDirectory() ? null : attrs.size,
-                })),
-            );
-          });
-        }),
-    );
+    return this.sessions.run((session) => this.entries(session, path));
+  }
+
+  private entries({ sftp }: Session, path: string): Promise<SourceEntry[]> {
+    return new Promise((resolve, reject) => {
+      sftp.readdir(this.absolute(path), (error, files) => {
+        if (error) return reject(error);
+        resolve(
+          files
+            .filter(({ attrs }) => attrs.isDirectory() || attrs.isFile())
+            .map(({ filename, attrs }) => ({
+              name: filename,
+              path: joinPath(path, filename),
+              type: attrs.isDirectory() ? 'directory' : 'file',
+              size: attrs.isDirectory() ? null : attrs.size,
+            })),
+        );
+      });
+    });
   }
 
   stat(path: string): Promise<SourceStat> {
-    return this.withSession(
+    return this.sessions.run(
       ({ sftp }) =>
         new Promise((resolve, reject) => {
           sftp.stat(this.absolute(path), (error, stats) => {
@@ -103,12 +118,14 @@ export class SftpProvider implements SourceProvider {
 
   async open(path: string, range?: ByteRange): Promise<Readable> {
     const target = this.absolute(path);
-    const session = await this.connect();
+    const session = await this.sessions.take();
     const stream = session.sftp.createReadStream(target, range ?? {});
     // El oyente de `error` es permanente a propósito: ssh2 no emite `close` si hubo un error y,
     // al cerrar la sesión, puede emitir otro sobre un stream ya destruido, que tumbaría el proceso.
-    stream.on('error', () => session.close());
-    stream.once('close', () => session.close());
+    stream.on('error', () => void this.sessions.drop(session));
+    stream.once('close', () => {
+      void (stream.readableEnded ? this.sessions.give(session) : this.sessions.drop(session));
+    });
     return stream;
   }
 
@@ -133,7 +150,12 @@ export class SftpProvider implements SourceProvider {
         .once('ready', () => {
           client.sftp((error, sftp) => {
             if (error) return abort(error);
-            resolve({ sftp, fingerprint, close: () => client.end() });
+            const session = { sftp, fingerprint, alive: true, close: () => client.end() };
+            // Por un canal cerrado, ssh2 deja las peticiones sin respuesta para siempre.
+            const lost = () => void (session.alive = false);
+            sftp.on('error', lost).on('end', lost).on('close', lost);
+            client.on('close', lost);
+            resolve(session);
           });
         })
         // Permanente: un error tardío sin oyente tumbaría el proceso.
@@ -157,17 +179,6 @@ export class SftpProvider implements SourceProvider {
           },
         });
     });
-  }
-
-  private async withSession<T>(work: (session: Session) => Promise<T>): Promise<T> {
-    const session = await this.connect();
-    try {
-      return await work(session);
-    } catch (error) {
-      throw this.translate(error);
-    } finally {
-      session.close();
-    }
   }
 
   private untrusted(fingerprint: string): SourceError {

@@ -112,6 +112,8 @@ The documentation is also in both languages: if you change a page, change its ot
 
 1. Create `apps/backend/src/providers/<name>.ts` with a class that implements `SourceProvider`
    ([types.ts](apps/backend/src/providers/types.ts)) and its configuration schema.
+   If the protocol keeps a connection open, use `Sessions`
+   ([sessions.ts](apps/backend/src/providers/sessions.ts)) so that scans reuse it.
 2. Register it in [registry.ts](apps/backend/src/providers/registry.ts), stating which fields are secret so
    that they are stored encrypted.
 3. Add its label and fields to `KINDS`, in `apps/backend/panel/panel.js`.

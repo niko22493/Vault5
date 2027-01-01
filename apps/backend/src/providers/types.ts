@@ -32,6 +32,11 @@ export interface SourceProvider {
   stat(path: string): Promise<SourceStat>;
   /** El stream debe respetar la contrapresión y liberar la conexión al cerrarse. */
   open(path: string, range?: ByteRange): Promise<Readable>;
+  /**
+   * Para hacer muchas cosas seguidas sin conectar en cada una. Hay que llamar siempre a lo que devuelve,
+   * que cierra las conexiones. No existe en los orígenes que no las mantienen.
+   */
+  hold?(): () => Promise<void>;
 }
 
 export type SourceErrorCode =

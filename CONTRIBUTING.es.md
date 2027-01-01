@@ -113,6 +113,8 @@ La documentación también está en los dos idiomas: si cambias una página, cam
 
 1. Crea `apps/backend/src/providers/<nombre>.ts` con una clase que implemente `SourceProvider`
    ([types.ts](apps/backend/src/providers/types.ts)) y su esquema de configuración.
+   Si el protocolo mantiene una conexión abierta, usa `Sessions`
+   ([sessions.ts](apps/backend/src/providers/sessions.ts)) para que los escaneos la reutilicen.
 2. Regístralo en [registry.ts](apps/backend/src/providers/registry.ts), indicando qué campos son
    secretos para que se guarden cifrados.
 3. Añade su etiqueta y sus campos en `KINDS`, dentro de `apps/backend/panel/panel.js`.

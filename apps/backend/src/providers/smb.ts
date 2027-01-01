@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { connectSmb, type SmbConnection, type SmbFile, type SmbSession } from './smb-session.ts';
+import { Sessions } from './sessions.ts';
+import { connectSmb, type SmbFile, type SmbSession } from './smb-session.ts';
 import {
   SourceError,
   errorCode,
@@ -67,20 +68,28 @@ export async function* readChunks(file: SmbFile, range: ByteRange): AsyncGenerat
 
 export class SmbProvider implements SourceProvider {
   private readonly config: SmbConfig;
-  private readonly connectSession: (connection: SmbConnection) => Promise<SmbSession>;
+  private readonly sessions: Sessions<SmbSession>;
 
   constructor(config: SmbConfig, connect = connectSmb) {
     this.config = config;
-    this.connectSession = connect;
+    this.sessions = new Sessions({
+      connect: () => connect(config),
+      close: (session) => session.close(),
+      translate: (error) => this.translate(error),
+    });
+  }
+
+  hold(): () => Promise<void> {
+    return this.sessions.hold();
   }
 
   async check(): Promise<string> {
-    const entries = await this.withSession((session) => session.list(joinPath(this.config.path)));
+    const entries = await this.sessions.run((session) => session.list(joinPath(this.config.path)));
     return t`Conexión correcta: ${entries.length} elementos en la carpeta.`;
   }
 
   list(path: string): Promise<SourceEntry[]> {
-    return this.withSession(async (session) => {
+    return this.sessions.run(async (session) => {
       const folder = joinPath(this.config.path, path);
       return (await session.list(folder)).map(({ name, isDirectory, size }) => ({
         name,
@@ -92,7 +101,7 @@ export class SmbProvider implements SourceProvider {
   }
 
   stat(path: string): Promise<SourceStat> {
-    return this.withSession(async (session) => {
+    return this.sessions.run(async (session) => {
       const stats = await session.stat(joinPath(this.config.path, path));
       if (stats.isDirectory) throw new SourceError('NOT_FOUND', t`La ruta es una carpeta.`);
       return { size: stats.size, modifiedAt: stats.modifiedAt, etag: null, rangeable: true };
@@ -101,43 +110,20 @@ export class SmbProvider implements SourceProvider {
 
   async open(path: string, range?: ByteRange): Promise<Readable> {
     const target = joinPath(this.config.path, path);
-    const session = await this.connect();
-    let file: SmbFile;
-    try {
-      file = await session.openFile(target);
-    } catch (error) {
-      await session.close();
-      throw this.translate(error);
-    }
+    const [session, file] = await this.sessions.run(
+      async (session): Promise<[SmbSession, SmbFile]> => [session, await session.openFile(target)],
+      true,
+    );
     const chunks = readChunks(file, range ?? { start: 0, end: file.size - 1 });
     const stream = Readable.from(chunks, { objectMode: false, highWaterMark: CHUNK });
     // En `close` y no en un `finally` del generador: este no se ejecuta si nunca se llegó a leer.
     stream.once('close', () => {
-      void file
-        .close()
-        .catch(() => undefined)
-        .then(() => session.close());
+      void file.close().then(
+        () => (stream.readableEnded ? this.sessions.give(session) : this.sessions.drop(session)),
+        () => this.sessions.drop(session),
+      );
     });
     return stream;
-  }
-
-  private async connect(): Promise<SmbSession> {
-    try {
-      return await this.connectSession(this.config);
-    } catch (error) {
-      throw this.translate(error);
-    }
-  }
-
-  private async withSession<T>(work: (session: SmbSession) => Promise<T>): Promise<T> {
-    const session = await this.connect();
-    try {
-      return await work(session);
-    } catch (error) {
-      throw this.translate(error);
-    } finally {
-      await session.close();
-    }
   }
 
   private translate(error: unknown): SourceError {

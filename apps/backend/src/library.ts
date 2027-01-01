@@ -37,6 +37,8 @@ import { t } from './i18n.ts';
 const STAT_TTL_MS = 30_000;
 /** Una carpeta grande se descarga fichero a fichero durante mucho rato. */
 const FILES_TTL_MS = 30 * 60_000;
+/** Lo que se lee de una vez de un paquete: suele bastar para todo menos las imágenes grandes. */
+const READ_BLOCK = 256 * 1024;
 const MAX_SCAN_DEPTH = 8;
 const MAX_SCAN_FILES = 10_000;
 /** Cortesía con PlayStation Store: una biblioteca grande no debe parecer un ataque. */
@@ -75,6 +77,33 @@ async function readRange(
   const stream = await provider.open(path, { start: offset, end: offset + length - 1 });
   for await (const part of stream) parts.push(part as Buffer);
   return Buffer.concat(parts);
+}
+
+/** Lee por bloques, para no hacer una petición por cada dato de la cabecera. */
+function blockReader(provider: SourceProvider, path: string, size: number): ReadAt {
+  let block: Buffer = Buffer.alloc(0);
+  let start = 0;
+  return async (offset, length) => {
+    if (offset < start || offset + length > start + block.length) {
+      const wanted = Math.max(length, Math.min(READ_BLOCK, size - offset));
+      block = await readRange(provider, path, offset, wanted);
+      start = offset;
+    }
+    return block.subarray(offset - start, offset - start + length);
+  };
+}
+
+/** Hace todo con las mismas conexiones y las cierra al terminar. */
+async function connected<T>(
+  provider: SourceProvider,
+  work: (provider: SourceProvider) => Promise<T>,
+): Promise<T> {
+  const release = provider.hold?.();
+  try {
+    return await work(provider);
+  } finally {
+    await release?.();
+  }
 }
 
 export interface InfoOptions {
@@ -183,15 +212,16 @@ export class Library {
       }
       return [{ path: posix.basename(game.path), sizeBytes: size }];
     }
-    const files = await listFolder(this.providerOf(game), game.path);
+    const files = await connected(this.providerOf(game), (provider) =>
+      listFolder(provider, game.path),
+    );
     // La carpeta pudo cambiar desde el último escaneo.
     const size = sum(files);
     if (size !== game.sizeBytes) this.store.updateGame(game.id, { sizeBytes: size });
     return files;
   }
 
-  private async inspect(source: Source, path: string): Promise<Inspected> {
-    const provider = this.createProvider(source);
+  private async inspect(provider: SourceProvider, path: string): Promise<Inspected> {
     const folder = async (): Promise<Inspected> => ({
       size: sum(await listFolder(provider, path)),
       format: 'folder',
@@ -213,13 +243,20 @@ export class Library {
       return { size: stat.size, format: 'image', read: () => Promise.resolve(metadata) };
     }
     // Sin rangos habría que descargar el paquete entero para leer la cabecera.
-    const readAt: ReadAt = (offset, length) => readRange(provider, path, offset, length);
     const size = stat.rangeable ? (stat.size ?? 0) : 0;
+    const readAt = blockReader(provider, path, size);
     return {
       size: stat.size,
       format: 'pkg',
       read: () => readPackageMetadata(posix.basename(path), size, readAt),
     };
+  }
+
+  private read(source: Source, path: string) {
+    return connected(this.createProvider(source), async (provider) => {
+      const { size, format, read } = await this.inspect(provider, path);
+      return { size, format, metadata: await read() };
+    });
   }
 
   /**
@@ -228,6 +265,7 @@ export class Library {
    */
   private async importPackage(
     source: Source,
+    provider: SourceProvider,
     path: string,
     { format: found, size: listed }: Found,
   ): Promise<Imported> {
@@ -237,10 +275,10 @@ export class Library {
     if (known && listed !== null && known.sizeBytes === listed) return NOTHING;
     if (known && found === 'folder') {
       // Recorrerla entera en cada escaneo sería muy lento en una carpeta de red.
-      const version = await folderVersion(this.createProvider(source), path);
+      const version = await folderVersion(provider, path);
       if (version === (game as Game).version) return NOTHING;
     }
-    const { size, format, read } = await this.inspect(source, path);
+    const { size, format, read } = await this.inspect(provider, path);
     if (addon) {
       if (addon.sizeBytes === size) return NOTHING;
       const { version } = await read();
@@ -311,8 +349,7 @@ export class Library {
     overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>> = {},
   ): Promise<Game> {
     const path = normalizePath(rawPath);
-    const { size, format, read } = await this.inspect(source, path);
-    const metadata = await read();
+    const { size, format, metadata } = await this.read(source, path);
     if (metadata.kind !== 'game' || this.store.findAddon(source.id, path)) {
       throw new ApiError(
         409,
@@ -342,15 +379,14 @@ export class Library {
     if (existing) {
       if (existing.missing) {
         // Si ha reaparecido deja de faltar; si no, aquí se explica.
-        await this.inspect(source, path);
+        await this.inspect(this.createProvider(source), path);
         this.store.setMissing(existing.id, false);
       }
       const changes = { gameId: game.id, ...(kind ? { kind } : {}) };
       return this.store.updateAddon(existing.id, changes) as StoredAddon;
     }
-    const { size, format, read } = await this.inspect(source, path);
+    const { size, format, metadata } = await this.read(source, path);
     if (format !== 'pkg') throw this.onlyPackages();
-    const metadata = await read();
     const detected = metadata.kind === 'game' ? 'update' : metadata.kind;
     return this.saveAddon(source, path, size, metadata, kind ?? detected, game.id);
   }
@@ -483,8 +519,10 @@ export class Library {
   }
 
   private scanWork(source: Source) {
-    return async ({ signal, report }: JobContext): Promise<string> => {
-      const provider = this.createProvider(source);
+    const work = async (
+      provider: SourceProvider,
+      { signal, report }: JobContext,
+    ): Promise<string> => {
       const files = new Map<string, Found>();
       const unread: string[] = [];
       const pending = [{ path: '', depth: 0 }];
@@ -530,7 +568,7 @@ export class Library {
         signal.throwIfAborted();
         report(index / files.size, t`Leyendo ${posix.basename(path)}`);
         try {
-          const { isNew, game } = await this.importPackage(source, path, found);
+          const { isNew, game } = await this.importPackage(source, provider, path, found);
           if (isNew) added += 1;
           if (game !== null) games.push(game);
         } catch {
@@ -553,6 +591,8 @@ export class Library {
         .filter(Boolean)
         .join('; ');
     };
+    return (context: JobContext) =>
+      connected(this.createProvider(source), (provider) => work(provider, context));
   }
 
   /** Busca la ficha de un juego. Con `query` manda el usuario y se sustituye lo que hubiera. */
