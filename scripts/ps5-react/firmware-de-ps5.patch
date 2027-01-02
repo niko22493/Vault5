@@ -1,38 +1,24 @@
 diff --git a/native/ps5/host_platform.cpp b/native/ps5/host_platform.cpp
-index bee1da1..145f139 100644
+index bee1da1..12626f3 100644
 --- a/native/ps5/host_platform.cpp
 +++ b/native/ps5/host_platform.cpp
-@@ -52,7 +52,6 @@ int scePadGetHandle(int user, int type, int index);
+@@ -52,7 +52,9 @@ int scePadGetHandle(int user, int type, int index);
  int scePadReadState(int handle, void* data);
  int sceUserServiceGetInitialUser(int* user);
  int sceKernelSendNotificationRequest(int device, NotifyRequest* request, std::size_t size, int blocking);
 -int sceKernelGetSystemSwVersion(SystemSwVersion* version);
++// sceKernelGetSystemSwVersion answers with the version shown to PS4 titles: 14.09 on a PS5 running 14.23.
++// Weak: null, instead of a fault when called, on a firmware whose libkernel lacks it.
++__attribute__((weak)) int sceKernelGetProsperoSystemSwVersion(SystemSwVersion* version);
  int sceKernelGetCpuTemperature(int* temperature);
  int sceKernelGetSocSensorTemperature(int sensor, int* temperature);
  long sceKernelGetCpuFrequency(void);
-@@ -106,6 +105,8 @@ private:
- };
- 
- OptionalSymbol<int (*)(char*)> hw_model_name{"libkernel_sys.sprx", "sceKernelGetHwModelName"};
-+// sceKernelGetSystemSwVersion answers with the version shown to PS4 titles: 14.09 on a PS5 running 14.23.
-+OptionalSymbol<int (*)(SystemSwVersion*)> ps5_sw_version{"libkernel_sys.sprx", "sceKernelGetProsperoSystemSwVersion"};
- 
- constexpr int kSystemParamLanguage = 1; // SCE_SYSTEM_SERVICE_PARAM_ID_LANG
- // SCE_SYSTEM_PARAM_LANG_* values, indexed by ID.
-@@ -127,6 +128,7 @@ bool user_name(int id, char* name, std::size_t size) {
- void host_platform_set_pad(hui::ps5::Pad* pad) { active_pad = pad; }
- void host_platform_prepare_filesystem_access() {
-   hw_model_name.get();
-+  ps5_sw_version.get();
-   keyboard::preload(); // libSceImeDialog through the system module service: only before elevation, as Videodec2
- }
- 
 @@ -276,7 +278,7 @@ void device_info(DeviceInfo& info) {
    }
    SystemSwVersion version{};
    version.size = sizeof version;
 -  if (sceKernelGetSystemSwVersion(&version) == 0)
-+  if (const auto sw_version = ps5_sw_version.get(); sw_version && sw_version(&version) == 0)
++  if (sceKernelGetProsperoSystemSwVersion && sceKernelGetProsperoSystemSwVersion(&version) == 0)
      std::snprintf(info.firmware, sizeof info.firmware, "%.*s",
                    static_cast<int>(sizeof version.version_string), version.version_string);
    int temperature = 0;
