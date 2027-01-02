@@ -4,6 +4,14 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.15.0](https://github.com/niko22493/Vault5/compare/v0.14.3...v0.15.0) (2027-01-02)
+
+
+### Features / Novedades
+
+* **server:** edit several games at once / edita varios juegos a la vez ([0d97624](https://github.com/niko22493/Vault5/commit/0d976249b55d66adeee0b35bb3efb8ff75577327))
+* **server:** install history / historial de instalaciones ([1db41bf](https://github.com/niko22493/Vault5/commit/1db41bf0f0ad2f425cf4714864468593f6190e30))
+
 ## [0.14.3](https://github.com/niko22493/Vault5/compare/v0.14.2...v0.14.3) (2027-01-02)
 
 
