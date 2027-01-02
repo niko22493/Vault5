@@ -12,7 +12,7 @@ export function settingRoutes(
   admin: FastifyInstance,
   {
     store,
-    library,
+    info,
     storeMedia,
     savesMedia,
     schedule,
@@ -49,7 +49,7 @@ export function settingRoutes(
     if (input.saveMedia !== undefined && input.saveMedia !== savesMedia()) {
       store.settings.set('save-media', input.saveMedia ? 'yes' : 'no');
       // Lo ya guardado no se borra al desactivarlo.
-      if (input.saveMedia) library.keepMedia({ files: storeMedia, keep: savesMedia });
+      if (input.saveMedia) info.keepMedia({ files: storeMedia, keep: savesMedia });
     }
     return settings();
   });

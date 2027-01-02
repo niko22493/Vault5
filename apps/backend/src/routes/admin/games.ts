@@ -39,7 +39,7 @@ const newGame = gameFields.partial().extend({ sourceId: z.string(), path: z.stri
 /** Los juegos y sus fichas. */
 export function gameRoutes(
   admin: FastifyInstance,
-  { config, store, library, toAdminGames, toAdminGame, gameOf }: Context,
+  { config, store, library, info, toAdminGames, toAdminGame, gameOf }: Context,
 ): void {
   admin.get('/games', (request) => {
     const page = store.games.list(toGameQuery(request.query, true, null));
@@ -74,7 +74,7 @@ export function gameRoutes(
 
   admin.post('/games/:id/info', (request, reply) => {
     const { query } = z.object({ query: text(200).optional() }).parse(request.body ?? {});
-    return reply.code(202).send(library.findInfo(gameOf(request), query || null));
+    return reply.code(202).send(info.find(gameOf(request), query || null));
   });
 
   admin.get('/info', () => ({
@@ -84,7 +84,7 @@ export function gameRoutes(
   }));
   admin.post('/info', (request, reply) => {
     const { retry } = z.object({ retry: z.boolean().default(false) }).parse(request.body ?? {});
-    return reply.code(202).send(library.findMissingInfo(retry));
+    return reply.code(202).send(info.findMissing(retry));
   });
 
   // Lo que el último escaneo no encontró. Las consolas dejan de verlo, pero la ficha se conserva

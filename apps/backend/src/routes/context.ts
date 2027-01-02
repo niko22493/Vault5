@@ -3,6 +3,7 @@ import type { Backups } from '../backups.ts';
 import type { Config } from '../config.ts';
 import type { ConsoleHub } from '../consoles.ts';
 import type { SecretBox } from '../crypto.ts';
+import type { InfoFinder } from '../info-finder.ts';
 import type { Language } from '../i18n.ts';
 import type { JobQueue } from '../jobs.ts';
 import type { Library } from '../library.ts';
@@ -21,6 +22,7 @@ export interface Services {
   box: SecretBox;
   store: Store;
   library: Library;
+  info: InfoFinder;
   jobs: JobQueue;
   auth: Authenticator;
   loginRequests: LoginRequests;

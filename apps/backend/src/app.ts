@@ -9,6 +9,7 @@ import { ConsoleHub } from './consoles.ts';
 import { hashPassword, SecretBox } from './crypto.ts';
 import { describeError } from './errors.ts';
 import { type GameInfoProvider, PlayStationInfoProvider } from './game-info.ts';
+import { InfoFinder } from './info-finder.ts';
 import { inLanguage, LANGUAGES, requestLanguage, setDefaultLanguage, t } from './i18n.ts';
 import { JobQueue } from './jobs.ts';
 import { defaultProviderFactory, Library, type ProviderFactory } from './library.ts';
@@ -65,19 +66,20 @@ export function createApp(options: AppOptions): App {
   const jobs = new JobQueue();
   const storeMedia = new StoreMedia(dirname(databaseFile), options.mediaFetch);
   const savesMedia = () => store.settings.get('save-media') === 'yes';
+  const info = new InfoFinder(store, jobs, {
+    provider:
+      config.gameInfo === 'off'
+        ? null
+        : (infoProvider ?? new PlayStationInfoProvider(fetch, config.gameInfoLanguage)),
+    automatic: config.gameInfo === 'auto',
+    media: { files: storeMedia, keep: savesMedia },
+    ...(infoProvider ? { pauseMs: 0 } : {}),
+  });
   const library = new Library(
     store,
     jobs,
     createProvider ?? defaultProviderFactory(config.libraryDir),
-    {
-      provider:
-        config.gameInfo === 'off'
-          ? null
-          : (infoProvider ?? new PlayStationInfoProvider(fetch, config.gameInfoLanguage)),
-      automatic: config.gameInfo === 'auto',
-      media: { files: storeMedia, keep: savesMedia },
-      ...(infoProvider ? { pauseMs: 0 } : {}),
-    },
+    info,
     (titles) => notifier.newGames(titles),
   );
   const hash = (value: string) => hashPassword(value, options.passwordCost);
@@ -193,6 +195,7 @@ export function createApp(options: AppOptions): App {
     box,
     store,
     library,
+    info,
     jobs,
     auth,
     loginRequests,
