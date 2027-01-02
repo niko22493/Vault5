@@ -54,6 +54,14 @@ describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
     expect(Buffer.concat(parts).equals(game.subarray(start, end + 1))).toBe(true);
   });
 
+  it('lee el fichero entero muchas veces sin que se corte la conexión', async () => {
+    for (let index = 0; index < 200; index += 1) {
+      let size = 0;
+      for await (const part of await provider().open('uno.pkg')) size += (part as Buffer).length;
+      expect(size).toBe(game.length);
+    }
+  });
+
   it('hace muchas cosas seguidas con la misma sesión', async () => {
     let sessions = 0;
     const nas = provider(undefined, (connection) => {
