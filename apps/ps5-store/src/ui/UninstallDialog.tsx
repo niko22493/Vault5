@@ -3,7 +3,7 @@ import { useServices } from '../services.ts';
 import { ConfirmDialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
-/** Confirma y desinstala. El resultado llega como aviso de la consola, porque puede tardar. */
+/** Confirma y desinstala. El resultado llega como aviso, porque puede tardar. */
 export function UninstallDialog(props: { title: InstalledTitle; onClose: () => void }) {
   const { title, onClose } = props;
   const { uninstall } = useServices();

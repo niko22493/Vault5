@@ -84,6 +84,35 @@ export const coverHeight = (width: number) => Math.round(width * 1.25);
 /** Lo más que se recorta una carátula para llenar el hueco. Si haría falta más, se ve entera. */
 const MAX_CROP = 0.1;
 
+/** Alto de la carátula sin la franja. */
+export const artHeight = (width: number) => coverHeight(width) - bandHeight(width);
+
+/** Cabe entera o casi, así que puede llenar el hueco. */
+function fills(ratio: number | null, width: number): boolean {
+  const slot = width / artHeight(width);
+  return ratio !== null && Math.min(ratio / slot, slot / ratio) >= 1 - MAX_CROP;
+}
+
+/** Solo la carátula, con el mismo encuadre que en la caja. Para tamaños en los que la franja estorba. */
+export function PlainArt(props: {
+  url: string | null;
+  ratio: number | null;
+  title: string;
+  width: number;
+}) {
+  const { url, ratio, title, width } = props;
+  return (
+    <Artwork
+      url={url}
+      title={title}
+      width={width}
+      height={artHeight(width)}
+      corner={8}
+      whole={!fills(ratio, width)}
+    />
+  );
+}
+
 /** La franja de la consola y la carátula debajo. Esquinas rectas, como la caja del juego. */
 export const BoxArt = memo(function BoxArt(props: {
   url: string | null;
@@ -96,8 +125,6 @@ export const BoxArt = memo(function BoxArt(props: {
   const { url, ratio, title, platform, width } = props;
   const height = coverHeight(width);
   const band = bandHeight(width);
-  const slot = width / (height - band);
-  const fits = ratio !== null && Math.min(ratio / slot, slot / ratio) >= 1 - MAX_CROP;
   // En una miniatura no cabe ninguno: basta el color.
   const logo = PLATFORM_LOGOS[platform].find((item) => item.height <= width * 0.1);
   return (
@@ -121,7 +148,7 @@ export const BoxArt = memo(function BoxArt(props: {
         width={width}
         height={height - band}
         corner={0}
-        whole={!fits}
+        whole={!fills(ratio, width)}
       />
     </View>
   );

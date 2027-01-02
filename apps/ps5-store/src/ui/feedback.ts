@@ -2,9 +2,10 @@
 import { Controller, Sound, useNavigationEvents, type NavigationEvent } from '@ps5-react/core';
 import { useEffect, useRef } from 'react';
 import { SOUNDS } from '../assets.ts';
+import { isTrouble, type StoreNotice } from '../domain/notices.ts';
 import { useServices } from '../services.ts';
 
-type Cue = keyof typeof SOUNDS;
+type Cue = Exclude<keyof typeof SOUNDS, 'notice' | 'trouble'>;
 
 /** Fuerza de 0 a 1 y milisegundos. Moverse se repite mucho: apenas se nota. */
 const VIBRATION: Record<Cue, [strength: number, ms: number]> = {
@@ -62,4 +63,17 @@ export function useFeedback(): void {
       // Sin salida de audio o con un mando que no vibra, la tienda funciona igual.
     }
   });
+}
+
+/** Suena al aparecer cada aviso. El mando no vibra: no responde a nada que se haya pulsado. */
+export function useNoticeSound(notice: StoreNotice | null): void {
+  const { settings } = useServices();
+  useEffect(() => {
+    if (notice === null || quiet > 0 || !settings.state.sounds) return;
+    try {
+      Sound.play(isTrouble(notice) ? SOUNDS.trouble : SOUNDS.notice);
+    } catch {
+      // Sin salida de audio se ve igual.
+    }
+  }, [notice, settings]);
 }

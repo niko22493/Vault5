@@ -39,6 +39,8 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
   PlayStation Store, and remote installs. For each console you see its installed games, free space and last
   diagnostics.
 - **Install history:** who installed what, on which console and when, and why it failed if it did.
+- **In-store notifications:** what was installed, what failed and why, and which games are new, with a list of the
+  latest ones.
 - **Phone notifications:** when a new game arrives or an install finishes, through ntfy, Discord or your own
   service.
 - **Automatic collections:** you set the rules, such as “PS5, role-playing, score of 80 or more”, and games

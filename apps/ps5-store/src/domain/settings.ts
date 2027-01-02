@@ -2,6 +2,10 @@ import { LANGUAGES, type Language } from '../i18n/index.ts';
 import { INTERNAL_DISK, isDisk } from './disks.ts';
 import { JsonFile, asRecord, type TextFiles } from './json-file.ts';
 
+/** Qué avisos se enseñan también con los de la consola. */
+export const SYSTEM_NOTICES = ['all', 'failures', 'none'] as const;
+export type SystemNotices = (typeof SYSTEM_NOTICES)[number];
+
 export interface Settings {
   /** Que la consola instale mientras descarga, en lugar de guardar antes el paquete. */
   live: boolean;
@@ -14,6 +18,7 @@ export interface Settings {
   /** Al moverse por la tienda. */
   sounds: boolean;
   vibration: boolean;
+  systemNotices: SystemNotices;
   /** La consola no llega a PlayStation Store, y las imágenes y los tráilers los trae el servidor. */
   relayMedia: boolean;
 }
@@ -30,6 +35,7 @@ function parse(value: unknown): Settings {
     language: LANGUAGES.find((item) => item === language) ?? null,
     sounds: sounds !== false,
     vibration: vibration !== false,
+    systemNotices: SYSTEM_NOTICES.find((item) => item === fields.systemNotices) ?? 'none',
     relayMedia: fields.relayMedia === true,
   };
 }

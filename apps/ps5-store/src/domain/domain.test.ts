@@ -3,7 +3,14 @@ import { ApiClient, checkServer, claimLogin, loginConsole } from './api-client.t
 import { NO_FILTERS } from './catalog.ts';
 import { findServers } from './discovery.ts';
 import { diskOf, listDisks } from './disks.ts';
-import { formatBytes, formatClock, formatDate, formatPercent, formatRemaining } from './format.ts';
+import {
+  formatAgo,
+  formatBytes,
+  formatClock,
+  formatDate,
+  formatPercent,
+  formatRemaining,
+} from './format.ts';
 import { safeFileName } from './game-files.ts';
 import { ProfileStore } from './profiles.ts';
 import { SettingsStore } from './settings.ts';
@@ -187,6 +194,7 @@ describe('discos', () => {
     expect(store.state).toEqual({
       ...{ live: false, maxBytesPerSecond: 0, disk: '/data' },
       ...{ language: null, sounds: true, vibration: true, relayMedia: false },
+      systemNotices: 'none',
     });
     store.change({ maxBytesPerSecond: 5e6, disk: '/mnt/usb0' });
     expect(new SettingsStore(memory.files).state).toMatchObject({ maxBytesPerSecond: 5e6 });
@@ -202,6 +210,11 @@ describe('formatos', () => {
     expect(formatDate('2026-03-07T10:00:00Z')).toBe('7 mar 2026');
     expect(formatDate('basura')).toBe('Desconocida');
     expect(formatRemaining(1000, 0)).toBeNull();
+    const ago = (minutes: number) => formatAgo(0, minutes * 60_000);
+    expect([ago(-5), ago(0), ago(59), ago(61)]).toEqual([
+      ...['Ahora mismo', 'Ahora mismo', 'Hace 59 min', 'Hace 1 h'],
+    ]);
+    expect([ago(24 * 60), ago(50 * 60)]).toEqual(['Hace un día', 'Hace 2 días']);
     expect(formatRemaining(7_500, 1)).toBe('2 h 5 min');
     expect(formatPercent(0.999)).toBe('99 %');
   });

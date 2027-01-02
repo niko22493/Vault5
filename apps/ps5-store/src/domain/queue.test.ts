@@ -4,9 +4,10 @@ import { MockInstaller } from '../installer/mock.ts';
 import type { ApiClient } from './api-client.ts';
 import type { DownloadProgress, DownloadRequest } from './downloader.ts';
 import { AppError } from './errors.ts';
+import type { NoticeInput } from './notices.ts';
 import { canAdvance } from './queue-job.ts';
 import { InstallQueue, type QueueDependencies, RETRY_DELAYS_MS } from './queue.ts';
-import { ServerLink } from './server-link.ts';
+import { LOST_AFTER, ServerLink } from './server-link.ts';
 import { addon, game, memoryFiles, PACKAGES_DIR } from './test-data.ts';
 
 describe('InstallQueue', () => {
@@ -50,7 +51,7 @@ describe('InstallQueue', () => {
       delay: async (ms) => void delays.push(ms),
       live: () => false,
       keepAwake: (enabled) => void awake.push(enabled),
-      notify: (title, message) => void notices.push(`${title}: ${message}`),
+      announce: ({ title, text }) => void notices.push(`${title}: ${text}`),
       ...overrides,
     };
     const queue = new InstallQueue(deps);
@@ -540,9 +541,10 @@ describe('InstallQueue', () => {
       },
     } as unknown as ApiClient;
     const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
-    const link = new ServerLink(queue, tick, { read: () => null });
-    const notices: string[] = [];
-    link.subscribe(() => link.notice && notices.push(link.notice.text));
+    const notices: NoticeInput[] = [];
+    const link = new ServerLink(queue, tick, { read: () => null }, (notice) => {
+      notices.push(notice);
+    });
     const stop = link.connect(client, 'p');
     await vi.waitFor(() => expect(reports.at(-1)?.map(({ state }) => state)).toHaveLength(2));
     await vi.waitFor(() => expect(states()).toEqual(['completed', 'completed']));
@@ -550,13 +552,41 @@ describe('InstallQueue', () => {
     stop();
     expect(reports.at(-1)?.[1]?.title).toBe('Juego a: Extra d');
     expect(waiting).toEqual([]);
-    expect(notices).toEqual(['Instalación pedida desde el panel: Juego a']);
+    expect(notices).toMatchObject([{ kind: 'download', title: 'Juego a', gameId: 'a' }]);
+  });
+
+  it('avisa de que el servidor no responde solo si dura, y de que ha vuelto', async () => {
+    const { queue } = setup();
+    const answers = [true, false, true, ...Array<boolean>(LOST_AFTER + 2).fill(false), true];
+    const sync = vi.fn(() => {
+      const answer = answers.shift();
+      // Al acabar se queda esperando, para que no dé más vueltas.
+      if (answer === undefined) return new Promise(() => undefined);
+      return answer ? Promise.resolve([]) : Promise.reject(new AppError('NETWORK', 'x'));
+    });
+    const kinds: string[] = [];
+    const link = new ServerLink(
+      queue,
+      async () => undefined,
+      { read: () => null },
+      (notice) => {
+        kinds.push(notice.kind);
+      },
+    );
+    link.connect({ sync } as unknown as ApiClient, 'p');
+    await vi.waitFor(() => expect(answers).toEqual([]));
+    await vi.waitFor(() => expect(kinds).toEqual(['offline', 'online']));
   });
 
   it('deja de preguntar a un servidor que no sabe instalar desde el panel', async () => {
     const { queue } = setup();
     const sync = vi.fn(() => Promise.reject(new AppError('NOT_FOUND', 'x')));
-    const link = new ServerLink(queue, async () => undefined, { read: () => null });
+    const link = new ServerLink(
+      queue,
+      async () => undefined,
+      { read: () => null },
+      () => undefined,
+    );
     link.connect({ sync } as unknown as ApiClient, 'p');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(sync).toHaveBeenCalledTimes(1);

@@ -1,6 +1,6 @@
 import { FocusScope, Pressable, Text, View } from '@ps5-react/core';
 import type { ReactNode } from 'react';
-import { usePendingJobs, useServices } from '../services.ts';
+import { useNotices, usePendingJobs, useServices } from '../services.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { GlidingPill } from './motion.tsx';
 import { color, radius, screen, type } from './theme.ts';
@@ -95,8 +95,10 @@ export function Header(props: {
   newVersion: string | null;
   onSelect: (section: Section) => void;
   onUpdate: () => void;
+  onNotices: () => void;
 }) {
   const { section, serverName, newVersion, onSelect } = props;
+  const unseen = useNotices((state) => state.unseen);
   const { version } = useServices();
   const pending = usePendingJobs();
   return (
@@ -149,6 +151,8 @@ export function Header(props: {
             />
           ))}
         </TabGroup>
+        {/* No es una sección: se abre encima de la que haya. */}
+        <Tab icon="bell" active={false} count={unseen} onPress={props.onNotices} />
       </View>
     </FocusScope>
   );

@@ -62,6 +62,27 @@ const SOUNDS = {
     tones: [{ from: 118, to: 74, volume: 0.34, attack: 0.003, fade: 0.03 }],
     air: [{ from: 420, to: 260, volume: 0.1, attack: 0.002, fade: 0.012 }],
   },
+  // Los de los avisos llegan sin pulsar nada: entran despacio para no sobresaltar.
+  notice: {
+    seconds: 0.75,
+    tail: 0.6,
+    tones: [
+      { from: 247, to: 247, volume: 0.1, attack: 0.02, fade: 0.11 },
+      { from: 370, to: 370, volume: 0.1, attack: 0.035, fade: 0.16 },
+      { from: 554, to: 554, volume: 0.04, attack: 0.05, fade: 0.18 },
+    ],
+    air: [{ from: 1400, to: 2600, volume: 0.05, attack: 0.03, fade: 0.05 }],
+  },
+  trouble: {
+    seconds: 0.7,
+    tail: 0.45,
+    tones: [
+      { from: 147, to: 139, volume: 0.2, attack: 0.012, fade: 0.12 },
+      { from: 220, to: 208, volume: 0.11, attack: 0.02, fade: 0.14 },
+      { from: 311, to: 294, volume: 0.05, attack: 0.03, fade: 0.14 },
+    ],
+    air: [{ from: 900, to: 500, volume: 0.06, attack: 0.015, fade: 0.05 }],
+  },
 };
 
 /** Siempre el mismo ruido: así el fichero no cambia si no cambia el sonido. */

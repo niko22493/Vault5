@@ -138,6 +138,19 @@ Para cambiar el orden, sitúate en una descarga en espera y pulsa Triángulo: pa
 Mientras hay algo en marcha, la tienda pide a la consola que no entre en reposo. Las descargas se detienen al
 cerrar la tienda y continúan solas al abrirla. Una descarga en pausa sigue en pausa.
 
+### Avisos
+
+La tienda avisa arriba a la derecha de lo que termina de instalarse o desinstalarse, de lo que falla y por qué,
+de lo que se pide desde el panel, de los juegos nuevos del servidor, de las actualizaciones, de un disco con menos
+de 20 GB libres y de un servidor que deja de responder cerca de un minuto. Si terminan varios seguidos, los junta.
+
+La campana de la cabecera guarda los 40 últimos, aunque cierres la tienda. Con Equis se abre la ficha del juego y con
+Cuadrado se vacía la lista.
+
+Estos avisos solo se ven dentro de la tienda. Para enterarte también fuera, activa los de la consola en **Servidores >
+Ajustes de la tienda > Avisos de la consola**: todos, solo los fallos o ninguno, que es como viene. La PS5 les
+pone delante «Debug», y eso no se puede cambiar desde la tienda. Los de ShadowMount+ son suyos y no cambian.
+
 ### Idioma, sonidos y vibración
 
 En **Servidores > Ajustes de la tienda**. La tienda usa el idioma de la consola si es español, inglés, francés,
@@ -307,7 +320,9 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
       0.14.0 mostraba el de PS4.
 - [ ] La vibración del mando (0.11.0) al navegar.
 - [ ] Que la tienda se abra en el idioma de la consola (0.11.0).
-- [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
+- [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos de la consola al activarlos (0.8.0).
+- [ ] Los avisos de la tienda (0.16.0): que entren y salgan con fluidez, también sobre una ficha o un tráiler, y que
+      se oigan sus dos sonidos.
 - [ ] Instalar una actualización y un DLC después de su juego.
 - [ ] Paquetes grandes, de varios GB.
 - [ ] HTTPS acepta el certificado de tu dominio.

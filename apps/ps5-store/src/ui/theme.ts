@@ -42,6 +42,8 @@ export const glass = {
   control: sheen('#7c7c8a9e', '#43434c94', '#2e2e348f', '#ffffff30'),
   /** Diálogos, menús y avisos: flotan sobre texto y carátulas, y transparentan menos. */
   float: sheen('#3e3e47f0', '#1e1e22e8', '#141417e3', '#ffffff30'),
+  /** Lo que aparece encima sin oscurecer lo demás: un texto claro detrás se confundiría con el suyo. */
+  toast: sheen('#3a3a43fb', '#1e1e22f8', '#141417f5', '#ffffff30'),
 } as const;
 
 /** Un solo color, con un borde como el del cristal: al cambiar de uno a otro no se mueve nada. */
