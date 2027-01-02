@@ -78,12 +78,19 @@ jobs:
           sudo useradd --no-create-home --shell /usr/sbin/nologin vault5
           printf '%s\n%s\n' "$password" "$password" | sudo smbpasswd -s -a vault5
           sudo systemctl restart smbd
-          echo "VAULT5_TEST_SMB_PASSWORD=$password" >> "$GITHUB_ENV"
-      - run: npx vitest run apps/backend/test/smb.integration.test.ts
-        env:
-          VAULT5_TEST_SMB_HOST: 127.0.0.1
-          VAULT5_TEST_SMB_SHARE: vault5
-          VAULT5_TEST_SMB_USER: vault5
+          {
+            echo "VAULT5_TEST_SMB_PASSWORD=$password"
+            echo 'VAULT5_TEST_SMB_HOST=127.0.0.1'
+            echo 'VAULT5_TEST_SMB_SHARE=vault5'
+            echo 'VAULT5_TEST_SMB_USER=vault5'
+          } >> "$GITHUB_ENV"
+      - name: Probar con cifrado
+        run: npx vitest run apps/backend/test/smb.integration.test.ts
+      - name: Probar sin cifrado, solo con firma
+        run: |
+          sudo sed -i 's/^\[global\]/[global]\nserver smb encrypt = off/' /etc/samba/smb.conf
+          sudo systemctl restart smbd
+          npx vitest run apps/backend/test/smb.integration.test.ts
 
   # Compila código de terceros, así que va en un trabajo que solo puede leer el repositorio.
   ps5:

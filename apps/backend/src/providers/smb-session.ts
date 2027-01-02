@@ -10,7 +10,9 @@
  * Dependen de la estructura interna del paquete: la versión está fijada sin `^`
  * en package.json. Antes de subirla, ejecuta la prueba de integración con Samba.
  */
+import { timingSafeEqual } from 'node:crypto';
 import { Client, SmbError } from 'smb3-client';
+import { aesCmac } from './aes-cmac.ts';
 
 export interface SmbFile {
   size: number;
@@ -75,10 +77,15 @@ interface DirectoryModule {
 interface ClientInternals {
   treeFor(share: string): Promise<unknown>;
   conn: {
+    state: { dialect: number };
     credits: { take(count: number): Promise<void> };
     encryptor: { encrypt(frame: Buffer): Buffer } | null;
+    setVerifier(verify: (frame: Buffer, signature: Buffer) => boolean): void;
   };
-  session: { makeSigning(): { sign(frame: Buffer): Buffer } | undefined };
+  session: {
+    signingKey: Buffer;
+    makeSigning(): { sign(frame: Buffer): Buffer } | undefined;
+  };
 }
 
 async function loadInternal<T>(path: string): Promise<T> {
@@ -136,6 +143,20 @@ export async function readDirectory(open: InternalOpen): Promise<SmbEntry[]> {
   }
 }
 
+/** SMB 3.0: a partir de aquí se firma con AES-CMAC. Las anteriores usan HMAC, que ya es rápido. */
+const SMB_3 = 0x0300;
+
+/**
+ * Sin cifrado, cada mensaje va firmado. `smb3-client` calcula la firma de 16 en 16 bytes creando un
+ * cifrador para cada bloque, y eso limitaba la lectura a unos pocos MB/s.
+ */
+function speedUpSigning({ conn, session }: ClientInternals): void {
+  if (conn.state.dialect < SMB_3) return;
+  const sign = aesCmac(session.signingKey);
+  conn.setVerifier((frame, signature) => timingSafeEqual(sign(frame), signature));
+  session.makeSigning = () => ({ sign });
+}
+
 /** Cuántos créditos se piden con cada petición y en qué byte de la cabecera van (MS-SMB2 §2.2.1). */
 const CREDITS = 8;
 const CREDIT_REQUEST = 14;
@@ -185,6 +206,7 @@ export async function connectSmb(connection: SmbConnection): Promise<SmbSession>
   const close = () => client.close().catch(() => undefined);
   try {
     await client.connect();
+    speedUpSigning(internals);
     await fixCredits(internals);
   } catch (error) {
     await close();
