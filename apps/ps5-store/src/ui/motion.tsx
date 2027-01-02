@@ -2,11 +2,14 @@
 import { Animated, Easing, Image, View, useAnimatedValue } from '@ps5-react/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BLACK } from '../assets.ts';
+import { LEAVE_MS } from '../domain/notices.ts';
 import { useRemoteMedia } from './remote-media.ts';
 import { color, glass } from './theme.ts';
 
 /** Sale rápido y frena al final. */
 const SETTLE = Easing.bezier(0.22, 1, 0.36, 1);
+/** Al revés: para lo que se va. */
+const DEPART = Easing.bezier(0.64, 0, 0.78, 0);
 
 /**
  * Lo que aparece llega deslizándose. Mover es barato en la consola a cualquier tamaño; `fade` no lo
@@ -40,6 +43,31 @@ export function SlideIn(props: {
         transform: [axis === 'x' ? { translateX: offset } : { translateY: offset }],
       }}
     >
+      {props.children}
+    </Animated.View>
+  );
+}
+
+/** Entra desde el borde de la pantalla, a `distance`, y se va por el mismo sitio. */
+export function EdgeSlide(props: {
+  distance: number;
+  leaving: boolean;
+  style: { position: 'absolute'; left: number; top: number; width: number };
+  children: ReactNode;
+}) {
+  const { distance, leaving } = props;
+  const offset = useAnimatedValue(distance);
+  useEffect(() => {
+    const move = Animated.timing(offset, {
+      toValue: leaving ? distance : 0,
+      duration: leaving ? LEAVE_MS : 420,
+      easing: leaving ? DEPART : SETTLE,
+    });
+    move.start();
+    return () => move.stop();
+  }, [offset, distance, leaving]);
+  return (
+    <Animated.View style={{ ...props.style, transform: [{ translateX: offset }] }}>
       {props.children}
     </Animated.View>
   );

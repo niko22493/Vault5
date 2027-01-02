@@ -3,6 +3,7 @@ import type { ApiClient } from './api-client.ts';
 import type { InfoReader, InfoReading } from './console-info.ts';
 import { toAppError } from './errors.ts';
 import { jobFraction, jobName, jobText } from './job-text.ts';
+import type { NoticeInput } from './notices.ts';
 import { isFinished } from './queue-job.ts';
 import type { InstallQueue } from './queue.ts';
 import { t } from '../i18n/index.ts';
@@ -10,15 +11,10 @@ import { t } from '../i18n/index.ts';
 export const IDLE_MS = 5000;
 export const BUSY_MS = 2000;
 export const RETRY_MS = 15_000;
-const NOTICE_MS = 7000;
+/** Cuántas veces seguidas tiene que fallar para avisar: cerca de un minuto. */
+export const LOST_AFTER = 4;
 /** Límite del servidor. */
 const MAX_JOBS = 100;
-
-/** Aviso breve de algo que no ha pedido quien tiene el mando. */
-export interface ServerNotice {
-  id: string;
-  text: string;
-}
 
 /**
  * Mantiene al día el panel del servidor: le cuenta cómo van las descargas y qué hay en la consola, y
@@ -28,27 +24,19 @@ export class ServerLink {
   private readonly queue: InstallQueue;
   private readonly delay: (ms: number) => Promise<void>;
   private readonly info: Pick<InfoReader, 'read'>;
-  private readonly listeners = new Set<() => void>();
-  private current: ServerNotice | null = null;
+  private readonly announce: (notice: NoticeInput) => void;
 
   constructor(
     queue: InstallQueue,
     delay: (ms: number) => Promise<void>,
     info: Pick<InfoReader, 'read'>,
+    announce: (notice: NoticeInput) => void,
   ) {
     this.queue = queue;
     this.delay = delay;
     this.info = info;
+    this.announce = announce;
   }
-
-  get notice(): ServerNotice | null {
-    return this.current;
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** Devuelve la función que lo detiene. */
   connect(client: ApiClient, profileId: string): () => void {
@@ -67,11 +55,15 @@ export class ServerLink {
     /** Atendidas, pero el servidor aún no sabe que han llegado. */
     let received: string[] = [];
     let last: InfoReading | null = null;
+    /** Fallos seguidos; null hasta que responda por primera vez: si no, ya se ve en la pantalla. */
+    let failures: number | null = null;
     while (connection.open) {
       let wait: number;
       try {
         const reading = this.info.read(last);
         const installs = await client.sync(this.report(profileId), received, reading?.info);
+        if (failures !== null && failures >= LOST_AFTER && connection.open) this.announceBack();
+        failures = 0;
         last = reading ?? last;
         received = [];
         for (const install of installs) {
@@ -88,6 +80,8 @@ export class ServerLink {
         const { code } = toAppError(error);
         // Un servidor anterior a la 0.5, o uno que ya no reconoce esta consola: insistir no sirve.
         if (code === 'NOT_FOUND' || code === 'AUTH') return;
+        if (failures !== null) failures += 1;
+        if (failures === LOST_AFTER && connection.open) this.announceLost();
         wait = RETRY_MS;
       }
       await this.delay(wait);
@@ -116,20 +110,35 @@ export class ServerLink {
     try {
       const game = await client.game(install.gameId);
       this.queue.add(profileId, game, install);
-      this.show({ id: install.id, text: t`Instalación pedida desde el panel: ${game.title}` });
+      const { id: gameId, titleId, title } = game;
+      const text = t`Instalación pedida desde el panel`;
+      this.announce({ kind: 'download', title, text, gameId, titleId });
     } catch (error) {
       const failure = toAppError(error);
       if (failure.transient) throw failure;
-      this.show({ id: install.id, text: t`No se pudo instalar lo pedido. ${failure.message}` });
+      this.announce({
+        kind: 'failed',
+        title: t`No se pudo instalar lo pedido`,
+        text: failure.message,
+      });
     }
   }
 
-  show(notice: ServerNotice | null): void {
-    this.current = notice;
-    for (const listener of this.listeners) listener();
-    if (!notice) return;
-    void this.delay(NOTICE_MS).then(() => {
-      if (this.current === notice) this.show(null);
+  private announceLost(): void {
+    this.announce({
+      kind: 'offline',
+      title: t`El servidor no responde`,
+      text: t`La tienda sigue intentándolo.`,
+      key: 'server',
+    });
+  }
+
+  private announceBack(): void {
+    this.announce({
+      kind: 'online',
+      title: t`Conexión recuperada`,
+      text: t`El servidor vuelve a responder.`,
+      key: 'server',
     });
   }
 }

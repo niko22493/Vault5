@@ -44,11 +44,15 @@ const FULL = {
   height: screen.height,
 } as const;
 
+export const SIDE_SLIDE = 160;
+
 /** Capa que cubre la pantalla y retiene el foco hasta cerrarse. */
 export function Overlay(props: {
   onClose: () => void;
   children: ReactNode;
   solid?: boolean;
+  /** Lo que enseña está a la derecha, y entra por ahí. */
+  side?: boolean;
   /** Tampoco los botones que no se usan aquí llegan a la pantalla de debajo. */
   onAction?: (action: 'square' | 'triangle') => void;
 }) {
@@ -70,7 +74,12 @@ export function Overlay(props: {
         </SlideIn>
       ) : (
         <View style={{ ...FULL, backgroundColor: color.shade }}>
-          <SlideIn axis="y" from={36} duration={280} style={FULL}>
+          <SlideIn
+            axis={props.side ? 'x' : 'y'}
+            from={props.side ? SIDE_SLIDE : 36}
+            duration={280}
+            style={FULL}
+          >
             {props.children}
           </SlideIn>
         </View>

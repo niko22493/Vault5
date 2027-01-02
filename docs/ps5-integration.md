@@ -138,6 +138,19 @@ To change the order, move to a waiting download and press Triangle: it goes ahea
 While something is running, the store asks the console not to enter rest mode. Downloads stop when you close
 the store and carry on by themselves when you open it. A paused download stays paused.
 
+### Notifications
+
+The store tells you, at the top right, about installs and uninstalls that finish, failures and their reason,
+installs requested from the panel, new games on the server, updates, a drive with less than 20 GB free and a
+server that stops responding for about a minute. If several finish in a row, it groups them.
+
+The bell in the header keeps the last 40, even if you close the store. Cross opens the game's page and Square clears
+the list.
+
+These only show inside the store. To find out outside it too, turn on the console's in **Servers > Store settings >
+Console notifications**: all, failures only or none, which is the default. The PS5 puts "Debug" in front of them,
+and the store can't change that. ShadowMount+'s notifications are its own and stay the same.
+
 ### Language, sounds and vibration
 
 In **Servers > Store settings**. The store uses the console's language if it is English, Spanish, French,
@@ -305,7 +318,10 @@ firmware and loader.
       0.14.0 they showed the PS4 one.
 - [ ] The controller vibration (0.11.0) when navigating.
 - [ ] That the store starts in the console's language (0.11.0).
-- [ ] That the console doesn't enter rest mode during a download and that system notifications show (0.8.0).
+- [ ] That the console doesn't enter rest mode during a download and that the console's notifications show when
+      turned on (0.8.0).
+- [ ] The store's notifications (0.16.0): that they slide in and out smoothly, also over a game page or a trailer,
+      and that both of their sounds are heard.
 - [ ] Installing an update and a DLC after their game.
 - [ ] Large packages, of several GB.
 - [ ] HTTPS accepts your domain's certificate.

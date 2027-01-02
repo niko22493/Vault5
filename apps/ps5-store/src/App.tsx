@@ -1,5 +1,5 @@
 import type { GameSummary } from '@vault5/contracts';
-import { FocusScope, Text, View } from '@ps5-react/core';
+import { FocusScope, View } from '@ps5-react/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiClient } from './domain/api-client.ts';
 import { Catalog } from './domain/catalog.ts';
@@ -12,7 +12,6 @@ import { ServersScreen } from './screens/ServersScreen.tsx';
 import {
   ServicesProvider,
   useInstalled,
-  useNotice,
   useProfiles,
   useServices,
   useSettings,
@@ -23,8 +22,9 @@ import { useFeedback } from './ui/feedback.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
 import { MessageDialog } from './ui/dialogs.tsx';
 import { SlideIn } from './ui/motion.tsx';
+import { NoticesPanel, Toast } from './ui/notices.tsx';
 import { Splash } from './ui/Splash.tsx';
-import { color, glass, radius, screen, type } from './ui/theme.ts';
+import { color, screen } from './ui/theme.ts';
 import { UpdateDialog } from './ui/UpdateDialog.tsx';
 import { t } from './i18n/index.ts';
 
@@ -34,60 +34,35 @@ const MAX_OPEN = 3;
 /** Lo que se desplaza una sección al entrar. */
 const SLIDE = 130;
 
-/** Aviso que no interrumpe: se va solo y no toma el foco. */
-function Toast() {
-  const notice = useNotice();
-  if (!notice) return null;
-  return (
-    <SlideIn
-      key={notice.id}
-      fade
-      axis="y"
-      from={30}
-      duration={300}
-      style={{ position: 'absolute', left: screen.margin, top: screen.height - 132 }}
-    >
-      <View
-        style={{
-          // El motor mide la altura del texto sin tener en cuenta `maxWidth`.
-          ...(notice.text.length > 70 ? { width: 1000 } : {}),
-          paddingHorizontal: 30,
-          paddingVertical: 20,
-          borderRadius: radius.card,
-          ...glass.float,
-        }}
-      >
-        <Text numberOfLines={2} style={type.label}>
-          {notice.text}
-        </Text>
-      </View>
-    </SlideIn>
-  );
-}
-
 /** Una vez por sesión: en la biblioteca se pueden ver todas con el filtro. */
-function useUpdatesNotice(ready: boolean): void {
-  const { link } = useServices();
+function useUpdatesNotice(): void {
+  const { notices } = useServices();
   const updates = useInstalled((state) => state.updates);
   const shown = useRef(false);
   useEffect(() => {
-    if (!ready || shown.current || updates.size === 0) return;
+    const [first] = updates;
+    if (shown.current || first === undefined) return;
     shown.current = true;
-    const [first = ''] = updates.values();
-    const text =
-      updates.size === 1
-        ? t`Hay una actualización de ${first}`
-        : t`Hay actualizaciones de ${updates.size} juegos instalados. Míralas en Biblioteca`;
-    link.show({ id: 'updates', text });
-  }, [ready, updates, link]);
+    const [titleId, name] = first;
+    const one = updates.size === 1;
+    notices.add({
+      kind: 'update',
+      title: one ? name : t`${updates.size} juegos con actualización`,
+      text: one ? t`Hay actualización` : t`Míralos en Biblioteca.`,
+      titleId,
+      key: 'updates',
+    });
+  }, [updates, notices]);
 }
 
 /** Con la tienda abierta, cada cuánto se busca una versión nueva. */
 const UPDATE_CHECK_MS = 30 * 60_000;
+/** Y cada cuánto, juegos nuevos en el servidor. */
+const NEW_GAMES_MS = 10 * 60_000;
 
 function Store() {
   const { request, profiles, updater, link, installed, queue } = useServices();
-  const { launchFailure, syncFavorites } = useServices();
+  const { launchFailure, syncFavorites, notices, newGames } = useServices();
   const { activeId } = useProfiles();
   // Al cambiar de idioma se vuelve a dibujar todo.
   useSettings();
@@ -114,6 +89,7 @@ function Store() {
   // Si la actualización que cerró la tienda no salió bien, se explica nada más abrirla.
   const [updating, setUpdating] = useState(() => updater.state.error !== null);
   const [failure, setFailure] = useState(launchFailure);
+  const [noticesOpen, setNoticesOpen] = useState(false);
 
   const baseUrl = active?.baseUrl ?? null;
   const client = useMemo(
@@ -138,14 +114,30 @@ function Store() {
     if (client && activeId !== null) syncFavorites(activeId);
   }, [client, activeId, syncFavorites]);
   useEffect(() => queue.start(), [queue]);
-  useUpdatesNotice(started);
+  useUpdatesNotice();
 
   useEffect(
     () => (client && activeId !== null ? link.connect(client, activeId) : undefined),
     [client, activeId, link],
   );
+  useEffect(() => {
+    if (!client || activeId === null) return;
+    const look = () => void newGames.check(activeId, client);
+    look();
+    const timer = setInterval(look, NEW_GAMES_MS);
+    return () => clearInterval(timer);
+  }, [client, activeId, newGames]);
 
-  if (!started) return <Splash onEnd={() => setStarted(true)} />;
+  if (!started) {
+    return (
+      <Splash
+        onEnd={() => {
+          setStarted(true);
+          notices.start();
+        }}
+      />
+    );
+  }
 
   // Sin servidor solo tienen sentido la cola y los servidores.
   const section: Section = client || chosen === 'queue' ? chosen : 'servers';
@@ -206,6 +198,7 @@ function Store() {
           newVersion={newVersion}
           onSelect={setSection}
           onUpdate={() => setUpdating(true)}
+          onNotices={() => setNoticesOpen(true)}
         />
         <SlideIn
           key={section}
@@ -233,7 +226,10 @@ function Store() {
               />
             ))
           : null}
-        <Toast />
+        {noticesOpen ? (
+          <NoticesPanel client={client} onOpen={openGame} onClose={() => setNoticesOpen(false)} />
+        ) : null}
+        <Toast client={client} />
         {updating ? <UpdateDialog client={client} onClose={() => setUpdating(false)} /> : null}
         {failure === null || updating ? null : (
           <MessageDialog

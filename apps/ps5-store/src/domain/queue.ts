@@ -10,7 +10,9 @@ import {
 } from './downloader.ts';
 import { AppError, toAppError } from './errors.ts';
 import { downloadGame, type GameDisk, safeFileName } from './game-files.ts';
+import { jobName } from './job-text.ts';
 import { JsonFile } from './json-file.ts';
+import type { NoticeInput } from './notices.ts';
 import {
   addonLabel,
   advanceable,
@@ -48,8 +50,8 @@ export interface QueueDependencies {
   live(): boolean;
   /** Evita que la consola entre en reposo. */
   keepAwake(enabled: boolean): void;
-  /** Aviso del sistema, visible también con la tienda en segundo plano. */
-  notify(title: string, message: string): void;
+  /** Cuenta lo que ha terminado, bien o mal. */
+  announce(notice: NoticeInput): void;
 }
 
 interface Run {
@@ -280,10 +282,11 @@ export class InstallQueue {
     if (!next) return;
     const run: Run = { id: next.id, download: null, stopped: null, wake: null };
     this.running = run;
-    const name = next.label === null ? next.title : `${next.title}: ${next.label}`;
+    const { gameId, titleId } = next;
+    const about = { title: jobName(next), gameId, titleId };
     try {
       await this.process(next, run);
-      this.deps.notify(name, t`Instalado`);
+      this.deps.announce({ ...about, kind: 'installed', text: t`Instalado` });
     } catch (error) {
       if (run.stopped === 'cancel') {
         this.removeFiles(next);
@@ -291,7 +294,9 @@ export class InstallQueue {
         const { code, message } = toAppError(error);
         this.patch(next.id, { state: 'failed', bytesPerSecond: 0, error: { code, message } });
         // Lo que dependía de un juego que falló ya se entiende con el primer aviso.
-        if (code !== 'DEPENDENCY') this.deps.notify(name, message);
+        if (code !== 'DEPENDENCY') {
+          this.deps.announce({ ...about, kind: 'failed', text: message });
+        }
       }
     }
     this.running = null;
@@ -322,7 +327,9 @@ export class InstallQueue {
         const failure = toAppError(error);
         if (failure.code !== 'LIVE_REFUSED') throw failure;
         this.patch(job.id, { live: false, state: 'queued' });
-        this.deps.notify(job.title, t`${failure.message} Se descargará primero.`);
+        const { title, gameId, titleId } = job;
+        const text = t`${failure.message} Se descargará primero.`;
+        this.deps.announce({ kind: 'download', title, text, gameId, titleId });
       }
     }
 

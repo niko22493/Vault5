@@ -14,6 +14,9 @@ export interface DiskSystem {
   diskUsage(path: string): { total: number; free: number };
 }
 
+/** Con menos, un juego grande ya no cabe. */
+export const LOW_SPACE_BYTES = 20_000_000_000;
+
 export const INTERNAL_DISK = '/data';
 /** Los únicos sitios desde los que `Packages.install` admite paquetes. */
 const ROOT = '/(?:data|mnt/(?:usb|ext)\\d)';

@@ -26,12 +26,14 @@ import {
   type InstalledTitle,
 } from './domain/installed.ts';
 import { takeLaunchFailure, type TitleLauncher } from './domain/launcher.ts';
+import { Notices, type NoticeInput, type NoticeKind, type NoticesState } from './domain/notices.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
 import { isFinished, jobsOfGame, type QueueJob } from './domain/queue-job.ts';
 import { InstallQueue } from './domain/queue.ts';
-import { ServerLink, type ServerNotice } from './domain/server-link.ts';
-import { SettingsStore, type Settings } from './domain/settings.ts';
+import { ServerLink } from './domain/server-link.ts';
+import { SettingsStore, type Settings, type SystemNotices } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';
+import { NewGames, SpaceWatch } from './domain/watchers.ts';
 import type { FpkgInstallerAdapter, GameMounter } from './installer/types.ts';
 import { languageFor, setLanguage, t, type Language } from './i18n/index.ts';
 
@@ -47,6 +49,10 @@ export interface Services {
   canInstallLive: boolean;
   updater: StoreUpdater;
   link: ServerLink;
+  /** Los avisos de la tienda. */
+  notices: Notices;
+  /** Busca los que han entrado en el servidor y avisa. */
+  newGames: NewGames;
   /** Servidores que responden en la red local. */
   discover(): Promise<FoundServer[]>;
   delay(ms: number): Promise<void>;
@@ -79,6 +85,13 @@ export interface Environment {
   version: string;
   titleId: string;
 }
+
+/** Lo que se cuenta también con los avisos de la consola, que se ven fuera de la tienda. */
+const SYSTEM_KINDS: Record<SystemNotices, readonly NoticeKind[]> = {
+  all: ['installed', 'removed', 'failed'],
+  failures: ['failed'],
+  none: [],
+};
 
 /** Tras instalar, la consola y ShadowMount+ pueden tardar un poco en contarlo. */
 const SETTLE_MS = 10_000;
@@ -131,8 +144,13 @@ export function createServices(environment: Environment): Services {
     const token = profiles.tokenOf(profileId);
     return profile && token !== null ? new ApiClient(request, profile.baseUrl, token) : null;
   };
-  const notify = (title: string, message: string) =>
-    attempt(() => Notifications.show(title, message));
+  const notices = new Notices(FileSystem, delay);
+  const announce = (notice: NoticeInput) => {
+    notices.add(notice);
+    if (!SYSTEM_KINDS[settings.state.systemNotices].includes(notice.kind)) return;
+    attempt(() => Notifications.show(notice.title, notice.text));
+  };
+  const space = new SpaceWatch(disks, announce);
   const queue = new InstallQueue({
     files: FileSystem,
     installer,
@@ -152,13 +170,14 @@ export function createServices(environment: Environment): Services {
     delay,
     live: () => settings.state.live,
     keepAwake: (enabled) => attempt(() => Power.keepAwake(enabled)),
-    notify,
+    announce,
   });
   const countInstalled = () => queue.snapshot.filter(({ state }) => state === 'completed').length;
   let known = countInstalled();
   queue.subscribe(() => {
     const now = countInstalled();
     if (now > known) {
+      space.check();
       void installed.refresh();
       void delay(SETTLE_MS).then(() => installed.refresh());
     }
@@ -166,7 +185,7 @@ export function createServices(environment: Environment): Services {
   });
   const favorites = new FavoriteStore(FileSystem);
   const info = new InfoReader({ version, firmware, disks, installed });
-  const link = new ServerLink(queue, delay, info);
+  const link = new ServerLink(queue, delay, info, announce);
   return {
     request,
     profiles,
@@ -176,6 +195,8 @@ export function createServices(environment: Environment): Services {
     settings,
     canInstallLive: installer.installLive !== undefined,
     link,
+    notices,
+    newGames: new NewGames(FileSystem, announce),
     discover: () => findServers((options) => LocalNetwork.broadcast(options)),
     delay,
     updater: new StoreUpdater({
@@ -189,18 +210,20 @@ export function createServices(environment: Environment): Services {
     }),
     disks,
     uninstall: (title) => {
-      const name = title.title ?? title.titleId;
+      const { titleId } = title;
+      const about = { title: title.title ?? titleId, titleId };
       installed.uninstall(title).then(
         () => {
-          queue.forget(title.titleId);
-          notify(name, t`Desinstalado`);
+          queue.forget(titleId);
+          announce({ ...about, kind: 'removed', text: t`Desinstalado` });
         },
-        (error: unknown) => notify(name, toAppError(error).message),
+        (error: unknown) => announce({ ...about, kind: 'failed', text: toAppError(error).message }),
       );
     },
     play: (id) => {
       launcher.launch(id).catch((error: unknown) => {
-        link.show({ id: `play-${id}`, text: toAppError(error).message });
+        const title = installed.state.titles.get(id)?.title ?? id;
+        announce({ kind: 'failed', title, text: toAppError(error).message, titleId: id });
       });
     },
     launchFailure: takeLaunchFailure(FileSystem),
@@ -275,9 +298,10 @@ export function useUpdater<T>(select: (state: UpdaterState) => T): T {
   return useSyncExternalStore(updater.subscribe, () => select(updater.state));
 }
 
-export function useNotice(): ServerNotice | null {
-  const { link } = useServices();
-  return useSyncExternalStore(link.subscribe, () => link.notice);
+/** Como `useInstalled`. */
+export function useNotices<T>(select: (state: NoticesState) => T): T {
+  const { notices } = useServices();
+  return useSyncExternalStore(notices.subscribe, () => select(notices.state));
 }
 
 /** Cambia con cada avance de la descarga, varias veces por segundo. */

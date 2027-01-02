@@ -1,5 +1,34 @@
 /** Traducciones de la tienda, en este orden: inglés, francés, alemán, italiano y portugués. */
 export const MESSAGES: Record<string, readonly string[]> = {
+  '{0} fallos': ['{0} failures', '{0} échecs', '{0} Fehler', '{0} errori', '{0} falhas'],
+  '{0} instalaciones terminadas': [
+    '{0} installs finished',
+    '{0} installations terminées',
+    '{0} Installationen abgeschlossen',
+    '{0} installazioni completate',
+    '{0} instalações concluídas',
+  ],
+  '{0} juegos con actualización': [
+    '{0} games with an update',
+    '{0} jeux avec une mise à jour',
+    '{0} Spiele mit Update',
+    '{0} giochi con aggiornamento',
+    '{0} jogos com atualização',
+  ],
+  '{0} juegos desinstalados': [
+    '{0} games uninstalled',
+    '{0} jeux désinstallés',
+    '{0} Spiele deinstalliert',
+    '{0} giochi disinstallati',
+    '{0} jogos desinstalados',
+  ],
+  '{0} juegos nuevos en el servidor': [
+    '{0} new games on the server',
+    '{0} nouveaux jeux sur le serveur',
+    '{0} neue Spiele auf dem Server',
+    '{0} nuovi giochi sul server',
+    '{0} jogos novos no servidor',
+  ],
   'Abre la ficha de un juego y pulsa Descargar e instalar.': [
     "Open a game's page and select Download and install.",
     "Ouvrez la page d'un jeu et choisissez Télécharger et installer.",
@@ -42,6 +71,15 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Atualizar para a {0}',
   ],
   Adelantar: ['Move up', 'Avancer', 'Vorziehen', 'Anticipa', 'Adiantar'],
+  'Además de los de la tienda, que solo se ven dentro de ella. La consola les pone delante «Debug».':
+    [
+      "On top of the store's own, which only show inside it. The console puts “Debug” in front of them.",
+      "En plus de celles de la boutique, visibles seulement à l'intérieur. La console les précède de « Debug ».",
+      'Zusätzlich zu denen des Stores, die nur dort erscheinen. Die Konsole stellt ihnen „Debug“ voran.',
+      'Oltre a quelle dello store, visibili solo al suo interno. La console le fa precedere da «Debug».',
+      'Além dos avisos da loja, que só aparecem dentro dela. O console coloca “Debug” na frente.',
+    ],
+  'Ahora mismo': ['Just now', "À l'instant", 'Gerade eben', 'Adesso', 'Agora mesmo'],
   'Ahora no': ['Not now', 'Pas maintenant', 'Nicht jetzt', 'Non ora', 'Agora não'],
   Ajustes: ['Settings', 'Paramètres', 'Einstellungen', 'Impostazioni', 'Ajustes'],
   'Ajustes de la tienda': [
@@ -58,12 +96,12 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Impostazioni dei download',
     'Ajustes de downloads',
   ],
-  'Al moverse, elegir y volver.': [
-    'When moving, selecting and going back.',
-    'En vous déplaçant, en choisissant et en revenant.',
-    'Beim Bewegen, Auswählen und Zurückgehen.',
-    'Quando ti sposti, scegli e torni indietro.',
-    'Ao navegar, escolher e voltar.',
+  'Al moverse, elegir y volver, y con cada aviso.': [
+    'When moving, selecting and going back, and with each notification.',
+    'En vous déplaçant, en choisissant, en revenant et à chaque notification.',
+    'Beim Bewegen, Auswählen und Zurückgehen und bei jeder Mitteilung.',
+    'Quando ti sposti, scegli e torni indietro, e a ogni notifica.',
+    'Ao navegar, escolher e voltar, e a cada aviso.',
   ],
   Almacenamiento: ['Storage', 'Stockage', 'Speicher', 'Archiviazione', 'Armazenamento'],
   'Almacenamiento ampliado': [
@@ -79,6 +117,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Interner Speicher',
     'Archiviazione interna',
     'Armazenamento interno',
+  ],
+  'Aquí se guardan las instalaciones, los fallos y los juegos nuevos del servidor.': [
+    "Installs, failures and the server's new games are kept here.",
+    'Les installations, les échecs et les nouveaux jeux du serveur sont conservés ici.',
+    'Hier stehen Installationen, Fehler und neue Spiele auf dem Server.',
+    'Qui restano le installazioni, gli errori e i nuovi giochi del server.',
+    'Aqui ficam as instalações, as falhas e os jogos novos do servidor.',
   ],
   Arcade: ['Arcade', 'Arcade', 'Arcade', 'Arcade', 'Arcade'],
   Aventura: ['Adventure', 'Aventure', 'Abenteuer', 'Avventura', 'Aventura'],
@@ -110,6 +155,14 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Du hast noch keine Favoriten',
     'Non hai ancora preferiti',
     'Você ainda não tem favoritos',
+  ],
+  Avisos: ['Notifications', 'Notifications', 'Mitteilungen', 'Notifiche', 'Avisos'],
+  'Avisos de la consola': [
+    'Console notifications',
+    'Notifications de la console',
+    'Mitteilungen der Konsole',
+    'Notifiche della console',
+    'Avisos do console',
   ],
   Biblioteca: ['Library', 'Bibliothèque', 'Bibliothek', 'Libreria', 'Biblioteca'],
   Borrar: ['Delete', 'Effacer', 'Löschen', 'Cancella', 'Apagar'],
@@ -250,6 +303,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Verbunden. Vault5 {0}, {1}.',
     'Connesso. Vault5 {0}, {1}.',
     'Conectado. Vault5 {0}, {1}.',
+  ],
+  'Conexión recuperada': [
+    'Connection restored',
+    'Connexion rétablie',
+    'Verbindung wiederhergestellt',
+    'Connessione ripristinata',
+    'Conexão recuperada',
   ],
   Conservar: ['Keep', 'Conserver', 'Behalten', 'Mantieni', 'Manter'],
   Consola: ['Console', 'Console', 'Konsole', 'Console', 'Console'],
@@ -465,12 +525,26 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Il server non è riuscito a controllare le versioni su GitHub.',
     'O servidor não conseguiu consultar as versões no GitHub.',
   ],
+  'El servidor no responde': [
+    "The server isn't responding",
+    'Le serveur ne répond pas',
+    'Der Server antwortet nicht',
+    'Il server non risponde',
+    'O servidor não responde',
+  ],
   'El servidor respondió con un error (HTTP {0}).': [
     'The server returned an error (HTTP {0}).',
     'Le serveur a renvoyé une erreur (HTTP {0}).',
     'Der Server hat einen Fehler gemeldet (HTTP {0}).',
     'Il server ha risposto con un errore (HTTP {0}).',
     'O servidor respondeu com um erro (HTTP {0}).',
+  ],
+  'El servidor vuelve a responder.': [
+    'The server is responding again.',
+    'Le serveur répond de nouveau.',
+    'Der Server antwortet wieder.',
+    'Il server risponde di nuovo.',
+    'O servidor voltou a responder.',
   ],
   'El servidor ya no encuentra este juego en su origen.': [
     'The server can no longer find this game in its source.',
@@ -682,13 +756,16 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Salvar os downloads em',
   ],
   Género: ['Genre', 'Genre', 'Genre', 'Genere', 'Gênero'],
-  'Hay actualizaciones de {0} juegos instalados. Míralas en Biblioteca': [
-    'Updates available for {0} installed games. See them in Library',
-    'Mises à jour disponibles pour {0} jeux installés. Voir dans Bibliothèque',
-    'Updates für {0} installierte Spiele. Sieh sie dir in der Bibliothek an',
-    'Aggiornamenti per {0} giochi installati. Guardali in Libreria',
-    'Há atualizações para {0} jogos instalados. Veja na Biblioteca',
+  'Hace {0} días': [
+    '{0} days ago',
+    'Il y a {0} jours',
+    'Vor {0} Tagen',
+    '{0} giorni fa',
+    'Há {0} dias',
   ],
+  'Hace {0} h': ['{0} h ago', 'Il y a {0} h', 'Vor {0} Std.', '{0} h fa', 'Há {0} h'],
+  'Hace {0} min': ['{0} min ago', 'Il y a {0} min', 'Vor {0} Min.', '{0} min fa', 'Há {0} min'],
+  'Hace un día': ['1 day ago', 'Il y a un jour', 'Vor einem Tag', 'Un giorno fa', 'Há um dia'],
   'Hay actualización': [
     'Update available',
     'Mise à jour disponible',
@@ -718,13 +795,6 @@ export const MESSAGES: Record<string, readonly string[]> = {
       'Ci sono download in corso. Si fermano alla chiusura dello store e riprendono da dove erano quando lo riapri.',
       'Há downloads em andamento. Eles param quando a loja é fechada e continuam de onde estavam quando você a abrir de novo.',
     ],
-  'Hay una actualización de {0}': [
-    'Update available for {0}',
-    'Mise à jour disponible pour {0}',
-    'Update für {0} verfügbar',
-    "C'è un aggiornamento di {0}",
-    'Há uma atualização de {0}',
-  ],
   'Hay una versión nueva, pero todavía se está publicando. Prueba dentro de unos minutos.': [
     'There is a new version, but it is still being published. Try again in a few minutes.',
     'Il y a une nouvelle version, mais elle est encore en cours de publication. Réessaie dans quelques minutes.',
@@ -741,12 +811,12 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Imagem de disco',
   ],
   Información: ['Information', 'Informations', 'Informationen', 'Informazioni', 'Informações'],
-  'Instalación pedida desde el panel: {0}': [
-    'Install requested from the panel: {0}',
-    'Installation demandée depuis le panneau : {0}',
-    'Installation vom Panel angefordert: {0}',
-    'Installazione richiesta dal pannello: {0}',
-    'Instalação pedida pelo painel: {0}',
+  'Instalación pedida desde el panel': [
+    'Install requested from the panel',
+    'Installation demandée depuis le panneau',
+    'Installation vom Panel angefordert',
+    'Installazione richiesta dal pannello',
+    'Instalação pedida pelo painel',
   ],
   Instalado: ['Installed', 'Installé', 'Installiert', 'Installato', 'Instalado'],
   'Instalado, {0}': [
@@ -961,6 +1031,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     "Lo store si è chiuso durante l'installazione. Se il gioco non compare, riprova.",
     'A loja foi fechada durante a instalação. Se o jogo não aparecer, tente de novo.',
   ],
+  'La tienda sigue intentándolo.': [
+    'The store keeps trying.',
+    "La boutique continue d'essayer.",
+    'Der Store versucht es weiter.',
+    'Lo store continua a provare.',
+    'A loja continua tentando.',
+  ],
   'La tienda tardó demasiado en cerrarse.': [
     'The store took too long to close.',
     'La boutique a mis trop de temps à se fermer.',
@@ -1014,6 +1091,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'I più votati',
     'Mais bem avaliados',
   ],
+  'Míralos en Biblioteca.': [
+    'See them in Library.',
+    'Retrouvez-les dans Bibliothèque.',
+    'Du findest sie in der Bibliothek.',
+    'Guardali in Libreria.',
+    'Veja-os na Biblioteca.',
+  ],
   'Modo directo': ['Direct mode', 'Mode direct', 'Direktmodus', 'Modalità diretta', 'Modo direto'],
   'Modo directo (en pruebas)': [
     'Direct mode (experimental)',
@@ -1055,6 +1139,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Nicht laden',
     'Non scaricare',
     'Não baixar',
+  ],
+  'No hay avisos': [
+    'No notifications',
+    'Aucune notification',
+    'Keine Mitteilungen',
+    'Nessuna notifica',
+    'Nenhum aviso',
   ],
   'No hay descargas': [
     'No downloads',
@@ -1197,12 +1288,12 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Non completato',
     'Não foi possível concluir',
   ],
-  'No se pudo instalar lo pedido. {0}': [
-    "Couldn't install what was requested. {0}",
-    "Impossible d'installer ce qui a été demandé. {0}",
-    'Das Angeforderte konnte nicht installiert werden. {0}',
-    'Impossibile installare quanto richiesto. {0}',
-    'Não foi possível instalar o que foi pedido. {0}',
+  'No se pudo instalar lo pedido': [
+    "Couldn't install what was requested",
+    "Impossible d'installer ce qui a été demandé",
+    'Das Angeforderte konnte nicht installiert werden',
+    'Impossibile installare quanto richiesto',
+    'Não foi possível instalar o que foi pedido',
   ],
   'No se puede conectar con el servidor. Comprueba que está encendido y en la misma red.': [
     "Can't connect to the server. Check that it is on and on the same network.",
@@ -1224,6 +1315,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Neu seit deinem letzten Besuch',
     "Novità dall'ultima visita",
     'Novo desde sua última visita',
+  ],
+  'Nuevo en el servidor': [
+    'New on the server',
+    'Nouveau sur le serveur',
+    'Neu auf dem Server',
+    'Nuovo sul server',
+    'Novo no servidor',
   ],
   'O abre {0}/admin y escribe': [
     'Or open {0}/admin and enter',
@@ -1321,6 +1419,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
   ],
   Puzle: ['Puzzle', 'Réflexion', 'Puzzle', 'Rompicapo', 'Quebra-cabeça'],
   Puzles: ['Puzzle', 'Réflexion', 'Puzzle', 'Rompicapo', 'Quebra-cabeças'],
+  'Queda poco espacio': [
+    'Running low on space',
+    "Il reste peu d'espace",
+    'Wenig Speicherplatz übrig',
+    'Lo spazio sta finendo',
+    'Resta pouco espaço',
+  ],
   Quitar: ['Remove', 'Retirer', 'Entfernen', 'Rimuovi', 'Remover'],
   'Quitar de la lista': [
     'Remove from the list',
@@ -1464,6 +1569,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Nicht geprüft',
     'Non verificata',
     'Não verificada',
+  ],
+  'Solo los fallos': [
+    'Failures only',
+    'Échecs uniquement',
+    'Nur Fehler',
+    'Solo gli errori',
+    'Só as falhas',
   ],
   Sonidos: ['Sounds', 'Sons', 'Töne', 'Suoni', 'Sons'],
   Tamaño: ['Size', 'Taille', 'Größe', 'Dimensione', 'Tamanho'],

@@ -40,6 +40,8 @@ los descarga e instala con el mando.
   opcional en PlayStation Store, e instalaciones a distancia. De cada consola ves los juegos instalados, el
   espacio libre y el último diagnóstico.
 - **Historial de instalaciones:** quién instaló qué, en qué consola y cuándo, y por qué falló si falló.
+- **Avisos en la tienda:** qué se ha instalado, qué ha fallado y por qué, y qué juegos nuevos hay, con una lista de
+  los últimos.
 - **Avisos en el móvil:** cuando entra un juego o termina una instalación, con ntfy, Discord o tu propio
   servicio.
 - **Colecciones automáticas:** pones las reglas, como «PS5, rol, nota de 80 o más», y los juegos entran solos.

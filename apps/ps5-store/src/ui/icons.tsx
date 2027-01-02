@@ -18,6 +18,8 @@ export type IconName =
   | 'sort'
   | 'check'
   | 'alert'
+  | 'bell'
+  | 'trash'
   | 'close';
 
 function shapes(name: IconName, tone: string): ReactNode {
@@ -91,6 +93,20 @@ function shapes(name: IconName, tone: string): ReactNode {
       return <Path d="M5 12.5 L10 17.5 L19 7" {...line} />;
     case 'alert':
       return <Path d="M12 4 L21 19.5 L3 19.5 Z M12 10 L12 14 M12 16.8 L12.1 16.8" {...line} />;
+    case 'bell':
+      return (
+        <Path
+          d="M6 16.5 C7.4 15 7.4 13 7.4 10.5 C7.4 7 9.4 5 12 5 C14.6 5 16.6 7 16.6 10.5 C16.6 13 16.6 15 18 16.5 Z M10.2 19.6 C11 20.6 13 20.6 13.8 19.6 M12 3 L12 5"
+          {...line}
+        />
+      );
+    case 'trash':
+      return (
+        <Path
+          d="M4.5 7 L19.5 7 M9 7 L9 4.5 L15 4.5 L15 7 M6.5 7 L7.5 20 L16.5 20 L17.5 7 M10.3 11 L10.3 16 M13.7 11 L13.7 16"
+          {...line}
+        />
+      );
     case 'close':
       return <Path d="M6 6 L18 18 M18 6 L6 18" {...line} />;
     case 'sort':

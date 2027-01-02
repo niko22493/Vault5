@@ -32,6 +32,17 @@ export function formatDate(iso: string): string {
   return name === undefined ? t`Desconocida` : `${Number(day)} ${name} ${year}`;
 }
 
+/** Cuánto hace de algo, en milisegundos desde 1970. */
+export function formatAgo(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return t`Ahora mismo`;
+  if (minutes < 60) return t`Hace ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t`Hace ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? t`Hace un día` : t`Hace ${days} días`;
+}
+
 export function formatRemaining(bytes: number, bytesPerSecond: number): string | null {
   if (bytesPerSecond <= 0) return null;
   const seconds = Math.ceil(bytes / bytesPerSecond);

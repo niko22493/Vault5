@@ -13,14 +13,16 @@ import ps5Small from './assets/ps5-20.png';
 import back from './assets/back.wav';
 import blocked from './assets/blocked.wav';
 import move from './assets/move.wav';
+import notice from './assets/notice.wav';
 import page from './assets/page.wav';
 import press from './assets/press.wav';
+import trouble from './assets/trouble.wav';
 
 /** Negro liso, para fundir una imagen sobre otra: la GPU solo funde imágenes. */
 export const BLACK = black;
 
 /** Los genera `scripts/sonidos.mjs`. */
-export const SOUNDS = { back, blocked, move, page, press };
+export const SOUNDS = { back, blocked, move, notice, page, press, trouble };
 
 export interface Logo {
   source: string;

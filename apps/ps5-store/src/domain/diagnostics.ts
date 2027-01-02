@@ -1,13 +1,11 @@
 import { compareVersions, type ConsoleCheck } from '@vault5/contracts';
 import { checkServer, type ApiClient, type HttpRequest } from './api-client.ts';
-import type { Disk } from './disks.ts';
+import { LOW_SPACE_BYTES, type Disk } from './disks.ts';
 import { toAppError } from './errors.ts';
 import { formatBytes, plural } from './format.ts';
 import type { InstalledGames } from './installed.ts';
 import type { TextFiles } from './json-file.ts';
 import { t } from '../i18n/index.ts';
-
-const LOW_SPACE_BYTES = 20_000_000_000;
 
 export interface DiagnosticsDependencies {
   /** La de la tienda. */
