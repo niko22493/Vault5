@@ -4,9 +4,11 @@ import { useState } from 'react';
 import { needsNewer } from '../domain/firmware.ts';
 import { formatBytes } from '../domain/format.ts';
 import type { InstalledStatus } from '../domain/installed.ts';
-import { addonLabel, isFinished, type QueueJob, type Selection } from '../domain/queue.ts';
+import { addonLabel, isFinished, type QueueJob } from '../domain/queue-job.ts';
+import type { Selection } from '../domain/queue.ts';
 import { BLEED, color, glass, radius, type } from './theme.ts';
-import { Button, CheckBox, Dialog, Ring, useFocused } from './widgets.tsx';
+import { Button, CheckBox, Ring, useFocused } from './controls.tsx';
+import { Dialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
 const WIDTH = 980;

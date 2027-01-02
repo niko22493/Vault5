@@ -19,17 +19,10 @@ import {
   solid,
   type,
 } from '../ui/theme.ts';
-import {
-  Artwork,
-  Backdrop,
-  Button,
-  Hints,
-  Notice,
-  PLATFORM_LABEL,
-  Ring,
-  SECTION_HINT,
-  useFocused,
-} from '../ui/widgets.tsx';
+import { Artwork, Backdrop, PLATFORM_LABEL } from '../ui/artwork.tsx';
+import { Button, Ring, useFocused } from '../ui/controls.tsx';
+import { Notice } from '../ui/dialogs.tsx';
+import { Hints, SECTION_HINT } from '../ui/pad.tsx';
 import { genreName } from '../domain/genres.ts';
 import { msg, t, tr } from '../i18n/index.ts';
 

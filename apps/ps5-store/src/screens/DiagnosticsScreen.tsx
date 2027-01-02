@@ -6,7 +6,9 @@ import { toAppError } from '../domain/errors.ts';
 import { useServices } from '../services.ts';
 import { Icon, type IconName } from '../ui/icons.tsx';
 import { color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
-import { Button, Hints, Overlay } from '../ui/widgets.tsx';
+import { Button } from '../ui/controls.tsx';
+import { Overlay } from '../ui/dialogs.tsx';
+import { Hints } from '../ui/pad.tsx';
 import { t } from '../i18n/index.ts';
 
 const TOP = 60;

@@ -7,7 +7,8 @@ import { Icon } from './icons.tsx';
 import { ProgressBar } from './motion.tsx';
 import { useRemoteMedia } from './remote-media.ts';
 import { color, contentWidth, screen, type } from './theme.ts';
-import { Hints, Notice, Overlay } from './widgets.tsx';
+import { Notice, Overlay } from './dialogs.tsx';
+import { Hints } from './pad.tsx';
 
 const STEP_SECONDS = 10;
 /** Al mantener pulsado se salta una sola vez, cuando se suelta. */

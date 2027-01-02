@@ -21,7 +21,7 @@ import {
 } from './services.ts';
 import { useFeedback } from './ui/feedback.ts';
 import { Header, SECTIONS, type Section } from './ui/Header.tsx';
-import { MessageDialog } from './ui/widgets.tsx';
+import { MessageDialog } from './ui/dialogs.tsx';
 import { SlideIn } from './ui/motion.tsx';
 import { Splash } from './ui/Splash.tsx';
 import { color, glass, radius, screen, type } from './ui/theme.ts';

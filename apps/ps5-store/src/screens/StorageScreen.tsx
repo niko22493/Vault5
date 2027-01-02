@@ -7,7 +7,10 @@ import { useInstalled, useServices } from '../services.ts';
 import { ProgressBar } from '../ui/motion.tsx';
 import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
 import { UninstallDialog } from '../ui/UninstallDialog.tsx';
-import { FORMAT_LABEL, Hints, Notice, Overlay, Ring, useFocused } from '../ui/widgets.tsx';
+import { FORMAT_LABEL } from '../ui/artwork.tsx';
+import { Ring, useFocused } from '../ui/controls.tsx';
+import { Notice, Overlay } from '../ui/dialogs.tsx';
+import { Hints } from '../ui/pad.tsx';
 import { t } from '../i18n/index.ts';
 
 const LIST_WIDTH = 1230;

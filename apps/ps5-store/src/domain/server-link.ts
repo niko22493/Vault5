@@ -3,7 +3,8 @@ import type { ApiClient } from './api-client.ts';
 import type { InfoReader, InfoReading } from './console-info.ts';
 import { toAppError } from './errors.ts';
 import { jobFraction, jobName, jobText } from './job-text.ts';
-import { isFinished, type InstallQueue } from './queue.ts';
+import { isFinished } from './queue-job.ts';
+import type { InstallQueue } from './queue.ts';
 import { t } from '../i18n/index.ts';
 
 export const IDLE_MS = 5000;

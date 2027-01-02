@@ -1,6 +1,6 @@
 import type { InstalledTitle } from '../domain/installed.ts';
 import { useServices } from '../services.ts';
-import { ConfirmDialog } from './widgets.tsx';
+import { ConfirmDialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
 /** Confirma y desinstala. El resultado llega como aviso de la consola, porque puede tardar. */

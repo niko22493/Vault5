@@ -1,5 +1,6 @@
 import { formatBytes, formatPercent, formatRemaining } from './format.ts';
-import { RETRY_DELAYS_MS, type QueueJob } from './queue.ts';
+import type { QueueJob } from './queue-job.ts';
+import { RETRY_DELAYS_MS } from './queue.ts';
 import { t } from '../i18n/index.ts';
 
 export const jobName = ({ title, label }: QueueJob): string =>

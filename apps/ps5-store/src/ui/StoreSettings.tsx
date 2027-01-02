@@ -3,7 +3,8 @@ import { LANGUAGES, LANGUAGE_NAMES, t } from '../i18n/index.ts';
 import { systemLanguage, useServices, useSettings } from '../services.ts';
 import { Choices, Toggle, WIDTH } from './DownloadSettings.tsx';
 import { type } from './theme.ts';
-import { Button, Dialog, Pill } from './widgets.tsx';
+import { Button, Pill } from './controls.tsx';
+import { Dialog } from './dialogs.tsx';
 
 /** Idioma, sonidos y vibración. Los cambios se aplican al momento. */
 export function StoreSettings({ onClose }: { onClose: () => void }) {

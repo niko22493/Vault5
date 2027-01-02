@@ -7,7 +7,8 @@ import { toAppError } from '../domain/errors.ts';
 import { useServices } from '../services.ts';
 import { QrCode } from './QrCode.tsx';
 import { color, type } from './theme.ts';
-import { Button, Dialog } from './widgets.tsx';
+import { Button } from './controls.tsx';
+import { Dialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
 const WIDTH = 1240;

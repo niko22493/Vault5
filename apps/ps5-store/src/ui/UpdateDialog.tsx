@@ -4,7 +4,8 @@ import { formatBytes, formatPercent } from '../domain/format.ts';
 import { usePendingJobs, useServices, useUpdater } from '../services.ts';
 import { color, type } from './theme.ts';
 import { ProgressBar } from './motion.tsx';
-import { Button, Dialog } from './widgets.tsx';
+import { Button } from './controls.tsx';
+import { Dialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
 const WIDTH = 1040;
