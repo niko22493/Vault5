@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { jobsOfGame, type QueueJob } from './queue.ts';
+import { jobsOfGame, type QueueJob } from './queue-job.ts';
 
 const job = (id: string, gameId: string, profileId = 'p') =>
   ({ id, gameId, profileId, receivedBytes: 0 }) as QueueJob;

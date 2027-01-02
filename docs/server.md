@@ -134,6 +134,18 @@ age rating and days since it was added. It includes the games that match everyth
 one is enough. The panel shows which games match as you change them. An automatic collection updates itself
 whenever a game arrives or its info changes; games missing a value, such as the score, are left out.
 
+## Editing several games
+
+In **Library**, **Select several** turns each game into a checkbox. The selection is kept while you search,
+filter or change page, and **Select all** adds every game in the current search. **Edit** then lets you:
+
+- Add and remove genres. A game can have up to 10.
+- Set the age rating, or clear it.
+- Add them to collections made by hand, or take them out.
+- Hide them from an account or show them again. The age limit of the account still applies.
+
+Whatever you leave as **No change** stays as it was in each game. If something can't be done, no game changes.
+
 ## What's new and similar games
 
 - **New since your last visit.** The first row in Discover shows the games, updates and DLC that have arrived
@@ -153,6 +165,10 @@ whenever a game arrives or its info changes; games missing a value, such as the 
 - **View console.** Shows its firmware, the space on each drive, the installed games, which ones have a newer
   version and the last diagnostics. It is the last thing the console reported, so you can see it while the
   console is off. It needs the store on 0.13.0 or later.
+- **History.** Shows what has been installed on the consoles: the game, the console and its account, when, and if it
+  failed, why. You can see only the failures, or one console or account. It starts with 0.15.0, keeps the last
+  5,000 installs and is emptied with **Clear history**. The time is when the console told the server, and what
+  finishes while the server is stopped isn't recorded.
 - **Minimum firmware.** Read from PS5 games when scanning. If your catalogue is older than 0.13.0, scan the
   sources again to fill it in. You can correct it on the game's page.
 - **Favourites.** They belong to the account: all its consoles see the same ones and backups include them. Those
@@ -315,8 +331,8 @@ in Spanish.
 The server makes a backup every week and keeps the last 7. In **Backups** you can choose another interval, make
 one right away, download it, upload it and restore it.
 
-- **What they include.** Catalogue, images, collections, accounts, favourites, consoles, sources and settings. Not the
-  games, nor the saved trailers: those are downloaded again.
+- **What they include.** Catalogue, images, collections, accounts, favourites, consoles, history, sources and settings. Not
+  the games, nor the saved trailers: those are downloaded again.
 - **Where they are.** In `backups`, inside the data folder. If that disk breaks they are lost with it, so
   download one from time to time.
 - **When you restore.** Everything goes back to how it was on the day of the backup, passwords included. You
@@ -360,6 +376,7 @@ administrator.
 | `GET /api/v1/store/update`                         | Console | Latest version of the store. `refresh=true` checks again                                      |
 | `GET`, `HEAD /api/v1/store/package/:version`       | Console | Its package, with `Range`, `If-Range` and `ETag`                                              |
 | `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Sources, games, updates and DLC. With `/:id/verify`, checks a file                            |
+| `PATCH /api/v1/admin/games`                        | Admin   | Edits several games at once. `GET /games/ids` gives those in a search                         |
 | `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Packages no longer in their source, and removing them                                         |
 | `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Language, how often to scan and back up, and whether to save images and trailers              |
 | `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Phone notifications. With `/test`, sends a test                                               |
@@ -367,6 +384,7 @@ administrator.
 | `/api/v1/admin/collections`                        | Admin   | Collections and their order. With `/preview`, the games that match some rules                 |
 | `/api/v1/admin/backups`                            | Admin   | Backups: create, download, upload (`/upload`), restore and delete                             |
 | `/api/v1/admin/devices`, `users`                   | Admin   | Consoles and accounts                                                                         |
+| `GET`, `DELETE /api/v1/admin/activity`             | Admin   | Install history: `result=failed`, `device`, `user`, `page`, `pageSize`                        |
 | `POST /api/v1/admin/devices/:id/installs`          | Admin   | Installs a game on a console                                                                  |
 | `GET`, `POST /api/v1/admin/info`                   | Admin   | Games without info and lookup in PlayStation Store                                            |
 | `/api/v1/admin/jobs`, `events`                     | Admin   | Jobs and their live progress (SSE)                                                            |

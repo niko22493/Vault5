@@ -116,5 +116,5 @@ The documentation is also in both languages: if you change a page, change its ot
    ([sessions.ts](apps/backend/src/providers/sessions.ts)) so that scans reuse it.
 2. Register it in [registry.ts](apps/backend/src/providers/registry.ts), stating which fields are secret so
    that they are stored encrypted.
-3. Add its label and fields to `KINDS`, in `apps/backend/panel/panel.js`.
+3. Add its label and fields to `KINDS`, in `apps/backend/panel/views/sources.js`.
 4. Test it with a real server for the protocol, as the tests in `apps/backend/test` do.

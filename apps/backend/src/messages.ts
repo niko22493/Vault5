@@ -34,6 +34,8 @@ export const ENGLISH: Record<string, string> = {
   '{0} de {1} ficheros guardados': '{0} of {1} files saved',
   '{0}. Los demás se ven de PlayStation Store.': '{0}. The rest are viewed from PlayStation Store.',
   'Elige al menos una regla.': 'Choose at least one rule.',
+  '«{0}» tendría más de {1} géneros. No se ha cambiado ningún juego.':
+    '“{0}” would have more than {1} genres. No game has been changed.',
   'Una colección automática no tiene juegos elegidos a mano.':
     "An automatic collection doesn't have games chosen by hand.",
   'Nuevo desde tu última visita': 'New since your last visit',

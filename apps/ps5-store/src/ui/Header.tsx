@@ -4,7 +4,7 @@ import { usePendingJobs, useServices } from '../services.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { GlidingPill } from './motion.tsx';
 import { color, radius, screen, type } from './theme.ts';
-import { Pill, Ring, useFocused } from './widgets.tsx';
+import { Pill, Ring, useFocused } from './controls.tsx';
 import { msg, t, tr } from '../i18n/index.ts';
 
 /** En el orden de L1 y R1, que coincide con el de la cabecera. */

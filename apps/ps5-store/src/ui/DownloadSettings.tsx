@@ -5,7 +5,8 @@ import { formatBytes } from '../domain/format.ts';
 import { SPEED_LIMITS } from '../domain/settings.ts';
 import { useServices, useSettings } from '../services.ts';
 import { BLEED, glass, radius, type } from './theme.ts';
-import { Button, CheckBox, Dialog, Pill, Ring, useFocused } from './widgets.tsx';
+import { Button, CheckBox, Pill, Ring, useFocused } from './controls.tsx';
+import { Dialog } from './dialogs.tsx';
 import { t } from '../i18n/index.ts';
 
 export const WIDTH = 1120;

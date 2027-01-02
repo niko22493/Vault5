@@ -1,5 +1,5 @@
 /** Lo que no debe crecer con el tamaño del catálogo ni repetirse en cada visita. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,23 +45,23 @@ beforeAll(async () => {
   token = login.json<{ token: string }>().token;
 
   const { store } = app;
-  const { id: sourceId } = store.createSource('Disco', 'local', {});
+  const { id: sourceId } = store.sources.create('Disco', 'local', {});
   store.transaction(() => {
     for (let index = 0; index < GAMES; index += 1) {
       const common = { sourceId, titleId: `CUSA${index + 10_000}`, sizeBytes: 1000 + index };
-      const game = store.createGame({
+      const game = store.games.create({
         ...{ ...common, path: `juego-${index}.pkg`, title: `Juego ${index}`, version: '01.00' },
         ...{ contentId: null, platform: 'ps4', format: 'pkg', minAge: null },
       });
       // Los impares no tienen nada.
       if (index % 2 === 1) continue;
-      store.addMedia(game.id, 'screenshot', { mime: 'image/png', data: PNG }, 'user');
+      store.media.add(game.id, 'screenshot', { mime: 'image/png', data: PNG }, 'user');
       for (const [kind, version] of [
         ['dlc', null],
         ['update', '01.02'],
         ['update', `01.${index + 10}`],
       ] as const) {
-        store.createAddon({
+        store.addons.create({
           ...{ ...common, gameId: game.id, kind, version, title: `Extra de ${index}` },
           minFirmware: null,
           path: `extra-${index}-${version ?? kind}.pkg`,
@@ -156,8 +156,27 @@ describe('panel', () => {
     expect(headers['content-encoding']).toBeUndefined();
   });
 
+  it('pide de una vez todos sus módulos', async () => {
+    const page = (await original('index.html')).toString();
+    const asked = [...page.matchAll(/modulepreload" href="\/admin\/([^"]+)"/g)].map(
+      ([, name]) => name,
+    );
+    const names = await readdir(new URL('../panel/', import.meta.url), { recursive: true });
+    const modules = names
+      .map((name) => name.replaceAll('\\', '/'))
+      .filter((name) => /\.js$/.test(name));
+    expect(asked.sort()).toEqual(modules.sort());
+    for (const name of modules) {
+      const { statusCode, headers } = await load(name);
+      expect([statusCode, headers['content-type']], name).toEqual([
+        200,
+        expect.stringContaining('javascript'),
+      ]);
+    }
+  });
+
   it('no sirve otros ficheros', async () => {
-    for (const name of ['OFL.txt', '..%2fpackage.json', 'constructor']) {
+    for (const name of ['OFL.txt', '..%2fpackage.json', 'constructor', 'views', 'views/']) {
       expect((await load(name)).statusCode).toBe(404);
     }
   });

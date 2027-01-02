@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { Icon } from './icons.tsx';
 import { color, glass, radius, screen, type } from './theme.ts';
-import { Ring, useFocused } from './widgets.tsx';
+import { Ring, useFocused } from './controls.tsx';
 
 export const SEARCH_WIDTH = 560;
 const PADDING = 28;

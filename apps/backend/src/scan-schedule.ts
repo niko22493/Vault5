@@ -30,17 +30,17 @@ export class ScanSchedule {
 
   /** Minutos entre escaneos; 0 si solo se escanea a mano. */
   get minutes(): number {
-    return Number(this.store.getSetting(SETTING) ?? DEFAULT_MINUTES);
+    return Number(this.store.settings.get(SETTING) ?? DEFAULT_MINUTES);
   }
 
   set minutes(value: number) {
-    this.store.setSetting(SETTING, String(value));
+    this.store.settings.set(SETTING, String(value));
   }
 
   check(now: Date): void {
     const { minutes } = this;
     if (minutes === 0) return;
-    for (const source of this.store.listSources()) {
+    for (const source of this.store.sources.list()) {
       if (source.kind === 'http') continue;
       // Uno recién añadido espera su turno: quizá aún se esté configurando.
       const last = Date.parse(source.scannedAt ?? source.createdAt);

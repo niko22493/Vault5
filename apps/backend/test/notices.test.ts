@@ -123,7 +123,7 @@ describe('avisos', () => {
       ...{ host, format: 'ntfy', failure: null },
       events: ['game', 'installed', 'failed'],
     });
-    expect(app.store.getSetting('notifications')).not.toContain('tema');
+    expect(app.store.settings.get('notifications')).not.toContain('tema');
     await scan();
     await scan();
     expect(received).toEqual([

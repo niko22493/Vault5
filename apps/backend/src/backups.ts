@@ -101,11 +101,11 @@ export class Backups {
 
   /** Días entre copias automáticas; 0 si solo se hacen a mano. */
   get days(): number {
-    return Number(this.store.getSetting(SETTING) ?? DEFAULT_DAYS);
+    return Number(this.store.settings.get(SETTING) ?? DEFAULT_DAYS);
   }
 
   set days(value: number) {
-    this.store.setSetting(SETTING, String(value));
+    this.store.settings.set(SETTING, String(value));
   }
 
   /** De la más nueva a la más antigua. */

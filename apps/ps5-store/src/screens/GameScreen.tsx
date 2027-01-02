@@ -1,30 +1,15 @@
-import type { AddonKind, GameDetail, GameSummary, IntegrityState } from '@vault5/contracts';
-import {
-  FocusScope,
-  Image,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useController,
-} from '@ps5-react/core';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, Text, View } from '@ps5-react/core';
+import type { GameDetail, GameSummary } from '@vault5/contracts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
-import { toAppError, type AppError } from '../domain/errors.ts';
+import { type AppError, toAppError } from '../domain/errors.ts';
 import { firmwareFor, needsNewer } from '../domain/firmware.ts';
-import { formatBytes, formatDate, plural } from '../domain/format.ts';
+import { formatBytes } from '../domain/format.ts';
 import { genreName } from '../domain/genres.ts';
-import { isBusy, jobFraction, jobText } from '../domain/job-text.ts';
-import type { InstalledStatus } from '../domain/installed.ts';
-import {
-  canCancel,
-  canPause,
-  canRetry,
-  isFinished,
-  type QueueJob,
-  type Selection,
-} from '../domain/queue.ts';
-import { excerpt, paragraphs } from '../domain/text.ts';
+import { canCancel, isFinished } from '../domain/queue-job.ts';
+import type { Selection } from '../domain/queue.ts';
+import { excerpt } from '../domain/text.ts';
+import { t } from '../i18n/index.ts';
 import {
   useFavorites,
   useGameJobs,
@@ -33,317 +18,24 @@ import {
   useInstalledTitle,
   useServices,
 } from '../services.ts';
-import { InstallDialog } from '../ui/InstallDialog.tsx';
-import { UninstallDialog } from '../ui/UninstallDialog.tsx';
 import { GameRow } from '../ui/GameRow.tsx';
-import { ProgressBar } from '../ui/motion.tsx';
-import { useRemoteMedia } from '../ui/remote-media.ts';
+import { InstallDialog } from '../ui/InstallDialog.tsx';
 import { TrailerPlayer } from '../ui/TrailerPlayer.tsx';
-import { BLEED, color, contentWidth, glass, radius, screen, type } from '../ui/theme.ts';
-import {
-  Artwork,
-  Backdrop,
-  BoxArt,
-  Button,
-  ConfirmDialog,
-  FORMAT_LABEL,
-  Hints,
-  Notice,
-  Overlay,
-  PLATFORM_LABEL,
-  Ring,
-  Score,
-  useFocused,
-} from '../ui/widgets.tsx';
-import { msg, t, tr } from '../i18n/index.ts';
+import { UninstallDialog } from '../ui/UninstallDialog.tsx';
+import { Backdrop, BoxArt, PLATFORM_LABEL, Score } from '../ui/artwork.tsx';
+import { Button } from '../ui/controls.tsx';
+import { ConfirmDialog, Notice, Overlay } from '../ui/dialogs.tsx';
+import { Hints } from '../ui/pad.tsx';
+import { BLEED, color, contentWidth, screen, type } from '../ui/theme.ts';
+import { About } from './game/About.tsx';
+import { InstallButton, Progress } from './game/InstallButton.tsx';
+import { Screenshots, Viewer } from './game/Screenshots.tsx';
 
 const COVER_WIDTH = 360;
+
 const COVER_GAP = 60;
-const COLUMN = 1060;
-const SHOT = { width: 480, height: 270 };
-const SHOT_GAP = 26;
 
-const INTEGRITY: Record<IntegrityState, string> = {
-  verified: msg`Verificada`,
-  unverified: msg`Sin verificar`,
-  mismatch: msg`El hash no coincide`,
-};
-
-/** Aparece antes que los datos completos (`game`) para tener el foco desde el principio. */
-function InstallButton(props: {
-  game: GameSummary | GameDetail;
-  status: InstalledStatus | null;
-  /** Los de este juego. */
-  jobs: QueueJob[];
-  /** Se ha pulsado y se espera a que lleguen los datos. */
-  waiting: boolean;
-  onInstall: () => void;
-  onCancel: () => void;
-}) {
-  const { game, status, jobs, waiting } = props;
-  const { queue } = useServices();
-  if (game.integrity === 'mismatch') return null;
-  const failed = jobs.filter(canRetry);
-  if (jobs.some(canCancel)) {
-    const active = jobs.filter(canPause);
-    return (
-      <>
-        <Button
-          primary
-          autoFocus
-          label={active.length > 0 ? t`Pausar` : t`Continuar`}
-          onPress={() => {
-            if (active.length > 0) active.forEach((job) => queue.pause(job.id));
-            else jobs.forEach((job) => queue.resume(job.id));
-          }}
-        />
-        <Button label={t`Cancelar descarga`} onPress={props.onCancel} />
-      </>
-    );
-  }
-  if (jobs.some((job) => job.state === 'installing')) return null;
-  if (failed.length > 0) {
-    return (
-      <Button
-        primary
-        autoFocus
-        label={t`Reintentar`}
-        onPress={() => failed.forEach((job) => queue.retry(job.id))}
-      />
-    );
-  }
-  const fresh = jobs.length === 0 && status === null;
-  const again = 'addons' in game && game.addons.length > 0 ? t`Instalar más` : t`Instalar de nuevo`;
-  return (
-    <Button
-      // Si ya está al día, lo principal es jugar.
-      primary={status !== 'installed'}
-      autoFocus={status !== 'installed'}
-      icon="download"
-      label={
-        waiting
-          ? t`Preparando`
-          : status === 'update'
-            ? t`Actualizar`
-            : fresh
-              ? t`Descargar e instalar`
-              : again
-      }
-      onPress={props.onInstall}
-    />
-  );
-}
-
-const SHOWN_JOBS = 3;
-
-/** Lo que está en marcha o, si ya no queda nada, cómo acabó. */
-function Progress({ jobs }: { jobs: QueueJob[] }) {
-  const unfinished = jobs.filter((job) => !isFinished(job));
-  const failed = jobs.filter((job) => job.state === 'failed');
-  const shown = unfinished.length > 0 ? unfinished : failed.length > 0 ? failed : jobs.slice(-1);
-  return (
-    <View style={{ gap: 20 }}>
-      {shown.slice(0, SHOWN_JOBS).map((job) => (
-        <View key={job.id} style={{ width: COLUMN, gap: 12 }}>
-          <Text
-            numberOfLines={2}
-            style={[type.label, job.state === 'failed' ? { color: color.danger } : null]}
-          >
-            {job.label === null ? jobText(job) : `${job.label}. ${jobText(job)}`}
-          </Text>
-          {isBusy(job) || job.state === 'waiting' || job.state === 'paused' ? (
-            <ProgressBar width={COLUMN} fraction={jobFraction(job)} busy={isBusy(job)} />
-          ) : null}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function Shot(props: { url: string; onPress: () => void }) {
-  const [focused, focusProps] = useFocused();
-  return (
-    <Pressable {...focusProps} onPress={props.onPress} style={SHOT}>
-      <Artwork url={props.url} title={t`Captura no disponible`} {...SHOT} />
-      {focused ? <Ring corner={radius.cover} /> : null}
-    </Pressable>
-  );
-}
-
-const Screenshots = memo(function Screenshots(props: {
-  urls: string[];
-  onOpen: (index: number) => void;
-}) {
-  const { urls, onOpen } = props;
-  return (
-    <View scrollAnchor style={{ paddingTop: 30 }}>
-      <Text
-        style={[type.section, { marginLeft: screen.margin, marginBottom: 4 }]}
-      >{t`Capturas`}</Text>
-      <FocusScope row>
-        <ScrollView
-          horizontal
-          style={{
-            width: screen.width - screen.margin + BLEED,
-            marginLeft: screen.margin - BLEED,
-            height: SHOT.height + BLEED * 2,
-          }}
-        >
-          <View
-            style={{
-              // Sin un ancho explícito, la consola no sabe que hay más que desplazar.
-              width: urls.length * (SHOT.width + SHOT_GAP) - SHOT_GAP + BLEED + screen.margin,
-              flexDirection: 'row',
-              gap: SHOT_GAP,
-              padding: BLEED,
-            }}
-          >
-            {urls.map((url, index) => (
-              <Shot key={url} url={url} onPress={() => onOpen(index)} />
-            ))}
-          </View>
-        </ScrollView>
-      </FocusScope>
-    </View>
-  );
-});
-
-/** Capturas a pantalla completa. Izquierda y derecha pasan de una a otra. */
-function Viewer(props: { urls: string[]; first: number; onClose: () => void }) {
-  const { urls, first, onClose } = props;
-  const [index, setIndex] = useState(first);
-  useController((action) => {
-    if (action !== 'left' && action !== 'right') return;
-    const next = index + (action === 'right' ? 1 : -1);
-    setIndex(Math.min(urls.length - 1, Math.max(0, next)));
-  });
-  const { uri, onLoad, onError } = useRemoteMedia(urls[index] ?? null);
-  return (
-    <Overlay solid onClose={onClose}>
-      <View focusable autoFocus style={{ width: screen.width, height: screen.height }}>
-        {uri === null ? null : (
-          <Image
-            key={uri}
-            source={{ uri }}
-            resizeMode="contain"
-            style={{ width: screen.width, height: screen.height }}
-            onLoad={onLoad}
-            onError={onError}
-          />
-        )}
-      </View>
-      <View
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: screen.height - 160,
-          width: screen.width,
-          height: 160,
-          backgroundGradient: {
-            type: 'linear',
-            angle: 180,
-            stops: [
-              { color: '#00000000', offset: 0 },
-              { color: '#000000e6', offset: 1 },
-            ],
-          },
-        }}
-      />
-      <Text
-        style={[
-          type.small,
-          { position: 'absolute', left: screen.margin, top: screen.height - 51, color: color.text },
-        ]}
-      >
-        {t`${index + 1} de ${urls.length}`}
-      </Text>
-      <Hints
-        hints={[
-          ['leftRight', t`Cambiar`],
-          ['circle', t`Cerrar`],
-        ]}
-      />
-    </Overlay>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string | null }) {
-  return (
-    <View style={{ width: 250, gap: 2 }}>
-      <Text style={[type.small, { color: color.subtle }]}>{label}</Text>
-      <Text numberOfLines={2} style={type.label}>
-        {value ?? t`Desconocido`}
-      </Text>
-    </View>
-  );
-}
-
-function count(game: GameDetail, kind: AddonKind, one: string, many: string): string {
-  const { length } = game.addons.filter((addon) => addon.kind === kind);
-  return length === 0 ? '' : plural(length, one, many);
-}
-
-/** Enfocable aunque no haga nada: así la pantalla baja hasta aquí. */
-const About = memo(function About({ game }: { game: GameDetail }) {
-  const [focused, focusProps] = useFocused();
-  // Arriba ya se lee la descripción si cabe entera.
-  const long = excerpt(game.description) !== game.description.replace(/\s+/g, ' ').trim();
-  const texts = [...(long ? paragraphs(game.description) : []), ...paragraphs(game.notes)];
-  return (
-    <View
-      {...focusProps}
-      focusable
-      scrollAnchor
-      style={{
-        marginLeft: screen.margin,
-        marginTop: 34,
-        width: contentWidth,
-        padding: 36,
-        gap: 26,
-        borderRadius: radius.card,
-        ...glass.panel,
-      }}
-    >
-      <Text style={type.section}>{t`Información`}</Text>
-      {texts.length === 0 ? null : (
-        // Con `maxWidth`, el motor mide el texto a todo lo ancho, y el panel se queda corto.
-        <View style={{ width: 1240, gap: 12 }}>
-          {texts.map((text, index) => (
-            <Text key={index} style={[type.body, { color: color.muted }]}>
-              {text}
-            </Text>
-          ))}
-        </View>
-      )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 22, columnGap: 36 }}>
-        <Fact label={t`Compañía`} value={game.developer} />
-        <Fact label="ID" value={game.titleId} />
-        <Fact label={t`Versión`} value={game.version} />
-        <Fact label={t`Tamaño`} value={formatBytes(game.sizeBytes)} />
-        {game.minFirmware === null ? null : (
-          <Fact label={t`Firmware mínimo`} value={game.minFirmware} />
-        )}
-        {game.format === 'pkg' ? null : (
-          <Fact label={t`Formato`} value={tr(FORMAT_LABEL[game.format])} />
-        )}
-        <Fact label={t`Añadido`} value={formatDate(game.addedAt)} />
-        <Fact label={t`Integridad`} value={tr(INTEGRITY[game.integrity])} />
-        {game.addons.length === 0 ? null : (
-          <Fact
-            label={t`Extras`}
-            value={[
-              count(game, 'update', t`actualización`, t`actualizaciones`),
-              count(game, 'dlc', 'DLC', 'DLC'),
-            ]
-              .filter(Boolean)
-              .join(', ')}
-          />
-        )}
-      </View>
-      {focused ? <Ring corner={radius.card} /> : null}
-    </View>
-  );
-});
+export const COLUMN = 1060;
 
 type Load =
   | { status: 'loading' }

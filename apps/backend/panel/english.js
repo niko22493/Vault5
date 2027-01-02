@@ -1,5 +1,39 @@
-/** Traducción al inglés del panel. La clave es el texto en español de panel.js o index.html. */
+/** Traducción al inglés del panel. La clave es el texto en español del código o de index.html. */
 export const ENGLISH = {
+  Historial: 'History',
+  Falló: 'Failed',
+  Instalado: 'Installed',
+  Resultado: 'Result',
+  Todo: 'Everything',
+  'Solo lo que falló': 'Only what failed',
+  Cuenta: 'Account',
+  'Todas las cuentas': 'All accounts',
+  'Vaciar historial': 'Clear history',
+  '¿Borrar todo el historial? Los juegos instalados no se tocan.':
+    'Delete the whole history? Installed games are not touched.',
+  'Nada coincide con los filtros.': 'Nothing matches the filters.',
+  'Aquí verás lo que se instale en las consolas a partir de ahora: quién, cuándo y, si falla, por qué.':
+    'From now on, here you will see what gets installed on the consoles: who, when and, if it fails, why.',
+  Cuándo: 'When',
+  'Sin cambios': 'No change',
+  'Editar {0}': 'Edit {0}',
+  'Elige al menos un cambio.': 'Choose at least one change.',
+  'Cambios guardados en {0}': 'Changes saved to {0}',
+  'Añadir géneros': 'Add genres',
+  'Quitar géneros': 'Remove genres',
+  'No hay ninguna hecha a mano.': 'There are none made by hand.',
+  'Quién puede verlos': 'Who can see them',
+  'Los administradores lo ven todo. Para ocultar juegos a alguien, añade antes su cuenta como usuario.':
+    'Administrators see everything. To hide games from someone, add their account as a user first.',
+  'Los administradores lo ven todo, y el límite de edad de cada cuenta se sigue aplicando.':
+    'Administrators see everything, and the age limit of each account still applies.',
+  Ocultar: 'Hide',
+  Mostrar: 'Show',
+  'Elegir varios': 'Select several',
+  'Elegir los {0}': 'Select all {0}',
+  'Juegos elegidos': 'Selected games',
+  '1 juego elegido': '1 game selected',
+  '{0} juegos elegidos': '{0} games selected',
   // index.html
   'Vault5: administración': 'Vault5: administration',
   'Entra con tu cuenta para conectar la consola que muestra el código.':

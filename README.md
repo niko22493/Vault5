@@ -35,8 +35,10 @@ Use it with copies of games you have the right to use. Vault5 includes no conten
   the web panel in English and Spanish.
 - **Connects without typing addresses:** the console finds the server on your network and you sign in with a
   QR code or with a username and password.
-- **Web panel:** sources, collections, game editing with optional lookup in PlayStation Store, and remote
-  installs. For each console you see its installed games, free space and last diagnostics.
+- **Web panel:** sources, collections, game editing, one by one or several at once, with optional lookup in
+  PlayStation Store, and remote installs. For each console you see its installed games, free space and last
+  diagnostics.
+- **Install history:** who installed what, on which console and when, and why it failed if it did.
 - **Phone notifications:** when a new game arrives or an install finishes, through ntfy, Discord or your own
   service.
 - **Automatic collections:** you set the rules, such as “PS5, role-playing, score of 80 or more”, and games

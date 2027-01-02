@@ -10,11 +10,11 @@ beforeEach(() => {
 afterEach(() => store.close());
 
 function add(title: string, changes: GameChanges = {}): Game {
-  const source = store.listSources()[0] ?? store.createSource('Disco', 'local', {});
-  const game = store.createGame({
+  const source = store.sources.list()[0] ?? store.sources.create('Disco', 'local', {});
+  const game = store.games.create({
     ...{ sourceId: source.id, path: `${title}.pkg`, title, platform: 'ps5' },
   });
-  return store.updateGame(game.id, changes) as Game;
+  return store.games.update(game.id, changes) as Game;
 }
 
 it.each([

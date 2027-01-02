@@ -13,7 +13,7 @@ import {
   canRetry,
   isFinished,
   type QueueJob,
-} from '../domain/queue.ts';
+} from '../domain/queue-job.ts';
 import { useJobs, useProfiles, useServices, useSettings } from '../services.ts';
 import { DownloadSettings, speedLabel } from '../ui/DownloadSettings.tsx';
 import { ProgressBar } from '../ui/motion.tsx';
@@ -27,19 +27,10 @@ import {
   screen,
   type,
 } from '../ui/theme.ts';
-import {
-  Artwork,
-  Backdrop,
-  BoxArt,
-  coverHeight,
-  ConfirmDialog,
-  Hints,
-  Notice,
-  Ring,
-  SECTION_HINT,
-  useFocused,
-  type Hint,
-} from '../ui/widgets.tsx';
+import { Artwork, Backdrop, BoxArt, coverHeight } from '../ui/artwork.tsx';
+import { Ring, useFocused } from '../ui/controls.tsx';
+import { ConfirmDialog, Notice } from '../ui/dialogs.tsx';
+import { Hints, SECTION_HINT, type Hint } from '../ui/pad.tsx';
 
 import { DiskUsage, StorageScreen } from './StorageScreen.tsx';
 import { msg, t, tr } from '../i18n/index.ts';

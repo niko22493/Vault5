@@ -137,6 +137,18 @@ recomendada y días desde que se añadió. Entran los que cumplen todo lo que re
 uno. Mientras las cambias, el panel dice qué juegos hay ahora. Una colección automática se actualiza sola cada
 vez que entra un juego o cambia una ficha; los que no tienen el dato, por ejemplo la nota, se quedan fuera.
 
+## Editar varios juegos
+
+En **Biblioteca**, **Elegir varios** convierte cada juego en una casilla. Lo elegido se conserva mientras buscas,
+filtras o cambias de página, y **Elegir los…** añade todos los de la búsqueda. Después, **Editar** permite:
+
+- Añadir y quitar géneros. Cada juego admite 10 como máximo.
+- Poner la edad recomendada, o borrarla.
+- Añadirlos a colecciones hechas a mano, o quitarlos.
+- Ocultarlos a una cuenta o volver a mostrarlos. El límite de edad de la cuenta se sigue aplicando.
+
+Lo que dejes en **Sin cambios** se queda como estaba en cada juego. Si algo no se puede hacer, no cambia ninguno.
+
 ## Novedades y juegos parecidos
 
 - **Nuevo desde tu última visita.** La primera fila de Descubrir enseña los juegos, las actualizaciones y los DLC
@@ -157,6 +169,10 @@ vez que entra un juego o cambia una ficha; los que no tienen el dato, por ejempl
 - **Ver consola.** Muestra su firmware, el espacio de cada disco, los juegos instalados, cuáles tienen una
   versión más nueva y el último diagnóstico. Es lo último que contó la consola, así que se ve también con ella
   apagada. Necesita la tienda 0.13.0 o posterior.
+- **Historial.** Enseña lo que se ha instalado en las consolas: el juego, la consola y su cuenta, cuándo y, si
+  falló, por qué. Puedes ver solo lo que falló, o lo de una consola o una cuenta. Empieza en la 0.15.0, conserva
+  las últimas 5000 instalaciones y se borra con **Vaciar historial**. La hora es la de cuando la consola se lo contó
+  al servidor, y lo que termine con el servidor parado no queda apuntado.
 - **Firmware mínimo.** Se lee de los juegos de PS5 al escanear. Si tu catálogo es anterior a la 0.13.0, vuelve a
   escanear los orígenes para completarlo. En la ficha puedes corregirlo.
 - **Favoritos.** Son de la cuenta: todas sus consolas ven los mismos y entran en las copias de seguridad. Los
@@ -316,8 +332,8 @@ Ver qué ocurre: `docker compose logs -f vault5`. Con `LOG_LEVEL=debug` hay más
 El servidor hace una copia cada semana y conserva las 7 últimas. En **Copias** puedes elegir otro intervalo,
 hacer una al momento, descargarla, subirla y restaurarla.
 
-- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, favoritos, consolas, orígenes y ajustes. Los juegos
-  no, y los tráilers guardados tampoco: se vuelven a descargar.
+- **Qué incluyen.** Catálogo, imágenes, colecciones, cuentas, favoritos, consolas, historial, orígenes y ajustes.
+  Los juegos no, y los tráilers guardados tampoco: se vuelven a descargar.
 - **Dónde están.** En `backups`, dentro de la carpeta de datos. Si se estropea ese disco se pierden con él, así
   que descarga alguna de vez en cuando.
 - **Al restaurar.** Todo vuelve a estar como el día de la copia, también las contraseñas. Hay que entrar de
@@ -360,6 +376,7 @@ en inglés según `Accept-Language` y, si no se indica, en el idioma del servido
 | `GET /api/v1/store/update`                         | Consola | Última versión de la tienda. `refresh=true` la vuelve a buscar                              |
 | `GET`, `HEAD /api/v1/store/package/:version`       | Consola | Su paquete, con `Range`, `If-Range` y `ETag`                                                |
 | `/api/v1/admin/sources`, `games`, `addons`         | Admin   | Orígenes, juegos, actualizaciones y DLC. Con `/:id/verify`, comprueba un fichero            |
+| `PATCH /api/v1/admin/games`                        | Admin   | Edita varios juegos a la vez. `GET /games/ids` da los de una búsqueda                       |
 | `GET`, `DELETE /api/v1/admin/missing`              | Admin   | Paquetes que ya no están en su origen, y quitarlos                                          |
 | `GET`, `PATCH /api/v1/admin/settings`              | Admin   | Idioma, cada cuánto se escanea y se hacen copias, y si se guardan imágenes y tráilers       |
 | `GET`, `PUT /api/v1/admin/notifications`           | Admin   | Avisos en el móvil. Con `/test`, envía uno de prueba                                        |
@@ -367,6 +384,7 @@ en inglés según `Accept-Language` y, si no se indica, en el idioma del servido
 | `/api/v1/admin/collections`                        | Admin   | Colecciones y su orden. Con `/preview`, los juegos que cumplen unas reglas                  |
 | `/api/v1/admin/backups`                            | Admin   | Copias de seguridad: crear, descargar, subir (`/upload`), restaurar y borrar                |
 | `/api/v1/admin/devices`, `users`                   | Admin   | Consolas y cuentas                                                                          |
+| `GET`, `DELETE /api/v1/admin/activity`             | Admin   | Historial de instalaciones: `result=failed`, `device`, `user`, `page`, `pageSize`           |
 | `POST /api/v1/admin/devices/:id/installs`          | Admin   | Instala un juego en una consola                                                             |
 | `GET`, `POST /api/v1/admin/info`                   | Admin   | Juegos sin ficha y búsqueda en PlayStation Store                                            |
 | `/api/v1/admin/jobs`, `events`                     | Admin   | Trabajos y su progreso en directo (SSE)                                                     |

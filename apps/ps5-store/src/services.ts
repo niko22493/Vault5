@@ -27,7 +27,8 @@ import {
 } from './domain/installed.ts';
 import { takeLaunchFailure, type TitleLauncher } from './domain/launcher.ts';
 import { ProfileStore, type ProfilesState } from './domain/profiles.ts';
-import { InstallQueue, isFinished, jobsOfGame, type QueueJob } from './domain/queue.ts';
+import { isFinished, jobsOfGame, type QueueJob } from './domain/queue-job.ts';
+import { InstallQueue } from './domain/queue.ts';
 import { ServerLink, type ServerNotice } from './domain/server-link.ts';
 import { SettingsStore, type Settings } from './domain/settings.ts';
 import { StoreUpdater, type StoreInstaller, type UpdaterState } from './domain/updater.ts';

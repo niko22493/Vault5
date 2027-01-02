@@ -288,6 +288,39 @@ button.danger {
   outline: 2px solid var(--muted);
   outline-offset: 3px;
 }
+/* Con «Elegir varios», cada tarjeta es una casilla. */
+.pick {
+  position: relative;
+  color: var(--text);
+  cursor: pointer;
+}
+.pick input {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.6rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: var(--text);
+}
+.pick:has(:checked) .cover {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.selection {
+  position: sticky;
+  z-index: 1;
+  bottom: 1rem;
+  width: fit-content;
+  margin: 2.5rem auto 0;
+  padding: 0.75rem 0.75rem 0.75rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--surface);
+}
+.selection strong {
+  margin-right: 0.75rem;
+}
 .game small,
 .facts {
   display: flex;

@@ -4,7 +4,7 @@ import { memo } from 'react';
 import type { ApiClient } from '../domain/api-client.ts';
 import { CARD_TEXT_HEIGHT, GameCard } from './GameCard.tsx';
 import { BLEED, contentWidth, type } from './theme.ts';
-import { coverHeight } from './widgets.tsx';
+import { coverHeight } from './artwork.tsx';
 
 const CARD_WIDTH = 214;
 const CARD_GAP = 28;

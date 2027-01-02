@@ -35,7 +35,7 @@ function likeness(game: GameTraits, other: GameTraits, weight: (genre: string) =
 
 /** Los más parecidos de la biblioteca, primero el que más. */
 export function similarGames(store: Store, game: Game, limit: number, viewer: Viewer): Game[] {
-  const all = store.listTraits(viewer);
+  const all = store.games.traits(viewer);
   const counts = new Map<string, number>();
   for (const genre of all.flatMap(({ genres }) => genres)) {
     counts.set(genre, (counts.get(genre) ?? 0) + 1);
@@ -48,6 +48,6 @@ export function similarGames(store: Store, game: Game, limit: number, viewer: Vi
     .sort((a, b) => b.value - a.value)
     .slice(0, limit)
     .map(({ id }) => id);
-  const games = new Map(store.gamesById(ids).map((item) => [item.id, item]));
+  const games = new Map(store.games.byId(ids).map((item) => [item.id, item]));
   return ids.flatMap((id) => games.get(id) ?? []);
 }

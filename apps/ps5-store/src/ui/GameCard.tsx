@@ -5,7 +5,8 @@ import { formatBytes } from '../domain/format.ts';
 import { genreName } from '../domain/genres.ts';
 import { useInstalledStatus } from '../services.ts';
 import { color, type } from './theme.ts';
-import { BoxArt, Ring, Score, coverHeight, useFocused } from './widgets.tsx';
+import { BoxArt, Score, coverHeight } from './artwork.tsx';
+import { Ring, useFocused } from './controls.tsx';
 import { t } from '../i18n/index.ts';
 
 /** Alto de lo que va bajo la carátula: género, dos líneas de título y tamaño. */

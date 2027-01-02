@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SecretBox } from '../src/crypto.ts';
+import { InfoFinder } from '../src/info-finder.ts';
 import { JobQueue } from '../src/jobs.ts';
 import { Library, defaultProviderFactory } from '../src/library.ts';
 import { FtpProvider, ftpConfigSchema } from '../src/providers/ftp.ts';
@@ -155,9 +156,9 @@ describe('escaneo', () => {
     const box = new SecretBox('clave-de-prueba-0123456789abcdefghij');
     const store = new Store(join(root, 'vault5.sqlite'), box);
     const jobs = new JobQueue();
-    const info = { provider: null, automatic: false };
+    const info = new InfoFinder(store, jobs, { provider: null, automatic: false });
     const library = new Library(store, jobs, defaultProviderFactory(root), info);
-    const source = store.createSource('NAS', 'ftp', {
+    const source = store.sources.create('NAS', 'ftp', {
       ...{ host: '127.0.0.1', port: server.port, path: '/juegos' },
       ...{ username: USER, password: PASSWORD, security: 'none' },
     });
@@ -170,7 +171,7 @@ describe('escaneo', () => {
     };
     // Un trozo de un fichero solo se puede cortar en FTP cerrando la conexión.
     expect(await scan()).toBeLessThanOrEqual(PACKAGES + 1);
-    const { items } = store.listGames({
+    const { items } = store.games.list({
       ...{ search: '', platform: null, genre: null, ids: null, titleIds: null, missing: false },
       ...{ viewer: null, sort: 'title', page: 1, pageSize: 50 },
     });

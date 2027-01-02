@@ -290,15 +290,15 @@ describe('almacén', () => {
     old.close();
 
     store = new Store(file, box);
-    expect(store.getGame('leida')).toMatchObject({
+    expect(store.games.get('leida')).toMatchObject({
       title: 'Juego leida',
       description: '',
       genres: [],
       coverOrigin: 'package',
       coverRatio: 1,
     });
-    expect(store.getGame('subida')?.coverOrigin).toBe('user');
-    expect(store.getCover('subida')?.data.equals(PNG)).toBe(true);
+    expect(store.games.get('subida')?.coverOrigin).toBe('user');
+    expect(store.media.getCover('subida')?.data.equals(PNG)).toBe(true);
   });
 
   it('vuelve a pedir las fichas con carátula de PlayStation Store anteriores a la 0.7', () => {
@@ -323,15 +323,15 @@ describe('almacén', () => {
     old.close();
 
     store = new Store(file, box);
-    expect(store.gamesWithoutInfo(true)).toEqual(['provider']);
-    expect(store.getGame('provider')).toMatchObject({ description: 'Texto', coverRatio: 1 });
+    expect(store.games.withoutInfo(true)).toEqual(['provider']);
+    expect(store.games.get('provider')).toMatchObject({ description: 'Texto', coverRatio: 1 });
   });
 
   it('compone Descubrir con lo reciente, lo valorado y los géneros', () => {
     store = new Store(':memory:', box);
-    const source = store.createSource('Disco', 'local', {});
+    const source = store.sources.create('Disco', 'local', {});
     for (let index = 0; index < 8; index += 1) {
-      const game = store.createGame({
+      const game = store.games.create({
         sourceId: source.id,
         path: `${index}.pkg`,
         title: `Juego ${index}`,
@@ -341,12 +341,12 @@ describe('almacén', () => {
         platform: 'ps4',
         sizeBytes: 1,
       });
-      store.updateGame(game.id, {
+      store.games.update(game.id, {
         genres: index < 4 ? ['Acción'] : ['Puzles', 'Indie'].slice(0, index === 7 ? 2 : 1),
         ...(index < 3 ? { score: 70 + index } : {}),
       });
     }
-    const last = store.listGames({
+    const last = store.games.list({
       search: 'Juego 2',
       platform: null,
       genre: null,
@@ -358,7 +358,7 @@ describe('almacén', () => {
       page: 1,
       pageSize: 1,
     }).items[0];
-    store.addMedia(last?.id ?? '', 'backdrop', { mime: 'image/png', data: PNG }, 'user');
+    store.media.add(last?.id ?? '', 'backdrop', { mime: 'image/png', data: PNG }, 'user');
 
     const now = new Date('2026-12-30T10:00:00Z');
     const { featured, rows } = buildDiscover(store, now, null);

@@ -21,7 +21,9 @@ import {
   type,
 } from '../ui/theme.ts';
 import { DiagnosticsScreen } from './DiagnosticsScreen.tsx';
-import { Button, ConfirmDialog, Hints, Ring, SECTION_HINT, useFocused } from '../ui/widgets.tsx';
+import { Button, Ring, useFocused } from '../ui/controls.tsx';
+import { ConfirmDialog } from '../ui/dialogs.tsx';
+import { Hints, SECTION_HINT } from '../ui/pad.tsx';
 import { t, tr } from '../i18n/index.ts';
 
 type Status = { tone: 'busy' | 'ok' | 'error'; text: string } | null;
