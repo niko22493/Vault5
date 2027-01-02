@@ -4,6 +4,8 @@
  * El recurso debe contener `juegos/uno.pkg` con el contenido de `sampleData(700001)`
  * y `juegos/muchos` con 1500 ficheros.
  */
+import { connect, createServer, type AddressInfo } from 'node:net';
+import { buffer } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
 import { connectSmb } from '../src/providers/smb-session.ts';
 import { SmbProvider, smbConfigSchema } from '../src/providers/smb.ts';
@@ -60,6 +62,29 @@ describe.skipIf(!env.VAULT5_TEST_SMB_HOST)('SMB contra Samba', () => {
       for await (const part of await provider().open('uno.pkg')) size += (part as Buffer).length;
       expect(size).toBe(game.length);
     }
+  });
+
+  it('rechaza una respuesta alterada por el camino', async () => {
+    const proxy = createServer((client) => {
+      const server = connect(Number(env.VAULT5_TEST_SMB_PORT ?? 445), env.VAULT5_TEST_SMB_HOST);
+      client.pipe(server);
+      server.on('data', (data: Buffer) => {
+        // Solo los datos del fichero llegan en trozos tan grandes.
+        if (data.length > 10_000) data[data.length - 1]! ^= 1;
+        client.write(data);
+      });
+      server.on('error', () => client.destroy());
+      client.on('error', () => server.destroy());
+      client.on('close', () => server.destroy());
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const { port } = proxy.address() as AddressInfo;
+    const nas = provider(undefined, (connection) =>
+      connectSmb({ ...connection, host: '127.0.0.1', port }),
+    );
+    const stream = await nas.open('uno.pkg', { start: 0, end: 59_999 });
+    await expect(buffer(stream)).rejects.toThrow(/signature verify failed|decrypt failed/);
+    proxy.close();
   });
 
   it('hace muchas cosas seguidas con la misma sesión', async () => {
