@@ -378,9 +378,11 @@ export const Backdrop = memo(function Backdrop(props: {
   fadeTop?: boolean;
   /** Más oscura y por igual, para cuando el contenido ocupa toda la pantalla. */
   dim?: boolean;
+  /** Se mueve despacio. */
+  drift?: boolean;
   floor?: string;
 }) {
-  const { url, width, height, fadeRight = false, fadeTop = false, dim = false } = props;
+  const { url, width, height, fadeRight = false, fadeTop = false, dim = false, drift } = props;
   const { floor = '#000000' } = props;
   if (url === null) return null;
   // Los degradados sobresalen un poco para que no asome el borde de la imagen.
@@ -393,7 +395,7 @@ export const Backdrop = memo(function Backdrop(props: {
   } as const;
   return (
     <View style={{ position: 'absolute', left: 0, top: 0, width, height }}>
-      <Crossfade url={url} width={width} height={height} />
+      <Crossfade url={url} width={width} height={height} drift={drift} />
       <View
         style={{
           ...fill,

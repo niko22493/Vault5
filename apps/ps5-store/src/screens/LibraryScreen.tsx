@@ -384,6 +384,7 @@ function GameGrid(props: {
         <Backdrop
           fadeTop
           dim
+          drift
           url={backdropPath === null ? null : client.url(backdropPath)}
           {...BACKDROP}
         />

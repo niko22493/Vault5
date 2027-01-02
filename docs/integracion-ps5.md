@@ -88,6 +88,12 @@ Muchos fpkg no indican ninguno, y entonces no hay aviso. Con los de PS4 tampoco:
 La PS5 tiene dos numeraciones: la suya y la que enseña a los juegos de PS4, por ejemplo 14.23 y 14.09. ps5-react
 lee la segunda, así que [un parche](../scripts/ps5-react/firmware-de-ps5.patch) le hace leer la de la PS5.
 
+### Fondos en movimiento
+
+En Biblioteca y Descargas, la imagen del juego elegido se desplaza despacio detrás del contenido. ps5-react volvería
+a pintar la pantalla entera en cada fotograma; con [otro parche](../scripts/ps5-react/capas-en-movimiento.patch),
+la mueve la GPU sin repintar nada.
+
 ### Tráilers
 
 **Ver tráiler**, en la ficha del juego, lo abre a pantalla completa y con sonido. Equis pausa y continúa,

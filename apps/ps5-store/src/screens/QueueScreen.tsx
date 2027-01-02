@@ -353,7 +353,7 @@ export function QueueScreen({ client }: { client: ApiClient | null }) {
       }}
     >
       <View style={{ position: 'absolute', left: 0, top: screen.header }}>
-        <Backdrop fadeTop url={backdrop} {...BACKDROP} />
+        <Backdrop fadeTop drift url={backdrop} {...BACKDROP} />
       </View>
       <View
         style={{

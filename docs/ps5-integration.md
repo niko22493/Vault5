@@ -87,6 +87,12 @@ different.
 The PS5 has two version numbers: its own and the one it shows to PS4 games, for example 14.23 and 14.09.
 ps5-react reads the second, so [a patch](../scripts/ps5-react/firmware-de-ps5.patch) makes it read the PS5's own.
 
+### Moving backgrounds
+
+In Library and Downloads, the selected game's image drifts slowly behind the content. ps5-react would repaint the
+whole screen on every frame; with [another patch](../scripts/ps5-react/capas-en-movimiento.patch), the GPU moves it
+without repainting anything.
+
 ### Trailers
 
 **Watch trailer**, on the game's page, opens it full screen with sound. Cross pauses and resumes, left and right

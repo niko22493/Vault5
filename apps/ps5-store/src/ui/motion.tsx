@@ -223,10 +223,44 @@ export function ProgressBar(props: { width: number; fraction: number | null; bus
 }
 
 const FADE_MS = 650;
+/** Lo que sobresale una imagen que se mueve, respecto a su hueco. */
+const DRIFT = 0.1;
+/** Lo que tarda en ir de un lado al otro. */
+const DRIFT_MS = 14000;
 
-function Layer(props: { url: string; width: number; height: number; onShown: () => void }) {
-  const { width, height } = props;
+const STILL = { x: 0, y: 0 };
+
+/** Va y vuelve despacio entre 0 y `-distance`. */
+function useDrift(distance: number) {
+  const offset = useAnimatedValue(0);
+  useEffect(() => {
+    if (distance === 0) return;
+    let leg: ReturnType<typeof Animated.timing>;
+    const go = (toValue: number) => {
+      leg = Animated.timing(offset, { toValue, duration: DRIFT_MS, easing: Easing.easeInOut });
+      leg.start(({ finished }) => {
+        if (finished) go(toValue === 0 ? -distance : 0);
+      });
+    };
+    go(-distance);
+    return () => leg.stop();
+  }, [offset, distance]);
+  return offset;
+}
+
+function Layer(props: {
+  url: string;
+  width: number;
+  height: number;
+  drift: boolean;
+  onShown: () => void;
+}) {
+  const { width, height, drift } = props;
   const { uri, onLoad, onError } = useRemoteMedia(props.url);
+  const extra = drift ? { x: Math.round(width * DRIFT), y: Math.round(height * DRIFT) } : STILL;
+  const translateX = useDrift(extra.x);
+  const translateY = useDrift(extra.y);
+  const size = { width: width + extra.x, height: height + extra.y };
   const opacity = useAnimatedValue(0);
   const show = () =>
     Animated.timing(opacity, { toValue: 1, duration: FADE_MS, easing: Easing.linear }).start(
@@ -237,37 +271,44 @@ function Layer(props: { url: string; width: number; height: number; onShown: () 
   return (
     <Animated.View style={{ position: 'absolute', left: 0, top: 0, width, height, opacity }}>
       {uri === null ? null : (
-        <Image
-          layer
-          source={{ uri }}
-          style={{ width, height }}
-          onLoad={() => {
-            onLoad();
-            show();
-          }}
-          onError={() => {
-            // Sin imagen también se quita la anterior.
-            if (onError()) show();
-          }}
-        />
+        <Animated.View style={{ ...size, transform: [{ translateX }, { translateY }] }}>
+          <Image
+            layer
+            source={{ uri }}
+            style={size}
+            onLoad={() => {
+              onLoad();
+              show();
+            }}
+            onError={() => {
+              // Sin imagen también se quita la anterior.
+              if (onError()) show();
+            }}
+          />
+        </Animated.View>
       )}
     </Animated.View>
   );
 }
 
-/** Al cambiar de imagen, la nueva aparece sobre la anterior cuando ya se ha cargado. */
-export function Crossfade(props: { url: string; width: number; height: number }) {
-  const { url, width, height } = props;
+/**
+ * Al cambiar de imagen, la nueva aparece sobre la anterior cuando ya se ha cargado. Con `drift` se
+ * mueven despacio: en la consola las mueve la GPU, sin repintar nada
+ * (scripts/ps5-react/capas-en-movimiento.patch).
+ */
+export function Crossfade(props: { url: string; width: number; height: number; drift?: boolean }) {
+  const { url, width, height, drift = false } = props;
   const [layers, setLayers] = useState([url]);
   if (layers[layers.length - 1] !== url) setLayers([...layers.filter((item) => item !== url), url]);
   return (
-    <View style={{ width, height }}>
+    <View style={{ width, height, overflow: 'hidden' }}>
       {layers.map((item) => (
         <Layer
           key={item}
           url={item}
           width={width}
           height={height}
+          drift={drift}
           onShown={() => setLayers((current) => current.slice(Math.max(0, current.indexOf(item))))}
         />
       ))}
