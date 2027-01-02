@@ -74,6 +74,11 @@ interface DirectoryModule {
 }
 interface ClientInternals {
   treeFor(share: string): Promise<unknown>;
+  conn: {
+    credits: { take(count: number): Promise<void> };
+    encryptor: { encrypt(frame: Buffer): Buffer } | null;
+  };
+  session: { makeSigning(): { sign(frame: Buffer): Buffer } | undefined };
 }
 
 async function loadInternal<T>(path: string): Promise<T> {
@@ -131,6 +136,34 @@ export async function readDirectory(open: InternalOpen): Promise<SmbEntry[]> {
   }
 }
 
+/** Cuántos créditos se piden con cada petición y en qué byte de la cabecera van (MS-SMB2 §2.2.1). */
+const CREDITS = 8;
+const CREDIT_REQUEST = 14;
+
+/**
+ * El servidor concede créditos, y cada petición en vuelo gasta uno. `smb3-client` no descuenta el del
+ * saludo inicial, así que cree tener uno de más: si Samba lee esa petición antes de contestar la
+ * anterior, corta la conexión a mitad de la lectura. Además pide los créditos de uno en uno, y sin el de
+ * más solo cabría una petición a la vez. Aquí se descuenta y se piden más justo antes de firmar o cifrar.
+ */
+async function fixCredits({ conn, session }: ClientInternals): Promise<void> {
+  await conn.credits.take(1);
+  const askMore = (frame: Buffer) => {
+    frame.writeUInt16LE(CREDITS, CREDIT_REQUEST);
+    return frame;
+  };
+  const { encryptor } = conn;
+  if (encryptor) {
+    const encrypt = encryptor.encrypt.bind(encryptor);
+    encryptor.encrypt = (frame) => encrypt(askMore(frame));
+  }
+  const makeSigning = session.makeSigning.bind(session);
+  session.makeSigning = () => {
+    const signing = makeSigning();
+    return signing && { sign: (frame) => signing.sign(askMore(frame)) };
+  };
+}
+
 /** Valores de MS-SMB2 §2.2.13: abrir solo para lectura sin bloquear a otros. */
 const READ_ONLY_OPEN = {
   desiredAccess: 0x1 | 0x80, // FILE_READ_DATA | FILE_READ_ATTRIBUTES
@@ -148,15 +181,17 @@ export async function connectSmb(connection: SmbConnection): Promise<SmbSession>
     loadInternal<ReadModule>('./open/read.js'),
   ]);
   const client = new Client({ host, port, domain, username, password, encryption });
+  const internals = client as unknown as ClientInternals;
   const close = () => client.close().catch(() => undefined);
   try {
     await client.connect();
+    await fixCredits(internals);
   } catch (error) {
     await close();
     throw error;
   }
   const openPath = async (path: string, createOptions: number) =>
-    Open.create(await (client as unknown as ClientInternals).treeFor(share), {
+    Open.create(await internals.treeFor(share), {
       ...READ_ONLY_OPEN,
       createOptions,
       filename: path.replaceAll('/', '\\'),
