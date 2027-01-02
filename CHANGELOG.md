@@ -4,6 +4,21 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.14.1](https://github.com/niko22493/Vault5/compare/v0.14.0...v0.14.1) (2027-01-02)
+
+
+### Fixes / Correcciones
+
+* **server:** a known version is still offered if GitHub fails or the server restarts, and one without its package isn't taken as "nothing new" / una versión conocida se sigue ofreciendo si GitHub falla o el servidor se reinicia, y una sin su paquete ya no cuenta como «nada nuevo» ([11295df](https://github.com/niko22493/Vault5/commit/11295dfcdc846a8c91da383ff5e138ab50938d0a))
+* **server:** it looks for each new version and downloads it by itself / busca y descarga cada versión nueva por su cuenta ([11295df](https://github.com/niko22493/Vault5/commit/11295dfcdc846a8c91da383ff5e138ab50938d0a))
+* **server:** new versions of the store are found even when GitHub's hourly limit has run out / las versiones nuevas de la tienda se encuentran aunque se haya agotado el límite por hora de GitHub ([11295df](https://github.com/niko22493/Vault5/commit/11295dfcdc846a8c91da383ff5e138ab50938d0a))
+* **store:** backgrounds in Library and Downloads drift slowly instead of standing still / los fondos de Biblioteca y Descargas se mueven despacio en lugar de estar quietos ([f527d34](https://github.com/niko22493/Vault5/commit/f527d34616d5714a52c33ca378288858d2fd9d5c))
+* **store:** it checks for new versions while open and says so in Servers if it couldn't / busca versiones nuevas mientras está abierta y, si no ha podido, lo dice en Servidores ([fe72682](https://github.com/niko22493/Vault5/commit/fe72682459221800b6ac4b827a7707a7b637c0a4))
+* **store:** it reads the PS5's own firmware instead of the one shown to PS4 games / lee el firmware propio de la PS5 y no el que se enseña a los juegos de PS4 ([7b5f7ee](https://github.com/niko22493/Vault5/commit/7b5f7ee0f41e9f7b04dff7f0eb0d6ea0516757ab))
+* **store:** softer sound when switching sections with L1/R1 / sonido más suave al cambiar de sección con L1/R1 ([22dc1bf](https://github.com/niko22493/Vault5/commit/22dc1bfcd86911e7c2047f4602197602db6710fb))
+* **store:** the carousel image also fades out at the top / la imagen del carrusel también se funde por arriba ([4c35c33](https://github.com/niko22493/Vault5/commit/4c35c339d34fd633fa54ba5cd8c5a3bcbc262baf))
+* **store:** the Library background no longer goes black when a filter changes, and always fades / el fondo de la Biblioteca ya no se queda en negro al cambiar un filtro, y siempre se funde ([2f4de45](https://github.com/niko22493/Vault5/commit/2f4de4581ad4be21404c05c46eb416cd55d56290))
+
 ## [0.14.0](https://github.com/niko22493/Vault5/compare/v0.13.0...v0.14.0) (2027-01-01)
 
 
