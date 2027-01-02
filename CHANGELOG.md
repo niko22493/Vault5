@@ -4,6 +4,14 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.14.2](https://github.com/niko22493/Vault5/compare/v0.14.1...v0.14.2) (2027-01-02)
+
+
+### Fixes / Correcciones
+
+* **server:** SMB downloads are no longer cut off halfway / las descargas por SMB ya no se cortan a medias ([3a47a4e](https://github.com/niko22493/Vault5/commit/3a47a4e6b6911a5414920a3817787269c342aba4))
+* **store:** the console's firmware shows again in Diagnostics / el firmware de la consola vuelve a aparecer en Diagnóstico ([18202b6](https://github.com/niko22493/Vault5/commit/18202b6132a74f242df91e3a3b9844509074400a))
+
 ## [0.14.1](https://github.com/niko22493/Vault5/compare/v0.14.0...v0.14.1) (2027-01-02)
 
 
