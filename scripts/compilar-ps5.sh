@@ -69,10 +69,19 @@ if [ ! -d "$FRAMEWORK/.git" ]; then
 fi
 git -C "$FRAMEWORK" log -1 --format='Versión: %h %cs %s'
 # Correcciones que ps5-react todavía no tiene. Si ya están puestas, no se repiten.
-for patch in "$WORK"/scripts/ps5-react/*.patch; do
-  git -C "$FRAMEWORK" apply --check --reverse "$patch" 2>/dev/null ||
-    git -C "$FRAMEWORK" apply "$patch"
-done
+apply_patches() {
+  local patch
+  for patch in "$WORK"/scripts/ps5-react/*.patch; do
+    git -C "$FRAMEWORK" apply --check --reverse "$patch" 2>/dev/null ||
+      git -C "$FRAMEWORK" apply "$patch" || return 1
+  done
+}
+if ! apply_patches 2>/dev/null; then
+  # Quedan los de una versión anterior de Vault5: se apartan con git stash y se ponen los de esta.
+  git -C "$FRAMEWORK" -c user.name=vault5 -c user.email=vault5@localhost stash push --quiet \
+    --include-untracked --message 'vault5: parches anteriores' -- native patches dependencies.lock.json
+  apply_patches
+fi
 [ -d "$FRAMEWORK/.venv" ] || python3 -m venv "$FRAMEWORK/.venv"
 # shellcheck disable=SC1091
 source "$FRAMEWORK/.venv/bin/activate"
