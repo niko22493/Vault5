@@ -1053,7 +1053,8 @@ describe('fichas', () => {
         expect(response.headers.location).toBe(url);
       }
       expect(sony.requests).toEqual([]);
-      expect((await get((game.trailerPath ?? '').replace(/sig=./, 'sig=_'))).statusCode).toBe(403);
+      const forged = game.trailerPath?.replace(/sig=(.)/, (_, c) => `sig=${c === 'A' ? 'B' : 'A'}`);
+      expect((await get(forged ?? '')).statusCode).toBe(403);
       await expect(readdir(join(root, 'trailers'))).rejects.toThrow();
     });
 
