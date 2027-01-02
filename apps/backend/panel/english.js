@@ -1,4 +1,4 @@
-/** Traducción al inglés del panel. La clave es el texto en español de panel.js o index.html. */
+/** Traducción al inglés del panel. La clave es el texto en español del código o de index.html. */
 export const ENGLISH = {
   // index.html
   'Vault5: administración': 'Vault5: administration',

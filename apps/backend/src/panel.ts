@@ -1,6 +1,8 @@
 /** Ficheros del panel web: se comprimen una vez y el navegador solo descarga los que han cambiado. */
 import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -9,16 +11,21 @@ import { notFound } from './errors.ts';
 import { IMAGE_HOST, VIDEO_HOST } from './store-media.ts';
 import { t } from './i18n.ts';
 
+const FOLDER = new URL('../panel/', import.meta.url);
 const TYPES: Record<string, string> = {
-  'index.html': 'text/html; charset=utf-8',
-  'panel.css': 'text/css; charset=utf-8',
-  'panel.js': 'text/javascript; charset=utf-8',
-  'i18n.js': 'text/javascript; charset=utf-8',
-  'english.js': 'text/javascript; charset=utf-8',
-  'inter.ttf': 'font/ttf',
-  'ps4.svg': 'image/svg+xml',
-  'ps5.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml',
 };
+/** Solo se sirve lo que había en la carpeta al arrancar: así la ruta no puede salir de ella. */
+const FILES = new Map(
+  readdirSync(FOLDER, { recursive: true, encoding: 'utf8' }).flatMap((name) => {
+    const type = TYPES[extname(name)];
+    return type === undefined ? [] : [[name.replaceAll('\\', '/'), type]];
+  }),
+);
 
 interface PanelFile {
   etag: string;
@@ -39,7 +46,7 @@ async function load(path: string): Promise<PanelFile> {
 
 /** La fecha permite modificar el panel sin reiniciar el servidor. */
 async function fileOf(name: string): Promise<PanelFile> {
-  const path = fileURLToPath(new URL(`../panel/${name}`, import.meta.url));
+  const path = fileURLToPath(new URL(name, FOLDER));
   const { mtimeMs, size } = await stat(path);
   const version = `${mtimeMs}-${size}`;
   const known = cache.get(name);
@@ -58,7 +65,7 @@ export async function sendPanelFile(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<FastifyReply> {
-  const type = Object.hasOwn(TYPES, name) ? TYPES[name] : undefined;
+  const type = FILES.get(name);
   if (type === undefined) throw notFound(t`La página`);
   const { etag, plain, compressed } = await fileOf(name);
   reply.headers({

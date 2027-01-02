@@ -1,5 +1,5 @@
 /** Lo que no debe crecer con el tamaño del catálogo ni repetirse en cada visita. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,8 +156,27 @@ describe('panel', () => {
     expect(headers['content-encoding']).toBeUndefined();
   });
 
+  it('pide de una vez todos sus módulos', async () => {
+    const page = (await original('index.html')).toString();
+    const asked = [...page.matchAll(/modulepreload" href="\/admin\/([^"]+)"/g)].map(
+      ([, name]) => name,
+    );
+    const names = await readdir(new URL('../panel/', import.meta.url), { recursive: true });
+    const modules = names
+      .map((name) => name.replaceAll('\\', '/'))
+      .filter((name) => /\.js$/.test(name));
+    expect(asked.sort()).toEqual(modules.sort());
+    for (const name of modules) {
+      const { statusCode, headers } = await load(name);
+      expect([statusCode, headers['content-type']], name).toEqual([
+        200,
+        expect.stringContaining('javascript'),
+      ]);
+    }
+  });
+
   it('no sirve otros ficheros', async () => {
-    for (const name of ['OFL.txt', '..%2fpackage.json', 'constructor']) {
+    for (const name of ['OFL.txt', '..%2fpackage.json', 'constructor', 'views', 'views/']) {
       expect((await load(name)).statusCode).toBe(404);
     }
   });

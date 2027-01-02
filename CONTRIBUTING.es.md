@@ -117,5 +117,5 @@ La documentación también está en los dos idiomas: si cambias una página, cam
    ([sessions.ts](apps/backend/src/providers/sessions.ts)) para que los escaneos la reutilicen.
 2. Regístralo en [registry.ts](apps/backend/src/providers/registry.ts), indicando qué campos son
    secretos para que se guarden cifrados.
-3. Añade su etiqueta y sus campos en `KINDS`, dentro de `apps/backend/panel/panel.js`.
+3. Añade su etiqueta y sus campos en `KINDS`, dentro de `apps/backend/panel/views/sources.js`.
 4. Pruébalo con un servidor real del protocolo, como hacen los tests de `apps/backend/test`.
