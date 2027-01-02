@@ -20,7 +20,7 @@ import {
   type Menu,
   Toolbar,
   useGenres,
-} from './library/filters.tsx';
+} from './catalog/filters.tsx';
 
 /** VirtualList mide en una pantalla lógica de 1280 px; el resto de la interfaz, en píxeles. */
 const LIST_SCALE = screen.width / 1280;
