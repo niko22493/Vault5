@@ -156,6 +156,18 @@ export const MIGRATIONS = [
        UNION SELECT game_id FROM media WHERE origin = 'provider');
    ALTER TABLE collections ADD COLUMN rules TEXT;
    ALTER TABLE devices ADD COLUMN news_since TEXT;`,
+  // Con los nombres de entonces: lo que pasó se sigue contando aunque se borre la cuenta o la consola.
+  `CREATE TABLE activity (
+     id INTEGER PRIMARY KEY,
+     at TEXT NOT NULL,
+     username TEXT,
+     device_id TEXT NOT NULL,
+     device TEXT NOT NULL,
+     game_id TEXT REFERENCES games(id) ON DELETE SET NULL,
+     title TEXT NOT NULL,
+     failure TEXT
+   ) STRICT;
+   CREATE INDEX activity_game ON activity(game_id);`,
 ];
 
 export function migrate(db: DatabaseSync): void {

@@ -46,8 +46,7 @@ export async function followEvents() {
               ?.slice(name.length + 2);
           if (line('data') === undefined) continue;
           const data = JSON.parse(line('data'));
-          if (line('event') === 'console') onConsole(data);
-          else onJob(data);
+          LISTENERS[line('event')]?.(data);
         }
       }
     } catch {
@@ -61,12 +60,6 @@ export async function followEvents() {
 /** Las consolas informan cada pocos segundos: solo se redibuja su sección. */
 function onConsole({ deviceId, ...status }) {
   const known = consoles.get(deviceId);
-  for (const job of status.jobs) {
-    const before = known?.jobs.find(({ id }) => id === job.id);
-    if (before && before.state !== job.state && ['completed', 'failed'].includes(job.state)) {
-      toast(`${known.name}: ${job.title}. ${job.message}`);
-    }
-  }
   if (known) Object.assign(known, status);
   const { name, id } = route();
   const isShown = name === 'consolas' || (name === 'consola' && id === deviceId);
@@ -83,6 +76,12 @@ function onConsole({ deviceId, ...status }) {
       return true;
     });
   if (!sameJobs) render();
+}
+
+/** Una consola acaba de instalar algo, o no ha podido. */
+function onFinished({ device, title, message }) {
+  toast(`${device}: ${title}. ${message}`);
+  if (route().name === 'historial' && !$('#view select:focus')) render();
 }
 
 function onJob(job) {
@@ -102,3 +101,5 @@ function onJob(job) {
   const busy = state.draft !== null || $('#dialog').open || $('#view input:focus');
   if (!busy && (name === 'biblioteca' || name === 'juego')) render();
 }
+
+const LISTENERS = { console: onConsole, finished: onFinished, job: onJob };

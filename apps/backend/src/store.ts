@@ -10,6 +10,7 @@ import { CollectionStore } from './store/collections.ts';
 import { AddonStore } from './store/addons.ts';
 import { MediaStore } from './store/media.ts';
 import { DeviceStore } from './store/devices.ts';
+import { ActivityStore } from './store/activity.ts';
 
 export { MIGRATIONS } from './store/migrations.ts';
 export { viewerOf } from './store/users.ts';
@@ -41,6 +42,7 @@ export class Store {
   readonly addons: AddonStore;
   readonly media: MediaStore;
   readonly devices: DeviceStore;
+  readonly activity: ActivityStore;
   private readonly db: Database;
 
   constructor(file: string, box: SecretBox) {
@@ -54,6 +56,7 @@ export class Store {
     this.addons = new AddonStore(this.db);
     this.media = new MediaStore(this.db);
     this.devices = new DeviceStore(this.db, this.users);
+    this.activity = new ActivityStore(this.db);
   }
 
   close(): void {

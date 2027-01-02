@@ -1,5 +1,20 @@
 /** Traducción al inglés del panel. La clave es el texto en español del código o de index.html. */
 export const ENGLISH = {
+  Historial: 'History',
+  Falló: 'Failed',
+  Instalado: 'Installed',
+  Resultado: 'Result',
+  Todo: 'Everything',
+  'Solo lo que falló': 'Only what failed',
+  Cuenta: 'Account',
+  'Todas las cuentas': 'All accounts',
+  'Vaciar historial': 'Clear history',
+  '¿Borrar todo el historial? Los juegos instalados no se tocan.':
+    'Delete the whole history? Installed games are not touched.',
+  'Nada coincide con los filtros.': 'Nothing matches the filters.',
+  'Aquí verás lo que se instale en las consolas a partir de ahora: quién, cuándo y, si falla, por qué.':
+    'From now on, here you will see what gets installed on the consoles: who, when and, if it fails, why.',
+  Cuándo: 'When',
   'Sin cambios': 'No change',
   'Editar {0}': 'Edit {0}',
   'Elige al menos un cambio.': 'Choose at least one change.',

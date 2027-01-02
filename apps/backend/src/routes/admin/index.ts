@@ -9,6 +9,7 @@ import { gameRoutes } from './games.ts';
 import { mediaRoutes } from './media.ts';
 import { settingRoutes } from './settings.ts';
 import { sourceRoutes } from './sources.ts';
+import { systemRoutes } from './system.ts';
 import { userRoutes } from './users.ts';
 
 /** Solo para administradores. */
@@ -25,6 +26,7 @@ export function adminRoutes(admin: FastifyInstance, context: Context): void {
     deviceRoutes,
     userRoutes,
     activityRoutes,
+    systemRoutes,
   ]) {
     routes(admin, context);
   }

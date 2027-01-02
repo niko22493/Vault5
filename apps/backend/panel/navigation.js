@@ -15,7 +15,10 @@ export function route(hash = window.location.hash) {
 }
 
 /** La pestaña de las vistas que no tienen una propia. */
-const PARENTS = { juego: 'biblioteca', sueltos: 'biblioteca', consola: 'consolas' };
+const PARENTS = {
+  ...{ juego: 'biblioteca', sueltos: 'biblioteca' },
+  ...{ consola: 'consolas', historial: 'consolas' },
+};
 let renders = 0;
 
 export async function render() {

@@ -153,6 +153,7 @@ export async function deviceView(id) {
       'div',
       { class: 'bar' },
       h('h2', {}, device.name),
+      h('a', { href: `#historial/${id}` }, t`Historial`),
       h('a', { href: '#consolas' }, t`Todas las consolas`),
     ),
     h(
@@ -235,6 +236,9 @@ export async function devicesView() {
       'div',
       { class: 'bar' },
       h('h2', {}, t`Consolas`),
+      button(t`Historial`, () => {
+        window.location.hash = 'historial';
+      }),
       button(t`Conectar consola`, connectConsole, 'primary'),
     ),
     list.length === 0

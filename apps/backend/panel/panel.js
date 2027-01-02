@@ -5,6 +5,7 @@ import { followEvents, stopEvents } from './events.js';
 import { language, translatePage } from './i18n.js';
 import { render, route, views } from './navigation.js';
 import { state, TOKEN_KEY } from './state.js';
+import { activityView } from './views/activity.js';
 import { looseView } from './views/addons.js';
 import { backupsView } from './views/backups.js';
 import { collectionsView } from './views/collections.js';
@@ -62,6 +63,7 @@ Object.assign(views, {
   origenes: sourcesView,
   consolas: devicesView,
   consola: deviceView,
+  historial: activityView,
   trabajos: jobsView,
   colecciones: collectionsView,
   copias: backupsView,

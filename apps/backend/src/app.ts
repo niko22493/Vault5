@@ -97,8 +97,14 @@ export function createApp(options: AppOptions): App {
   const loginRequests = new LoginRequests();
   const consoles = new ConsoleHub();
   consoles.events.on('finished', (deviceId, job) => {
-    const device = store.devices.list().find(({ id }) => id === deviceId)?.name ?? '';
-    if (job.state === 'failed') return notifier.failed(job.title, device, job.message);
+    const known = store.devices.list().find(({ id }) => id === deviceId);
+    const device = known?.name ?? '';
+    const failure = job.state === 'failed' ? job.message : null;
+    store.activity.add({
+      ...{ deviceId, device, username: known?.username ?? null },
+      ...{ gameId: job.gameId, title: job.title, failure },
+    });
+    if (failure !== null) return notifier.failed(job.title, device, failure);
     // El de la consola es «perfil:fichero»: las actualizaciones y los DLC no cuentan como el juego.
     if (job.id.endsWith(`:${job.gameId}`)) store.games.countInstall(job.gameId);
     notifier.installed(job.title, device);

@@ -5,6 +5,7 @@ import {
   admin,
   app,
   call,
+  connectConsole,
   firstGame,
   login,
   PASSWORD,
@@ -34,6 +35,27 @@ describe('por red', () => {
       if (received.includes('"state":"completed"')) break;
     }
     expect(received).toContain('event: job');
+  });
+
+  it('avisa en directo de lo que termina en una consola, aunque se acabe de conectar', async () => {
+    const base = await app.server.listen({ host: '127.0.0.1', port: 0 });
+    const events = await fetch(`${base}/api/v1/admin/events`, {
+      headers: { authorization: `Bearer ${admin}` },
+    });
+    const token = await connectConsole();
+    for (const state of ['installing', 'failed']) {
+      const job = { id: 'a', gameId: 'g', title: 'Uno', state, fraction: null, message: 'Falló.' };
+      await call('POST', '/console/sync', { token, body: { received: [], jobs: [job] } });
+    }
+    let received = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of events.body ?? []) {
+      received += decoder.decode(chunk, { stream: true });
+      if (received.includes('"state":"failed"')) break;
+    }
+    expect(received).toContain(
+      'event: finished\ndata: {"device":"Salón","title":"Uno","message":"Falló."}',
+    );
   });
 
   it('deja de emitir al cerrar la sesión', async () => {

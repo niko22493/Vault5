@@ -36,9 +36,10 @@ los descarga e instala con el mando.
   en español e inglés.
 - **Conexión sin escribir direcciones:** la consola encuentra el servidor en tu red y entras con un código
   QR o con usuario y contraseña.
-- **Panel web:** orígenes, colecciones, edición de fichas con búsqueda opcional en PlayStation Store, e
-  instalaciones a distancia. De cada consola ves los juegos instalados, el espacio libre y el último
-  diagnóstico.
+- **Panel web:** orígenes, colecciones, edición de fichas, de una en una o varias a la vez, con búsqueda
+  opcional en PlayStation Store, e instalaciones a distancia. De cada consola ves los juegos instalados, el
+  espacio libre y el último diagnóstico.
+- **Historial de instalaciones:** quién instaló qué, en qué consola y cuándo, y por qué falló si falló.
 - **Avisos en el móvil:** cuando entra un juego o termina una instalación, con ntfy, Discord o tu propio
   servicio.
 - **Colecciones automáticas:** pones las reglas, como «PS5, rol, nota de 80 o más», y los juegos entran solos.
