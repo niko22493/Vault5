@@ -3,6 +3,7 @@
  * tal cual y ps5-react las busca junto a index.jsx.
  */
 import type { Platform } from '@vault5/contracts';
+import black from './assets/black.png';
 import ps4Large from './assets/ps4-31.png';
 import ps4Medium from './assets/ps4-26.png';
 import ps4Small from './assets/ps4-20.png';
@@ -14,6 +15,9 @@ import blocked from './assets/blocked.wav';
 import move from './assets/move.wav';
 import page from './assets/page.wav';
 import press from './assets/press.wav';
+
+/** Negro liso, para fundir una imagen sobre otra: la GPU solo funde imágenes. */
+export const BLACK = black;
 
 /** Los genera `scripts/sonidos.mjs`. */
 export const SOUNDS = { back, blocked, move, page, press };
