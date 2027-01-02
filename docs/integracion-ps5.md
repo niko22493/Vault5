@@ -24,7 +24,8 @@ La consola necesita un entorno homebrew activo con dos cosas:
 
 ### Actualizar
 
-Cuando hay una versión nueva, aparece **Actualizar** en la cabecera. También se puede buscar en
+Cuando hay una versión nueva, aparece **Actualizar** en la cabecera. La tienda lo mira al abrirse y cada media
+hora, y si no ha podido, lo dice en **Servidores**. También se puede buscar en
 **Servidores > Buscar actualizaciones**. La tienda descarga el paquete de tu servidor, comprueba su hash,
 se cierra y se vuelve a abrir ya actualizada. Tus servidores y favoritos se conservan.
 
@@ -83,6 +84,15 @@ Al cerrarse la tienda se detienen las descargas, y por eso pregunta antes si hay
 Los juegos de PS5 indican en `param.json` el sistema que piden. Si es posterior al de la consola, la tienda lo
 dice en su página y pregunta antes de descargar. No lo impide, porque un juego adaptado puede funcionar igual.
 Muchos fpkg no indican ninguno, y entonces no hay aviso. Con los de PS4 tampoco: su numeración es otra.
+
+La PS5 tiene dos numeraciones: la suya y la que enseña a los juegos de PS4, por ejemplo 14.23 y 14.09. ps5-react
+lee la segunda, así que [un parche](../scripts/ps5-react/firmware-de-ps5.patch) le hace leer la de la PS5.
+
+### Fondos en movimiento
+
+En Biblioteca y Descargas, la imagen del juego elegido se desplaza despacio detrás del contenido. ps5-react volvería
+a pintar la pantalla entera en cada fotograma; con [otro parche](../scripts/ps5-react/capas-en-movimiento.patch),
+la mueve la GPU sin repintar nada.
 
 ### Tráilers
 
@@ -173,6 +183,7 @@ git clone https://github.com/niko22493/Vault5.git ~/vault5
 cd ~/vault5
 npm ci
 git clone https://github.com/JVK3R/ps5-react.git ../ps5-react
+git -C ../ps5-react apply "$PWD"/scripts/ps5-react/*.patch
 python3 -m venv ../ps5-react/.venv
 source ../ps5-react/.venv/bin/activate
 python3 -m pip install -r ../ps5-react/requirements.txt
@@ -270,8 +281,7 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
       `/data/vault5/packages`.
 - [x] Un fpkg de la tienda se instala, se abre, se conecta e instala un juego, y otra versión se instala
       encima sin perder los ajustes (firmware 14.23, kstuff-ng 1.06).
-- [ ] La actualización desde la propia tienda (`store_updater.c`). Solo se ha probado en el ordenador, con
-      una consola simulada.
+- [x] La actualización desde la propia tienda (`store_updater.c`), de la 0.12.0 a la 0.14.0 (firmware 14.23).
 - [ ] El diseño (0.2.0 y 0.5.0): negrita, degradados, anillo de foco, carruseles, capturas a pantalla
       completa y fluidez de las animaciones.
 - [ ] La fluidez al desplazar la ficha con la imagen fija detrás de los paneles translúcidos (0.9.0).
@@ -293,8 +303,9 @@ Los que afectan a un fichero concreto lo indican y tienen ahí un `TODO(ps5)`. A
 - [ ] Los tráilers (0.14.0): que se vean con fluidez y con sonido en el firmware 14.23, que se pueda saltar, y
       que la tienda siga abriéndose ahora que pide más memoria. ps5-react solo ha probado el vídeo en el 13.60.
 - [ ] Las imágenes directas de PlayStation Store (0.14.0), y que pasen por el servidor si la consola no llega.
-- [ ] El diagnóstico y el firmware que muestra (0.13.0): que coincida con el de **Ajustes** de la PS5.
-- [ ] Los sonidos (0.13.0) y la vibración del mando (0.11.0) al navegar.
+- [ ] El diagnóstico (0.13.0), y que el firmware que muestra coincida con el de **Ajustes** de la PS5. Hasta la
+      0.14.0 mostraba el de PS4.
+- [ ] La vibración del mando (0.11.0) al navegar.
 - [ ] Que la tienda se abra en el idioma de la consola (0.11.0).
 - [ ] Que la consola no entre en reposo durante una descarga y que se vean los avisos del sistema (0.8.0).
 - [ ] Instalar una actualización y un DLC después de su juego.

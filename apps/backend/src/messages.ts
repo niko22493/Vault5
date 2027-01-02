@@ -165,6 +165,8 @@ export const ENGLISH: Record<string, string> = {
   'No se pudo conectar con el servicio de avisos.': "Couldn't connect to the notification service.",
 
   // Actualización de la tienda
+  'La versión {0} todavía se está publicando. Prueba dentro de unos minutos.':
+    'Version {0} is still being published. Try again in a few minutes.',
   'El servidor no ha podido consultar las versiones en GitHub.':
     "The server couldn't check the versions on GitHub.",
   'El servidor no ha podido descargar la actualización de GitHub.':

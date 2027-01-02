@@ -1,6 +1,7 @@
 /** Animaciones comunes. Las ejecuta el motor; React solo las arranca. */
 import { Animated, Easing, Image, View, useAnimatedValue } from '@ps5-react/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BLACK } from '../assets.ts';
 import { useRemoteMedia } from './remote-media.ts';
 import { color, glass } from './theme.ts';
 
@@ -223,54 +224,159 @@ export function ProgressBar(props: { width: number; fraction: number | null; bus
 }
 
 const FADE_MS = 650;
+/** Lo que sobresale una imagen que se mueve, respecto a su hueco. */
+const DRIFT = 0.1;
+/** Lo que tarda en ir de un lado al otro. */
+const DRIFT_MS = 14000;
 
-function Layer(props: { url: string; width: number; height: number; onShown: () => void }) {
-  const { width, height } = props;
+const STILL = { x: 0, y: 0 };
+
+function fadeIn(opacity: ReturnType<typeof useAnimatedValue>, onEnd: () => void) {
+  const fade = Animated.timing(opacity, {
+    toValue: 1,
+    duration: FADE_MS,
+    easing: Easing.linear,
+  });
+  fade.start(({ finished }) => {
+    if (finished) onEnd();
+  });
+  return fade;
+}
+
+/** Va y vuelve despacio entre 0 y `-distance`. */
+function useDrift(distance: number) {
+  const offset = useAnimatedValue(0);
+  useEffect(() => {
+    if (distance === 0) return;
+    let leg: ReturnType<typeof Animated.timing>;
+    const go = (toValue: number) => {
+      leg = Animated.timing(offset, { toValue, duration: DRIFT_MS, easing: Easing.easeInOut });
+      leg.start(({ finished }) => {
+        if (finished) go(toValue === 0 ? -distance : 0);
+      });
+    };
+    go(-distance);
+    return () => leg.stop();
+  }, [offset, distance]);
+  return offset;
+}
+
+interface LayerProps {
+  width: number;
+  height: number;
+  /** Ya se ha cargado y empieza a verse. */
+  onLoad: () => void;
+  /** Tapa del todo lo que hay debajo. */
+  onShown: () => void;
+}
+
+function Picture(props: LayerProps & { url: string; drift: boolean }) {
+  const { width, height, drift } = props;
   const { uri, onLoad, onError } = useRemoteMedia(props.url);
+  const extra = drift ? { x: Math.round(width * DRIFT), y: Math.round(height * DRIFT) } : STILL;
+  const translateX = useDrift(extra.x);
+  const translateY = useDrift(extra.y);
+  const size = { width: width + extra.x, height: height + extra.y };
   const opacity = useAnimatedValue(0);
-  const show = () =>
-    Animated.timing(opacity, { toValue: 1, duration: FADE_MS, easing: Easing.linear }).start(
-      ({ finished }) => {
-        if (finished) props.onShown();
-      },
-    );
+  const show = () => {
+    props.onLoad();
+    fadeIn(opacity, props.onShown);
+  };
   return (
     <Animated.View style={{ position: 'absolute', left: 0, top: 0, width, height, opacity }}>
-      {uri === null ? null : (
+      <Animated.View style={{ ...size, transform: [{ translateX }, { translateY }] }}>
         <Image
           layer
-          source={{ uri }}
-          style={{ width, height }}
+          source={uri === null ? BLACK : { uri }}
+          style={size}
           onLoad={() => {
             onLoad();
             show();
           }}
           onError={() => {
-            // Sin imagen también se quita la anterior.
+            // Sin imagen se queda en negro, pero la anterior se quita igual.
             if (onError()) show();
           }}
         />
-      )}
+      </Animated.View>
     </Animated.View>
   );
 }
 
-/** Al cambiar de imagen, la nueva aparece sobre la anterior cuando ya se ha cargado. */
-export function Crossfade(props: { url: string; width: number; height: number }) {
-  const { url, width, height } = props;
-  const [layers, setLayers] = useState([url]);
-  if (layers[layers.length - 1] !== url) setLayers([...layers.filter((item) => item !== url), url]);
+/** Cuando no hay imagen. Con `still` se ve desde el principio. */
+function Darkness(props: LayerProps & { still: boolean }) {
+  const { width, height, still } = props;
+  const opacity = useAnimatedValue(still ? 1 : 0);
+  const latest = useRef(props.onShown);
+  useEffect(() => {
+    latest.current = props.onShown;
+  });
+  useEffect(() => {
+    if (still) return;
+    const fade = fadeIn(opacity, () => latest.current());
+    return () => fade.stop();
+  }, [opacity, still]);
   return (
-    <View style={{ width, height }}>
-      {layers.map((item) => (
-        <Layer
-          key={item}
-          url={item}
-          width={width}
-          height={height}
-          onShown={() => setLayers((current) => current.slice(Math.max(0, current.indexOf(item))))}
-        />
-      ))}
-    </View>
+    <Animated.View style={{ position: 'absolute', left: 0, top: 0, width, height, opacity }}>
+      <Image layer source={BLACK} style={{ width, height }} />
+    </Animated.View>
+  );
+}
+
+interface Shown {
+  id: number;
+  url: string | null;
+  loaded: boolean;
+}
+
+/** La firma de una dirección cambia cada cierto tiempo, pero la imagen es la misma. */
+const address = (url: string | null) => url?.split('?')[0];
+
+/**
+ * Al cambiar de imagen, la nueva aparece sobre la anterior cuando ya se ha cargado; sin imagen, se
+ * funde en negro. Con `drift` se mueven despacio. En la consola todo lo hace la GPU, sin repintar nada:
+ * funde una imagen si tiene otra debajo, y por eso se empieza con una negra, y las mueve gracias a
+ * scripts/ps5-react/capas-en-movimiento.patch.
+ */
+export function Crossfade(props: {
+  url: string | null;
+  width: number;
+  height: number;
+  drift?: boolean;
+  /** Lo que va encima, solo mientras hay alguna imagen. */
+  children?: ReactNode;
+}) {
+  const { url, width, height, drift = false } = props;
+  const [layers, setLayers] = useState<Shown[]>([{ id: 0, url: null, loaded: true }]);
+  const last = layers[layers.length - 1];
+  if (last && address(last.url) !== address(url)) {
+    // Las que no han llegado a cargarse ya no hacen falta.
+    const seen = layers.filter(({ loaded }) => loaded);
+    const back = address(seen[seen.length - 1]?.url ?? null) === address(url);
+    setLayers(back ? seen : [...seen, { id: last.id + 1, url, loaded: url === null }]);
+  }
+  return (
+    <>
+      <View style={{ width, height, overflow: 'hidden' }}>
+        {layers.map((layer) => {
+          const { id } = layer;
+          const common = {
+            width,
+            height,
+            onLoad: () =>
+              setLayers((current) =>
+                current.map((item) => (item.id === id ? { ...item, loaded: true } : item)),
+              ),
+            onShown: () => setLayers((current) => current.filter((item) => item.id >= id)),
+          };
+          return layer.url === null ? (
+            <Darkness key={id} still={id === 0} {...common} />
+          ) : (
+            <Picture key={id} url={layer.url} drift={drift} {...common} />
+          );
+        })}
+      </View>
+      {layers.some((layer) => layer.url !== null) ? props.children : null}
+    </>
   );
 }

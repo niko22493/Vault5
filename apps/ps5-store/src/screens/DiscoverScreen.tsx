@@ -67,6 +67,7 @@ function Hero(props: { game: GameSummary; client: ApiClient; onOpen: Open; onFoc
     <View style={{ width: HERO_WIDTH, height: HERO_HEIGHT, justifyContent: 'flex-end' }}>
       <Backdrop
         fadeRight
+        fadeTop
         url={game.backdropPath === null ? null : client.url(game.backdropPath)}
         width={HERO_WIDTH}
         height={HERO_HEIGHT}

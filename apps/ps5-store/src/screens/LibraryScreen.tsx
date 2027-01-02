@@ -71,13 +71,14 @@ function describeFilters({ platform, genre, search, installed }: Filters): strin
     .join(', ');
 }
 
-/** El último valor que se ha mantenido un momento. */
-function useSettled<T>(value: T): T {
+/** El último valor que se ha mantenido un momento. Con `hold` no cambia. */
+function useSettled<T>(value: T, hold: boolean): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
+    if (hold) return;
     const timer = setTimeout(() => setSettled(value), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [value]);
+  }, [value, hold]);
   return settled;
 }
 
@@ -359,7 +360,9 @@ function GameGrid(props: {
   const columns = searching ? SEARCH_COLUMNS : COLUMNS;
   const listLeft = searching ? SEARCH_WIDTH + GAP * 1.5 : 0;
   const listWidth = columns * (CARD_WIDTH + GAP) - GAP;
-  const backdropPath = useSettled(items.length === 0 ? null : (focusedGame?.backdropPath ?? null));
+  // Al cambiar los filtros, el fondo espera a la lista nueva; si el juego elegido ya no está, es el del primero.
+  const pictured = items.find(({ id }) => id === focusedGame?.id) ?? items[0];
+  const backdropPath = useSettled(pictured?.backdropPath ?? null, status === 'loading');
   const loadMore = useCallback(() => void catalog.loadMore(), [catalog]);
 
   return (
@@ -384,6 +387,7 @@ function GameGrid(props: {
         <Backdrop
           fadeTop
           dim
+          drift
           url={backdropPath === null ? null : client.url(backdropPath)}
           {...BACKDROP}
         />

@@ -98,12 +98,47 @@ describe('StoreUpdater', () => {
     }
   });
 
-  it('calla los fallos de la búsqueda automática y explica los de la manual', async () => {
+  it('no interrumpe por un fallo de la búsqueda automática, pero lo anota', async () => {
     const { updater, client } = setup({ status: 404 });
     await updater.check(client);
     expect(updater.state.error).toBeNull();
+    expect(updater.state.missed).toContain('anterior a la 0.4.0');
     await updater.check(client, true);
     expect(updater.state.error).toContain('anterior a la 0.4.0');
+    expect(updater.state.missed).toBeNull();
+  });
+
+  it('distingue una versión a medio publicar', async () => {
+    const { updater, client, request } = setup({ status: 502 });
+    await updater.check(client, true);
+    expect(updater.state.error).toContain('GitHub');
+    const pending = { error: { code: 'UPDATE_PENDING', message: '' } };
+    request.mockResolvedValue({ ...(await request()), json: async () => pending });
+    await updater.check(client, true);
+    expect(updater.state.error).toContain('todavía se está publicando');
+  });
+
+  it('al repetir la búsqueda no parpadea ni olvida la versión que conocía', async () => {
+    const { updater, client, request } = setup();
+    await updater.check(client);
+    const answer = await request();
+    const phases: string[] = [];
+    updater.subscribe(() => phases.push(updater.state.phase));
+    request.mockRejectedValueOnce(new Error('sin red'));
+    await updater.check(client);
+    expect(updater.state).toMatchObject({ update, error: null });
+    expect(updater.state.missed).not.toBeNull();
+    const next = { ...update, version: '0.6.0' };
+    request.mockResolvedValueOnce({ ...answer, json: async () => ({ update: next }) });
+    await updater.check(client);
+    expect(updater.state).toMatchObject({ update: next, missed: null });
+    expect(phases).toEqual(['idle', 'idle']);
+
+    // De otro servidor no vale lo anterior.
+    const other = new ApiClient(request, 'http://otro:8787', 't');
+    const checking = updater.check(other);
+    expect(updater.state).toMatchObject({ phase: 'checking', update: null });
+    await checking;
   });
 
   it('descarga, reintenta los cortes y entrega el paquete', async () => {

@@ -378,11 +378,12 @@ export const Backdrop = memo(function Backdrop(props: {
   fadeTop?: boolean;
   /** Más oscura y por igual, para cuando el contenido ocupa toda la pantalla. */
   dim?: boolean;
+  /** Se mueve despacio. */
+  drift?: boolean;
   floor?: string;
 }) {
-  const { url, width, height, fadeRight = false, fadeTop = false, dim = false } = props;
+  const { url, width, height, fadeRight = false, fadeTop = false, dim = false, drift } = props;
   const { floor = '#000000' } = props;
-  if (url === null) return null;
   // Los degradados sobresalen un poco para que no asome el borde de la imagen.
   const fill = {
     position: 'absolute',
@@ -393,23 +394,7 @@ export const Backdrop = memo(function Backdrop(props: {
   } as const;
   return (
     <View style={{ position: 'absolute', left: 0, top: 0, width, height }}>
-      <Crossfade url={url} width={width} height={height} />
-      <View
-        style={{
-          ...fill,
-          backgroundGradient: {
-            type: 'linear',
-            angle: 90,
-            stops: [
-              { color: dim ? '#000000c8' : '#000000', offset: 0 },
-              { color: dim ? '#000000a0' : '#000000b8', offset: 0.42 },
-              { color: dim ? '#00000080' : '#00000026', offset: fadeRight ? 0.68 : 1 },
-            ],
-          },
-        }}
-      />
-      {fadeRight ? (
-        // Aparte del anterior: el motor admite cuatro colores por degradado y descarta los demás.
+      <Crossfade url={url} width={width} height={height} drift={drift}>
         <View
           style={{
             ...fill,
@@ -417,29 +402,46 @@ export const Backdrop = memo(function Backdrop(props: {
               type: 'linear',
               angle: 90,
               stops: [
-                { color: '#00000000', offset: 0.62 },
-                { color: '#00000080', offset: 0.85 },
-                { color: '#000000', offset: 0.99 },
+                { color: dim ? '#000000c8' : '#000000', offset: 0 },
+                { color: dim ? '#000000a0' : '#000000b8', offset: 0.42 },
+                { color: dim ? '#00000080' : '#00000026', offset: fadeRight ? 0.68 : 1 },
               ],
             },
           }}
         />
-      ) : null}
-      <View
-        style={{
-          ...fill,
-          backgroundGradient: {
-            type: 'linear',
-            angle: 180,
-            stops: [
-              { color: fadeTop ? '#000000' : '#00000000', offset: 0 },
-              { color: '#00000000', offset: 0.2 },
-              { color: '#00000000', offset: 0.35 },
-              { color: floor, offset: 1 },
-            ],
-          },
-        }}
-      />
+        {fadeRight ? (
+          // Aparte del anterior: el motor admite cuatro colores por degradado y descarta los demás.
+          <View
+            style={{
+              ...fill,
+              backgroundGradient: {
+                type: 'linear',
+                angle: 90,
+                stops: [
+                  { color: '#00000000', offset: 0.62 },
+                  { color: '#00000080', offset: 0.85 },
+                  { color: '#000000', offset: 0.99 },
+                ],
+              },
+            }}
+          />
+        ) : null}
+        <View
+          style={{
+            ...fill,
+            backgroundGradient: {
+              type: 'linear',
+              angle: 180,
+              stops: [
+                { color: fadeTop ? '#000000' : '#00000000', offset: 0 },
+                { color: '#00000000', offset: 0.2 },
+                { color: '#00000000', offset: 0.35 },
+                { color: floor, offset: 1 },
+              ],
+            },
+          }}
+        />
+      </Crossfade>
     </View>
   );
 });

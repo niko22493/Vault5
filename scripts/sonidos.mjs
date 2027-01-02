@@ -45,11 +45,16 @@ const SOUNDS = {
     ],
     air: [{ from: 1700, to: 700, volume: 0.07, attack: 0.004, fade: 0.03 }],
   },
+  // El de `press`, más ligero: con graves, al repetirse sonaría a tambor.
   page: {
     seconds: 0.34,
-    tail: 0.4,
-    tones: [{ from: 147, to: 165, volume: 0.1, attack: 0.015, fade: 0.06 }],
-    air: [{ from: 600, to: 1900, volume: 0.4, attack: 0.03, fade: 0.05 }],
+    tail: 0.5,
+    tones: [
+      { from: 329, to: 329, volume: 0.13, attack: 0.004, fade: 0.045 },
+      { from: 494, to: 494, volume: 0.08, attack: 0.008, fade: 0.06 },
+      { from: 659, to: 659, volume: 0.03, attack: 0.012, fade: 0.06 },
+    ],
+    air: [{ from: 2000, to: 2800, volume: 0.06, attack: 0.004, fade: 0.018 }],
   },
   blocked: {
     seconds: 0.16,

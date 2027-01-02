@@ -725,6 +725,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     "C'è un aggiornamento di {0}",
     'Há uma atualização de {0}',
   ],
+  'Hay una versión nueva, pero todavía se está publicando. Prueba dentro de unos minutos.': [
+    'There is a new version, but it is still being published. Try again in a few minutes.',
+    'Il y a une nouvelle version, mais elle est encore en cours de publication. Réessaie dans quelques minutes.',
+    'Es gibt eine neue Version, aber sie wird noch veröffentlicht. Versuche es in ein paar Minuten erneut.',
+    "C'è una nuova versione, ma è ancora in fase di pubblicazione. Riprova tra qualche minuto.",
+    'Há uma versão nova, mas ainda está a ser publicada. Tenta novamente dentro de alguns minutos.',
+  ],
   Idioma: ['Language', 'Langue', 'Sprache', 'Lingua', 'Idioma'],
   'Imagen de disco': [
     'Disk image',
@@ -1133,6 +1140,13 @@ export const MESSAGES: Record<string, readonly string[]> = {
     'Kein Server in deinem Netzwerk gefunden',
     'Nessun server trovato nella tua rete',
     'Nenhum servidor encontrado na sua rede',
+  ],
+  'No se ha podido buscar una versión nueva. {0}': [
+    "Couldn't check for a new version. {0}",
+    'Impossible de chercher une nouvelle version. {0}',
+    'Es konnte nicht nach einer neuen Version gesucht werden. {0}',
+    'Impossibile cercare una nuova versione. {0}',
+    'Não foi possível procurar uma versão nova. {0}',
   ],
   'No se ha podido enviar el resultado al servidor.': [
     "The result couldn't be sent to the server.",

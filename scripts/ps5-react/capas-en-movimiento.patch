@@ -1,0 +1,159 @@
+diff --git a/dependencies.lock.json b/dependencies.lock.json
+index 56c1090..c7dc598 100644
+--- a/dependencies.lock.json
++++ b/dependencies.lock.json
+@@ -42,7 +42,8 @@
+       "patches/embeddedReact-slice-by-area.patch",
+       "patches/embeddedReact-layer-radius.patch",
+       "patches/embeddedReact-rounded-clip-blend.patch",
+-      "patches/embeddedReact-logical-edges.patch"
++      "patches/embeddedReact-logical-edges.patch",
++      "patches/embeddedReact-layer-move.patch"
+     ]
+   },
+   "platform": {
+diff --git a/native/shared/gl_presenter.cpp b/native/shared/gl_presenter.cpp
+index 31dfe0c..30d08b6 100644
+--- a/native/shared/gl_presenter.cpp
++++ b/native/shared/gl_presenter.cpp
+@@ -218,7 +218,7 @@ bool GlPresenter::unchanged(std::span<const ERRect> damage, std::span<const Dama
+     if (drawn_layers_[i].image != (a.image ? a.image : "") || a.pixels != b.pixels || a.src_x != b.src_x ||
+         a.src_y != b.src_y || a.src_w != b.src_w || a.src_h != b.src_h || a.alpha != b.alpha ||
+         a.radius_tl != b.radius_tl || a.radius_tr != b.radius_tr || a.radius_br != b.radius_br ||
+-        a.radius_bl != b.radius_bl ||
++        a.radius_bl != b.radius_bl || a.shift_x != b.shift_x || a.shift_y != b.shift_y ||
+         std::memcmp(&a.dst, &b.dst, sizeof a.dst) || std::memcmp(&a.clip, &b.clip, sizeof a.clip))
+       return false;
+   }
+@@ -442,7 +442,8 @@ void GlPresenter::composite_group(std::size_t begin, std::size_t end, bool opaqu
+     for (std::size_t i = begin + std::size_t(pass) * kPassLayers; i < end && count < kPassLayers; ++i, ++count) {
+       const ERLayer& l = *drawn[i].layer;
+       const float c[] = {float(l.clip.x), float(l.clip.y), float(l.clip.x + l.clip.w), float(l.clip.y + l.clip.h)};
+-      const float d[] = {float(l.dst.x), float(l.dst.y), float(l.dst.x + l.dst.w), float(l.dst.y + l.dst.h)};
++      const float d[] = {float(l.dst.x) + l.shift_x, float(l.dst.y) + l.shift_y,
++                         float(l.dst.x + l.dst.w) + l.shift_x, float(l.dst.y + l.dst.h) + l.shift_y};
+       const float s[] = {float(l.src_x), float(l.src_y), float(l.src_x + l.src_w), float(l.src_y + l.src_h)};
+       std::memcpy(clip + 4 * count, c, sizeof c);
+       std::memcpy(dst + 4 * count, d, sizeof d);
+diff --git a/patches/embeddedReact-layer-move.patch b/patches/embeddedReact-layer-move.patch
+new file mode 100644
+index 0000000..63e2c21
+--- /dev/null
++++ b/patches/embeddedReact-layer-move.patch
+@@ -0,0 +1,116 @@
++diff --git a/engine/animation/animation.c b/engine/animation/animation.c
++index a8551e5..4db7540 100644
++--- a/engine/animation/animation.c
+++++ b/engine/animation/animation.c
++@@ -907,6 +907,13 @@ static void push_to_value_bindings(ERAnimValue* val)
++         const bool was_clean = !n->source_dirty;
++         if (apply_numeric_value(n, bind->prop, v))
++         {
+++            /* The host moves a layer by itself: nothing to repaint while it fills the same rect, which
+++             * update_layers() checks. */
+++            if (n->layer_wrapper && (bind->prop == ER_PROP_TRANSLATE_X || bind->prop == ER_PROP_TRANSLATE_Y))
+++            {
+++                n->layer_moved = true;
+++                continue;
+++            }
++             /* Only moved: the compositor may move its painted pixels instead of repainting them. */
++             if (bind->prop == ER_PROP_TRANSLATE_X || bind->prop == ER_PROP_TRANSLATE_Y)
++             {
++diff --git a/engine/scene/er_node_internal.h b/engine/scene/er_node_internal.h
++index a0b3948..673f514 100644
++--- a/engine/scene/er_node_internal.h
+++++ b/engine/scene/er_node_internal.h
++@@ -616,6 +616,10 @@ struct ERNode
++      * (painted at full opacity, their opacity animations repaint nothing). */
++     bool layer_active;
++     bool layer_wrapper;
+++    /* Translated since the last layer pass without being damaged (layer wrappers only). */
+++    bool layer_moved;
+++    /* Image: the rect the host drew it in at the last layer pass. */
+++    ERRect layer_clip;
++     union
++     {
++         ERViewProps view;
++diff --git a/engine/include/er_scene.h b/engine/include/er_scene.h
++index bb68750..367b322 100644
++--- a/engine/include/er_scene.h
+++++ b/engine/include/er_scene.h
++@@ -1192,6 +1192,8 @@ extern "C"
++         uint8_t alpha;           /**< Opacity, 0–255. */
++         int radius_tl, radius_tr; /**< Corner radii, clamped to dst. The host leaves the radius-sized square */
++         int radius_br, radius_bl; /**< at each rounded corner of dst to the framebuffer, which draws it. */
+++        float shift_x, shift_y;   /**< Rest of dst's position below a pixel, for slow moves. 0 unless dst */
+++                                  /**< reaches past clip on both sides of that axis. */
++     } ERLayer;
++ 
++     /**
++diff --git a/engine/scene/compositor.c b/engine/scene/compositor.c
++index 9abaa19..71a42e0 100644
++--- a/engine/scene/compositor.c
+++++ b/engine/scene/compositor.c
++@@ -6046,6 +6046,7 @@ typedef struct
++     int src_x, src_y, src_w, src_h;
++     int r_tl, r_tr, r_br, r_bl;
++     const ImageEntry* entry;
+++    float shift_x, shift_y; /* see ERLayer */
++ } LayerCandidate;
++ 
++ static bool s_layers_enabled = false;
++@@ -6164,6 +6165,15 @@ static bool layer_candidate(ERNode* n, LayerCandidate* c)
++     if (cw <= 0 || ch <= 0)
++         return false; /* scrolled out of view: it would only take the place of one in view */
++     c->clip = (ERRect){cx, cy, cw, ch};
+++    for (int k = 0; k < c->chain_len; k++)
+++    {
+++        c->shift_x += c->chain[k]->tp_translate_x - (float)(int)c->chain[k]->tp_translate_x;
+++        c->shift_y += c->chain[k]->tp_translate_y - (float)(int)c->chain[k]->tp_translate_y;
+++    }
+++    if (px >= cx || px + w <= cx + cw)
+++        c->shift_x = 0.0f;
+++    if (py >= cy || py + h <= cy + ch)
+++        c->shift_y = 0.0f;
++ 
++     if (ip->resize_mode == ER_RESIZE_COVER)
++     {
++@@ -6320,8 +6330,32 @@ static void update_layers(void)
++         if (!active)
++             continue;
++         flagged[flagged_count++] = c->image;
+++        bool moved = false;
++         for (int k = 0; k < c->chain_len; k++)
+++        {
++             flagged[flagged_count++] = c->chain[k];
+++            moved = moved || c->chain[k]->layer_moved;
+++            c->chain[k]->layer_moved = false;
+++        }
+++        /* Moved without damage: fine unless it now fills another rect. Recording where its nodes are
+++         * keeps the damage pre-pass from reading them as moved. */
+++        if (moved && memcmp(&c->image->layer_clip, &c->clip, sizeof(c->clip)) != 0)
+++            er_mark_dirty_upward(c->image);
+++        else if (moved && c->image->layer_active)
+++        {
+++            for (int k = -1; k < c->chain_len; k++)
+++            {
+++                ERNode* n = k < 0 ? c->image : c->chain[k];
+++                ERRect at;
+++                if (!n->has_last_paint || !recorded_rect(n, &at))
+++                    continue;
+++                n->last_paint_rect.x = (int16_t)at.x;
+++                n->last_paint_rect.y = (int16_t)at.y;
+++                n->last_paint_rect.w = (int16_t)at.w;
+++                n->last_paint_rect.h = (int16_t)at.h;
+++            }
+++        }
+++        c->image->layer_clip = c->clip;
++         ERLayer* l = &s_layers[s_layer_count++];
++         l->image = c->image->props.image.image_name;
++         l->pixels = (const uint32_t*)c->entry->buf;
++@@ -6338,6 +6372,8 @@ static void update_layers(void)
++         l->radius_tr = c->r_tr;
++         l->radius_br = c->r_br;
++         l->radius_bl = c->r_bl;
+++        l->shift_x = c->shift_x;
+++        l->shift_y = c->shift_y;
++     }
++ 
++     /* A node changing between rasterized and drawn by the host repaints its box either way. */
