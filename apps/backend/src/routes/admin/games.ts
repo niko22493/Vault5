@@ -1,11 +1,18 @@
 import { PLATFORMS } from '@vault5/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { editGames, MAX_GENRES } from '../../bulk-edit.ts';
 import { notFound } from '../../errors.ts';
 import { t } from '../../i18n.ts';
 import type { Game } from '../../store.ts';
 import type { Context } from '../context.ts';
-import { idOf, optionalText, sha256, text, toGameQuery, withRehash } from '../schemas.ts';
+import { idArray, idOf, optionalText, sha256, text, toGameQuery, withRehash } from '../schemas.ts';
+
+const genres = z
+  .array(text(40).min(1))
+  .max(MAX_GENRES)
+  .transform((names) => [...new Set(names)]);
+const minAge = z.number().int().min(0).max(18).nullable();
 
 const gameFields = z.object({
   title: text(200).min(1),
@@ -15,14 +22,11 @@ const gameFields = z.object({
   platform: z.enum(PLATFORMS),
   notes: text(5000),
   description: text(1000),
-  genres: z
-    .array(text(40).min(1))
-    .max(10)
-    .transform((names) => [...new Set(names)]),
+  genres,
   developer: optionalText(120),
   year: z.number().int().min(1950).max(2100).nullable(),
   score: z.number().int().min(0).max(100).nullable(),
-  minAge: z.number().int().min(0).max(18).nullable(),
+  minAge,
   minFirmware: z
     .string()
     .trim()
@@ -35,6 +39,18 @@ const gameFields = z.object({
 });
 const gameChanges = gameFields.partial().strict();
 const newGame = gameFields.partial().extend({ sourceId: z.string(), path: z.string().min(1) });
+const bulkChanges = z
+  .object({
+    ids: idArray.min(1),
+    minAge: minAge.optional(),
+    addGenres: genres.default([]),
+    removeGenres: z.array(text(40)).max(1000).default([]),
+    addTo: idArray.default([]),
+    removeFrom: idArray.default([]),
+    hideFrom: idArray.default([]),
+    showTo: idArray.default([]),
+  })
+  .strict();
 
 /** Los juegos y sus fichas. */
 export function gameRoutes(
@@ -44,6 +60,16 @@ export function gameRoutes(
   admin.get('/games', (request) => {
     const page = store.games.list(toGameQuery(request.query, true, null));
     return { ...page, items: toAdminGames(page.items) };
+  });
+
+  // Para elegir de una vez todos los de una búsqueda, estén o no en la página que se ve.
+  admin.get('/games/ids', (request) => ({
+    ids: store.games.ids(toGameQuery(request.query, true, null)),
+  }));
+
+  admin.patch('/games', (request) => {
+    const { ids, ...changes } = bulkChanges.parse(request.body);
+    return { changed: editGames(store, ids, changes) };
   });
 
   admin.post('/games', async (request, reply) => {

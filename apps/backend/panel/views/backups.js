@@ -1,9 +1,8 @@
-import { api, API } from '../api.js';
+import { api, API, endSession } from '../api.js';
 import { $, button, card, cards, closeDialog, form, h, openDialog, select, toast } from '../dom.js';
 import { date, size } from '../format.js';
 import { language, t } from '../i18n.js';
 import { render } from '../navigation.js';
-import { showLogin } from '../panel.js';
 import { state } from '../state.js';
 
 const BACKUP_KINDS = {
@@ -47,7 +46,7 @@ function restoreBackup(backup) {
     form(t`Restaurar`, async () => {
       await api('POST', `/backups/${backup.name}/restore`);
       closeDialog();
-      showLogin(t`Copia restaurada. Vuelve a entrar.`, false);
+      endSession(t`Copia restaurada. Vuelve a entrar.`, false);
     }),
   );
 }

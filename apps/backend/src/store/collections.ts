@@ -111,6 +111,25 @@ export class CollectionStore {
     });
   }
 
+  /** A diferencia de `update`, no toca los demás juegos que tenga. */
+  addGames(id: string, gameIds: string[]): void {
+    this.db.run(
+      `INSERT OR IGNORE INTO collection_games (collection_id, game_id)
+       SELECT ?, id FROM games WHERE id IN (SELECT value FROM json_each(?))`,
+      id,
+      JSON.stringify(gameIds),
+    );
+  }
+
+  removeGames(id: string, gameIds: string[]): void {
+    this.db.run(
+      `DELETE FROM collection_games
+       WHERE collection_id = ? AND game_id IN (SELECT value FROM json_each(?))`,
+      id,
+      JSON.stringify(gameIds),
+    );
+  }
+
   /** Las pone en el orden de `ids`. */
   sort(ids: string[]): void {
     this.db.transaction(() => {

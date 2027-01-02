@@ -6,14 +6,25 @@ import { t } from '../i18n.js';
 import { render } from '../navigation.js';
 import { state } from '../state.js';
 import { addGame } from './add.js';
+import { editGames } from './bulk.js';
 import { loadSources } from './sources.js';
 
 const catalog = { q: '', platform: '', genre: '', sort: 'title', page: 1 };
 
-const gameCard = (game) =>
+/** Identificadores de los juegos elegidos para editarlos a la vez, o null si no se está eligiendo. */
+let selection = null;
+
+/** Al elegir, la tarjeta es una casilla en vez de un enlace. */
+const gameCard = (game, onPick) =>
   h(
-    'a',
-    { class: 'game', href: `#juego/${game.id}` },
+    selection ? 'label' : 'a',
+    selection ? { class: 'game pick' } : { class: 'game', href: `#juego/${game.id}` },
+    selection &&
+      h('input', {
+        ...{ type: 'checkbox', name: `elegir-${game.id}`, checked: selection.has(game.id) },
+        'aria-label': game.title,
+        onchange: ({ target }) => onPick(game.id, target.checked),
+      }),
     cover(game),
     h('small', {}, game.genres[0] ?? t`Sin género`),
     game.title,
@@ -55,8 +66,44 @@ function missingNotice(titles) {
   );
 }
 
+function select(value) {
+  selection = value;
+  return render();
+}
+
+/** Cuántos hay elegidos y qué hacer con ellos. `search` son los filtros de la biblioteca. */
+function selectionBar(total, search) {
+  const count = h('strong', { role: 'status' });
+  const edit = button(t`Editar`, () => editGames([...selection], () => select(null)), 'primary');
+  const all = button(t`Elegir los ${total}`, async () => {
+    const { ids } = await api('GET', `/games/ids?${search}`);
+    await select(new Set([...selection, ...ids]));
+  });
+  const update = () => {
+    count.textContent =
+      selection.size === 1 ? t`1 juego elegido` : t`${selection.size} juegos elegidos`;
+    edit.disabled = selection.size === 0;
+  };
+  const pick = (id, isChosen) => {
+    if (isChosen) selection.add(id);
+    else selection.delete(id);
+    update();
+  };
+  update();
+  const element = h(
+    'div',
+    { class: 'selection row', role: 'group', 'aria-label': t`Juegos elegidos` },
+    count,
+    total > 1 ? all : null,
+    button(t`Cancelar`, () => select(null)),
+    edit,
+  );
+  return { element, pick };
+}
+
 export async function gamesView() {
   const query = new URLSearchParams(Object.entries(catalog).filter(([, value]) => value !== ''));
+  const search = query.toString();
   query.set('pageSize', 48);
   const [page, genres, info, loose, missing] = await Promise.all([
     api('GET', `/games?${query}`),
@@ -90,6 +137,7 @@ export async function gamesView() {
     : state.sources.length === 0
       ? t`La biblioteca está vacía. Empieza por añadir un origen en la pestaña Orígenes.`
       : t`La biblioteca está vacía. Escanea un origen o añade un juego por su ruta.`;
+  const picker = selection && selectionBar(page.total, search);
   const previous = button(t`Anterior`, goTo(page.page - 1));
   const next = button(t`Siguiente`, goTo(page.page + 1));
   previous.disabled = page.page <= 1;
@@ -118,6 +166,7 @@ export async function gamesView() {
       info.mode !== 'off' && info.missing > 0
         ? button(t`Buscar fichas`, () => findAllInfo(info))
         : null,
+      page.total > 0 && !selection ? button(t`Elegir varios`, () => select(new Set())) : null,
       state.sources.length > 0 ? button(t`Añadir juego`, addGame, 'primary') : null,
     ),
     missingNotice(missing),
@@ -132,7 +181,11 @@ export async function gamesView() {
         ),
     page.items.length === 0
       ? h('p', { class: 'empty' }, empty)
-      : h('div', { class: 'games' }, page.items.map(gameCard)),
+      : h(
+          'div',
+          { class: 'games' },
+          page.items.map((game) => gameCard(game, picker?.pick)),
+        ),
     page.totalPages > 1
       ? h(
           'div',
@@ -142,6 +195,7 @@ export async function gamesView() {
           next,
         )
       : null,
+    picker?.element,
   ];
 }
 

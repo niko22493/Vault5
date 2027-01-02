@@ -106,6 +106,25 @@ export class UserStore {
     });
   }
 
+  /** A diferencia de `setHiddenGames`, no cambia los demás juegos. */
+  hideGames(userId: string, gameIds: string[]): void {
+    this.db.run(
+      `INSERT OR IGNORE INTO hidden_games (user_id, game_id)
+       SELECT ?, id FROM games WHERE id IN (SELECT value FROM json_each(?))`,
+      userId,
+      JSON.stringify(gameIds),
+    );
+  }
+
+  showGames(userId: string, gameIds: string[]): void {
+    this.db.run(
+      `DELETE FROM hidden_games
+       WHERE user_id = ? AND game_id IN (SELECT value FROM json_each(?))`,
+      userId,
+      JSON.stringify(gameIds),
+    );
+  }
+
   /** Con el último marcado primero. Si entre varias consolas hay más de `limit`, no salen los antiguos. */
   favorites(userId: string, limit: number): string[] {
     return this.db

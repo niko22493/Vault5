@@ -195,7 +195,34 @@ export class GameStore {
     this.db = db;
   }
 
+  /** Todos los que cumplen una búsqueda, sin páginas. */
+  ids(query: Omit<GameQuery, 'sort' | 'page' | 'pageSize'>): string[] {
+    const { sql, params } = this.filter(query);
+    return this.db.all(`SELECT id FROM games ${sql}`, ...params).map((row) => row.id as string);
+  }
+
   list(query: GameQuery): Page<Game> {
+    const { sql, params } = this.filter(query);
+    const total = Number(this.db.get(`SELECT COUNT(*) AS n FROM games ${sql}`, ...params)?.n ?? 0);
+    const rows = this.db.all(
+      `${SELECT_GAME} ${sql} ORDER BY ${GAME_ORDER[query.sort]} LIMIT ? OFFSET ?`,
+      ...params,
+      query.pageSize,
+      (query.page - 1) * query.pageSize,
+    );
+    return {
+      items: rows.map(toGame),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
+  }
+
+  private filter(query: Omit<GameQuery, 'sort' | 'page' | 'pageSize'>): {
+    sql: string;
+    params: SQLInputValue[];
+  } {
     const where: string[] = [];
     const params: SQLInputValue[] = [];
     if (query.search !== '') {
@@ -232,23 +259,7 @@ export class GameStore {
     const visible = visibleTo(query.viewer);
     where.push(visible.sql);
     params.push(...visible.params);
-    const filter = `WHERE ${where.join(' AND ')}`;
-    const total = Number(
-      this.db.get(`SELECT COUNT(*) AS n FROM games ${filter}`, ...params)?.n ?? 0,
-    );
-    const rows = this.db.all(
-      `${SELECT_GAME} ${filter} ORDER BY ${GAME_ORDER[query.sort]} LIMIT ? OFFSET ?`,
-      ...params,
-      query.pageSize,
-      (query.page - 1) * query.pageSize,
-    );
-    return {
-      items: rows.map(toGame),
-      page: query.page,
-      pageSize: query.pageSize,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
-    };
+    return { sql: `WHERE ${where.join(' AND ')}`, params };
   }
 
   /** Géneros con su número de juegos, de más a menos. */

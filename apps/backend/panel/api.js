@@ -4,7 +4,10 @@ import { state } from './state.js';
 export const API = '/api/v1/admin';
 
 /** Lo atiende panel.js, que vuelve a pedir la contraseña. */
-export const sessionExpired = () => window.dispatchEvent(new window.Event('session-expired'));
+export const endSession = (message, isError = true) =>
+  window.dispatchEvent(new window.CustomEvent('session-ended', { detail: { message, isError } }));
+
+export const sessionExpired = () => endSession(t`La sesión ha caducado. Vuelve a entrar.`);
 
 /** Sin prefijo, la ruta es de administración. */
 export async function api(method, path, body) {

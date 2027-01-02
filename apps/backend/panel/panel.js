@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { $ } from './dom.js';
 import { followEvents, stopEvents } from './events.js';
-import { language, t, translatePage } from './i18n.js';
+import { language, translatePage } from './i18n.js';
 import { render, route, views } from './navigation.js';
 import { state, TOKEN_KEY } from './state.js';
 import { looseView } from './views/addons.js';
@@ -17,7 +17,7 @@ import { sourcesView } from './views/sources.js';
 import { statsView } from './views/stats.js';
 import { usersView } from './views/users.js';
 
-export function showLogin(message = '', isError = true) {
+function showLogin(message = '', isError = true) {
   state.token = null;
   state.account = null;
   sessionStorage.removeItem(TOKEN_KEY);
@@ -29,9 +29,7 @@ export function showLogin(message = '', isError = true) {
   $('#login-note').textContent = isError ? '' : message;
 }
 
-window.addEventListener('session-expired', () =>
-  showLogin(t`La sesión ha caducado. Vuelve a entrar.`),
-);
+window.addEventListener('session-ended', ({ detail }) => showLogin(detail.message, detail.isError));
 
 /** El servidor habla en el idioma del primer administrador que entra, hasta que se elija otro. */
 async function shareLanguage() {

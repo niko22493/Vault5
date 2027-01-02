@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, endSession } from '../api.js';
 import {
   $,
   button,
@@ -16,7 +16,6 @@ import { date } from '../format.js';
 import { AGES } from '../games.js';
 import { t } from '../i18n.js';
 import { render } from '../navigation.js';
-import { showLogin } from '../panel.js';
 import { gameChecklist } from '../pickers.js';
 import { state } from '../state.js';
 
@@ -125,7 +124,7 @@ function editUser(user) {
         else await api('POST', '/users', { ...body, username: data.get('username') });
         closeDialog();
         // Cambiar la contraseña cierra las sesiones, también esta.
-        if (own && password) return showLogin(t`Contraseña cambiada. Entra con la nueva.`, false);
+        if (own && password) return endSession(t`Contraseña cambiada. Entra con la nueva.`, false);
         toast(user ? t`Cambios guardados` : t`Cuenta añadida`);
         await render();
       },
