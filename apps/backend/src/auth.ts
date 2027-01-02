@@ -132,7 +132,7 @@ export class Authenticator {
   /** Comprueba usuario y contraseña. El mensaje no dice cuál de los dos falla. */
   async login(ip: string, username: string, password: string): Promise<User> {
     return this.limiter.attempt(ip, async () => {
-      const user = this.store.findUser(username);
+      const user = this.store.users.find(username);
       if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
         throw new ApiError(401, 'INVALID_LOGIN', t`El usuario o la contraseña no son correctos.`);
       }
@@ -141,7 +141,7 @@ export class Authenticator {
   }
 
   startSession(user: User): string {
-    return this.store.createSession(user.id, SESSION_MS);
+    return this.store.users.createSession(user.id, SESSION_MS);
   }
 
   /**
@@ -152,9 +152,9 @@ export class Authenticator {
   identify(request: FastifyRequest): Principal {
     const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
     if (token !== undefined) {
-      const user = this.store.sessionUser(token);
+      const user = this.store.users.sessionUser(token);
       if (user) return { kind: 'session', user, token };
-      const device = this.store.touchDevice(token);
+      const device = this.store.devices.touch(token);
       if (device) return { kind: 'console', user: device.user, deviceId: device.id };
     }
     throw new ApiError(401, 'UNAUTHORIZED', t`Inicia sesión para continuar.`);
@@ -185,19 +185,19 @@ export function ensureAdmin(
 ): void {
   const { adminUser, adminPassword } = config;
   if (adminPassword === null) {
-    if (store.countAdmins() > 0) return;
+    if (store.users.countAdmins() > 0) return;
     throw new Error(
       t`Falta VAULT5_ADMIN_PASSWORD: la contraseña del administrador, de al menos 8 caracteres.`,
     );
   }
   const mark = box.sign(JSON.stringify(['admin', adminUser, adminPassword]));
-  if (store.getSetting('admin-env') === mark && store.countAdmins() > 0) return;
+  if (store.settings.get('admin-env') === mark && store.users.countAdmins() > 0) return;
   const passwordHash = hash(adminPassword);
   store.transaction(() => {
-    const existing = store.findUser(adminUser);
-    if (existing) store.updateUser(existing.id, { passwordHash, role: 'admin' });
-    const { id } = existing ?? store.createUser(adminUser, passwordHash, 'admin');
-    store.adoptDevices(id);
-    store.setSetting('admin-env', mark);
+    const existing = store.users.find(adminUser);
+    if (existing) store.users.update(existing.id, { passwordHash, role: 'admin' });
+    const { id } = existing ?? store.users.create(adminUser, passwordHash, 'admin');
+    store.devices.adopt(id);
+    store.settings.set('admin-env', mark);
   });
 }

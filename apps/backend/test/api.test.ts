@@ -659,13 +659,16 @@ describe('orígenes', () => {
     await app.server.close();
     expect(await readFile(join(root, 'vault5.sqlite'), 'latin1')).not.toContain('muy-secreta');
     app = start();
-    expect(app.store.listSources()[0]?.config.password).toBe('muy-secreta');
+    expect(app.store.sources.list()[0]?.config.password).toBe('muy-secreta');
   });
 
   it('conserva la contraseña al editar otros campos', async () => {
     const { id } = (await call('POST', '/admin/sources', { body: ftp })).json<{ id: string }>();
     await call('PATCH', `/admin/sources/${id}`, { body: { config: { port: 2121 } } });
-    expect(app.store.getSource(id)?.config).toMatchObject({ port: 2121, password: 'muy-secreta' });
+    expect(app.store.sources.get(id)?.config).toMatchObject({
+      port: 2121,
+      password: 'muy-secreta',
+    });
   });
 
   it('con otra clave, pide las credenciales de nuevo sin perder nada más', async () => {
@@ -701,7 +704,7 @@ describe('orígenes', () => {
     // Cambiar el nombre no borra lo cifrado: con la clave anterior vuelve a servir.
     await call('PATCH', `/admin/sources/${id}`, { body: { name: 'NAS viejo' } });
     await restart(env.VAULT5_SECRET_KEY);
-    expect(app.store.getSource(id)).toMatchObject({
+    expect(app.store.sources.get(id)).toMatchObject({
       name: 'NAS viejo',
       locked: false,
       config: { password: 'muy-secreta' },
@@ -711,7 +714,7 @@ describe('orígenes', () => {
     const config = { password: 'nueva' };
     const saved = await call('PATCH', `/admin/sources/${id}`, { body: { config } });
     expect(saved.json()).toMatchObject({ locked: false, storedSecrets: ['password'] });
-    expect(app.store.getSource(id)).toMatchObject({ locked: false, config });
+    expect(app.store.sources.get(id)).toMatchObject({ locked: false, config });
   });
 
   it('valida la configuración de cada tipo', async () => {

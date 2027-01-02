@@ -67,7 +67,7 @@ export class Notifier {
   }
 
   get settings(): NoticeSettings {
-    const saved = this.store.getSetting(SETTING);
+    const saved = this.store.settings.get(SETTING);
     if (saved === null) return NOBODY;
     try {
       return JSON.parse(this.box.decrypt(saved)) as NoticeSettings;
@@ -78,7 +78,7 @@ export class Notifier {
   }
 
   set settings(value: NoticeSettings) {
-    this.store.setSetting(SETTING, this.box.encrypt(JSON.stringify(value)));
+    this.store.settings.set(SETTING, this.box.encrypt(JSON.stringify(value)));
     this.failure = null;
   }
 

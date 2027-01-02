@@ -45,23 +45,23 @@ beforeAll(async () => {
   token = login.json<{ token: string }>().token;
 
   const { store } = app;
-  const { id: sourceId } = store.createSource('Disco', 'local', {});
+  const { id: sourceId } = store.sources.create('Disco', 'local', {});
   store.transaction(() => {
     for (let index = 0; index < GAMES; index += 1) {
       const common = { sourceId, titleId: `CUSA${index + 10_000}`, sizeBytes: 1000 + index };
-      const game = store.createGame({
+      const game = store.games.create({
         ...{ ...common, path: `juego-${index}.pkg`, title: `Juego ${index}`, version: '01.00' },
         ...{ contentId: null, platform: 'ps4', format: 'pkg', minAge: null },
       });
       // Los impares no tienen nada.
       if (index % 2 === 1) continue;
-      store.addMedia(game.id, 'screenshot', { mime: 'image/png', data: PNG }, 'user');
+      store.media.add(game.id, 'screenshot', { mime: 'image/png', data: PNG }, 'user');
       for (const [kind, version] of [
         ['dlc', null],
         ['update', '01.02'],
         ['update', `01.${index + 10}`],
       ] as const) {
-        store.createAddon({
+        store.addons.create({
           ...{ ...common, gameId: game.id, kind, version, title: `Extra de ${index}` },
           minFirmware: null,
           path: `extra-${index}-${version ?? kind}.pkg`,

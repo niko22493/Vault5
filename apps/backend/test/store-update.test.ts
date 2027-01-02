@@ -72,7 +72,7 @@ beforeEach(async () => {
   hash = () => new Response(`${digest}  Vault5-PS5-v9.1.0.pkg\n`);
   file = () => new Response(pkg);
   app = start();
-  token = app.store.createDevice('PS5', app.store.listUsers()[0]?.id ?? '');
+  token = app.store.devices.create('PS5', app.store.users.list()[0]?.id ?? '');
 });
 afterEach(async () => {
   vi.useRealTimers();

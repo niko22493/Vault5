@@ -173,7 +173,7 @@ export class Library {
   }
 
   providerOf(file: PackageFile): SourceProvider {
-    const source = this.store.getSource(file.sourceId);
+    const source = this.store.sources.get(file.sourceId);
     if (!source) throw new Error(`El paquete ${file.id} no tiene origen.`);
     return this.createProvider(source);
   }
@@ -220,7 +220,7 @@ export class Library {
     );
     // La carpeta pudo cambiar desde el último escaneo.
     const size = sum(files);
-    if (size !== game.sizeBytes) this.store.updateGame(game.id, { sizeBytes: size });
+    if (size !== game.sizeBytes) this.store.games.update(game.id, { sizeBytes: size });
     return files;
   }
 
@@ -272,8 +272,8 @@ export class Library {
     path: string,
     { format: found, size: listed }: Found,
   ): Promise<Imported> {
-    const addon = this.store.findAddon(source.id, path);
-    let game = this.store.findGame(source.id, path);
+    const addon = this.store.addons.find(source.id, path);
+    let game = this.store.games.find(source.id, path);
     const existing = addon ?? game;
     const known = existing?.classified ? existing : null;
     if (known && listed !== null && known.sizeBytes === listed) return NOTHING;
@@ -287,31 +287,31 @@ export class Library {
       const changed = addon.sizeBytes !== size;
       if (!changed && addon.classified) return NOTHING;
       const { version, minFirmware } = await read();
-      this.store.updateAddon(addon.id, {
+      this.store.addons.update(addon.id, {
         minFirmware,
         ...(changed
           ? { sizeBytes: size, version, sha256: null, integrity: 'unverified' as const }
           : {}),
       });
-      this.store.markClassified(addon.id);
+      this.store.files.markClassified(addon.id);
       this.invalidate();
       return NOTHING;
     }
     if (game?.classified && game.sizeBytes === size && format !== 'folder') return NOTHING;
     const metadata = await read();
     if (metadata.kind === 'game' || game?.classified) {
-      const moved = game ? null : this.store.findMoved(source.id, size, metadata.contentId);
+      const moved = game ? null : this.store.games.findMoved(source.id, size, metadata.contentId);
       if (moved) {
         // Mismo contenido en otra ruta: conserva su ficha, y las consolas, sus favoritos.
-        game = this.store.updateGame(moved.id, { path });
-        this.store.setMissing(moved.id, false);
+        game = this.store.games.update(moved.id, { path });
+        this.store.files.setMissing(moved.id, false);
       }
       const { title } = this.saveGame(source, path, { size, format }, metadata, {});
       return game === null ? { isNew: true, game: title } : NOTHING;
     }
     this.store.transaction(() => {
       // Una versión anterior de Vault5 lo tomó por un juego.
-      if (game) this.store.deleteGame(game.id);
+      if (game) this.store.games.delete(game.id);
       this.saveAddon(source, path, size, metadata, metadata.kind as AddonKind, null);
     });
     return { isNew: true, game: null };
@@ -329,7 +329,7 @@ export class Library {
     unread: readonly string[],
     signal: AbortSignal,
   ): Promise<void> {
-    const files = this.store.listFiles(source.id);
+    const files = this.store.files.list(source.id);
     // Un disco desmontado se ve como una carpeta vacía: no es motivo para dar todo por perdido.
     if (found.size === 0 && files.some(({ missing }) => !missing)) {
       throw new Error(
@@ -348,7 +348,7 @@ export class Library {
             // Con cualquier otro fallo no se sabe, así que se deja como estaba.
             (error: unknown) => (isMissing(error) ? true : file.missing),
           ));
-      if (lost !== file.missing) this.store.setMissing(file.id, lost);
+      if (lost !== file.missing) this.store.files.setMissing(file.id, lost);
     }
   }
 
@@ -360,7 +360,7 @@ export class Library {
   ): Promise<Game> {
     const path = normalizePath(rawPath);
     const { size, format, metadata } = await this.read(source, path);
-    if (metadata.kind !== 'game' || this.store.findAddon(source.id, path)) {
+    if (metadata.kind !== 'game' || this.store.addons.find(source.id, path)) {
       throw new ApiError(
         409,
         'NOT_A_GAME',
@@ -378,22 +378,22 @@ export class Library {
     kind: AddonKind | null,
   ): Promise<StoredAddon> {
     const path = normalizePath(rawPath);
-    if (this.store.findGame(source.id, path)) {
+    if (this.store.games.find(source.id, path)) {
       throw new ApiError(
         409,
         'ALREADY_A_GAME',
         t`Ese paquete ya está en la biblioteca como juego. Asócialo desde su propia ficha.`,
       );
     }
-    const existing = this.store.findAddon(source.id, path);
+    const existing = this.store.addons.find(source.id, path);
     if (existing) {
       if (existing.missing) {
         // Si ha reaparecido deja de faltar; si no, aquí se explica.
         await this.inspect(this.createProvider(source), path);
-        this.store.setMissing(existing.id, false);
+        this.store.files.setMissing(existing.id, false);
       }
       const changes = { gameId: game.id, ...(kind ? { kind } : {}) };
-      return this.store.updateAddon(existing.id, changes) as StoredAddon;
+      return this.store.addons.update(existing.id, changes) as StoredAddon;
     }
     const { size, format, metadata } = await this.read(source, path);
     if (format !== 'pkg') throw this.onlyPackages();
@@ -408,11 +408,11 @@ export class Library {
     }
     if (game.format !== 'pkg') throw this.onlyPackages();
     return this.store.transaction(() => {
-      for (const { id } of this.store.listAddons(game.id)) {
-        this.store.updateAddon(id, { gameId: target.id });
+      for (const { id } of this.store.addons.list(game.id)) {
+        this.store.addons.update(id, { gameId: target.id });
       }
-      this.store.deleteGame(game.id);
-      const { id } = this.store.createAddon({
+      this.store.games.delete(game.id);
+      const { id } = this.store.addons.create({
         gameId: target.id,
         sourceId: game.sourceId,
         path: game.path,
@@ -424,7 +424,7 @@ export class Library {
         minFirmware: game.minFirmware,
       });
       const { sha256, integrity } = game;
-      return this.store.updateAddon(id, { sha256, integrity }) as StoredAddon;
+      return this.store.addons.update(id, { sha256, integrity }) as StoredAddon;
     });
   }
 
@@ -444,8 +444,8 @@ export class Library {
     kind: AddonKind,
     gameId: string | null,
   ): StoredAddon {
-    const owner = gameId ?? (titleId && this.store.findGameByTitleId(titleId)?.id) ?? null;
-    return this.store.createAddon({
+    const owner = gameId ?? (titleId && this.store.games.findByTitleId(titleId)?.id) ?? null;
+    return this.store.addons.create({
       gameId: owner || null,
       sourceId: source.id,
       path,
@@ -465,7 +465,7 @@ export class Library {
     metadata: PackageMetadata,
     overrides: Partial<Omit<NewGame, 'sourceId' | 'path'>>,
   ): Game {
-    const existing = this.store.findGame(source.id, path);
+    const existing = this.store.games.find(source.id, path);
     const detected = {
       title: metadata.title,
       titleId: metadata.titleId,
@@ -484,7 +484,7 @@ export class Library {
     if (existing) {
       // Fichero cambiado: el hash anterior ya no lo describe. Título y notas se respetan.
       const changed = existing.sizeBytes !== size || format === 'folder';
-      game = this.store.updateGame(existing.id, {
+      game = this.store.games.update(existing.id, {
         sizeBytes: size,
         // Antes de la 0.5 no se leían los paquetes de PS5: se completa lo que falte.
         ...(existing.titleId === null ? { titleId: metadata.titleId } : {}),
@@ -502,11 +502,11 @@ export class Library {
           : {}),
         ...given,
       }) as Game;
-      this.store.markClassified(game.id);
+      this.store.files.markClassified(game.id);
       // Se acaba de leer, así que está.
-      if (existing.missing) this.store.setMissing(game.id, false);
+      if (existing.missing) this.store.files.setMissing(game.id, false);
     } else {
-      game = this.store.createGame({
+      game = this.store.games.create({
         sourceId: source.id,
         path,
         ...detected,
@@ -514,23 +514,23 @@ export class Library {
         ...given,
       });
     }
-    this.store.adoptAddons(game);
+    this.store.addons.adopt(game);
     if (metadata.icon && game.coverUpdatedAt === null) {
-      this.store.setCover(game.id, { mime: 'image/png', data: metadata.icon }, 'package');
+      this.store.media.setCover(game.id, { mime: 'image/png', data: metadata.icon }, 'package');
     }
     if (metadata.backdrop && game.backdropId === null) {
       const image = { mime: 'image/png', data: metadata.backdrop };
-      this.store.addMedia(game.id, 'backdrop', image, 'package');
+      this.store.media.add(game.id, 'backdrop', image, 'package');
     }
     this.invalidate();
-    return this.store.getGame(game.id) as Game;
+    return this.store.games.get(game.id) as Game;
   }
 
   /** Si ya hay uno de ese origen sin terminar, devuelve ese. */
   scan(source: Source, automatic = false): Job {
     const current = this.scans.get(source.id);
     if (current && current.finishedAt === null) return current;
-    this.store.markScanned(source.id);
+    this.store.sources.markScanned(source.id);
     const work = this.scanWork(source);
     const job = this.jobs.add('scan', t`Escanear ${source.name}`, work, { replace: automatic });
     this.scans.set(source.id, job);
@@ -596,8 +596,8 @@ export class Library {
         }
       }
       this.onNewGames(games);
-      const missing = this.store.listFiles(source.id).filter((file) => file.missing).length;
-      if (this.info.automatic && this.store.gamesWithoutInfo(false).length > 0) {
+      const missing = this.store.files.list(source.id).filter((file) => file.missing).length;
+      if (this.info.automatic && this.store.games.withoutInfo(false).length > 0) {
         this.findMissingInfo(false);
       }
       return [
@@ -637,11 +637,11 @@ export class Library {
   findMissingInfo(retry: boolean): Job {
     const provider = this.infoProvider();
     return this.jobs.add('info', t`Buscar fichas`, async ({ signal, report }) => {
-      const ids = this.store.gamesWithoutInfo(retry);
+      const ids = this.store.games.withoutInfo(retry);
       let found = 0;
       let failures = 0;
       for (const [index, id] of ids.entries()) {
-        const game = this.store.getGame(id);
+        const game = this.store.games.get(id);
         if (!game) continue;
         report(index / ids.length, t`Buscando ${game.title}`);
         try {
@@ -673,8 +673,8 @@ export class Library {
   ): Promise<void> {
     const { media } = this.info;
     if (!media) return;
-    await media.files.clean(this.store.listTrailers().map(({ id }) => id));
-    const trailer = media.keep() ? this.store.getTrailer(gameId) : null;
+    await media.files.clean(this.store.media.trailers().map(({ id }) => id));
+    const trailer = media.keep() ? this.store.media.getTrailer(gameId) : null;
     if (!trailer) return;
     try {
       await media.files.saveTrailer(trailer, signal, onProgress);
@@ -686,19 +686,19 @@ export class Library {
   /** Guarda en el servidor lo que hasta ahora se veía directamente de PlayStation Store. */
   keepMedia({ files }: NonNullable<InfoOptions['media']>): Job {
     return this.jobs.add('info', t`Guardar imágenes y tráilers`, async ({ signal, report }) => {
-      const images = this.store.listRemoteImages();
-      const trailers = this.store.listTrailers();
+      const images = this.store.media.remoteImages();
+      const trailers = this.store.media.trailers();
       const total = images.length + trailers.length;
       let failed = 0;
       for (const [index, remote] of images.entries()) {
         signal.throwIfAborted();
         report(index / total, t`Guardando imágenes`);
         const image = await files.image(remote.url, signal);
-        if (image) this.store.keepImage(remote, image);
+        if (image) this.store.media.keepImage(remote, image);
         else failed += 1;
       }
       for (const [index, trailer] of trailers.entries()) {
-        const title = this.store.getGame(trailer.gameId)?.title ?? '';
+        const title = this.store.games.get(trailer.gameId)?.title ?? '';
         const text = t`Guardando el tráiler de ${title}`;
         try {
           await files.saveTrailer(trailer, signal, (fraction) =>
@@ -728,7 +728,7 @@ export class Library {
     const keep = this.info.media?.keep() ?? true;
     this.store.transaction(() => {
       // Se relee: el usuario pudo editar o borrar el juego durante la búsqueda.
-      const game = this.store.getGame(id);
+      const game = this.store.games.get(id);
       if (!game) return;
       const changes: GameChanges = { infoCheckedAt: new Date().toISOString() };
       if (info) {
@@ -740,22 +740,22 @@ export class Library {
         // La que diga el paquete o el usuario no se cambia por la de otra edición.
         if (game.minAge === null) changes.minAge = info.minAge;
         if (info.cover && game.coverOrigin !== 'user') {
-          this.store.setCover(id, info.cover, 'provider', keep);
+          this.store.media.setCover(id, info.cover, 'provider', keep);
         }
-        this.store.deleteMediaFrom(id, 'provider');
-        const kept = this.store.listMedia(id);
+        this.store.media.deleteFrom(id, 'provider');
+        const kept = this.store.media.list(id);
         const missing = (kind: MediaKind) => !kept.some((media) => media.kind === kind);
         if (info.backdrop && missing('backdrop')) {
-          this.store.addMedia(id, 'backdrop', info.backdrop, 'provider', keep);
+          this.store.media.add(id, 'backdrop', info.backdrop, 'provider', keep);
         }
         if (missing('screenshot')) {
           for (const image of info.screenshots) {
-            this.store.addMedia(id, 'screenshot', image, 'provider', keep);
+            this.store.media.add(id, 'screenshot', image, 'provider', keep);
           }
         }
-        this.store.setTrailer(id, info.trailer);
+        this.store.media.setTrailer(id, info.trailer);
       }
-      this.store.updateGame(id, changes);
+      this.store.games.update(id, changes);
     });
   }
 
@@ -789,7 +789,7 @@ export class Library {
       const actual = hash.digest('hex');
       // El valor de referencia se relee: pudo cambiar mientras se calculaba.
       const isAddon = 'kind' in file;
-      const saved = isAddon ? this.store.getAddon(file.id) : this.store.getGame(file.id);
+      const saved = isAddon ? this.store.addons.get(file.id) : this.store.games.get(file.id);
       const expected = saved?.sha256 ?? null;
       const matches = expected === null || expected === actual;
       const changes = {
@@ -797,8 +797,8 @@ export class Library {
         integrity: matches ? ('verified' as const) : ('mismatch' as const),
         ...(expected === null ? { sha256: actual } : {}),
       };
-      if (isAddon) this.store.updateAddon(file.id, changes);
-      else this.store.updateGame(file.id, changes);
+      if (isAddon) this.store.addons.update(file.id, changes);
+      else this.store.games.update(file.id, changes);
       if (!matches) throw new Error(t`El hash no coincide. Calculado: ${actual}`);
       return expected === null ? t`Hash calculado y guardado` : t`El hash coincide`;
     });

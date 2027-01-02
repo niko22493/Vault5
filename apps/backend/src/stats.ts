@@ -64,8 +64,8 @@ export function findDuplicates(files: StoredFile[]): StoredFile[][] {
 
 /** Lo que ya no está en su origen no ocupa nada, así que no cuenta. */
 export function buildStats(store: Store): Stats {
-  const files = store.listStored();
-  const sources = store.listSources();
+  const files = store.files.stored();
+  const sources = store.sources.list();
   const names = new Map(sources.map(({ id, name }) => [id, name]));
   return {
     sources: sources
@@ -83,6 +83,6 @@ export function buildStats(store: Store): Stats {
         sourceName: names.get(sourceId) ?? '',
       })),
     ),
-    installed: store.mostInstalled(TOP_GAMES),
+    installed: store.games.mostInstalled(TOP_GAMES),
   };
 }

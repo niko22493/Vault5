@@ -304,13 +304,13 @@ export function createApp(options: AppOptions): App {
   const store = new Store(databaseFile, box);
   /** null hasta que alguien lo elige o entra en el panel. */
   const savedLanguage = () =>
-    LANGUAGES.find((item) => item === store.getSetting('language')) ?? null;
+    LANGUAGES.find((item) => item === store.settings.get('language')) ?? null;
   const applyLanguage = () => setDefaultLanguage(savedLanguage() ?? 'es');
   applyLanguage();
   const notifier = new Notifier(store, box, options.noticeRetries);
   const jobs = new JobQueue();
   const storeMedia = new StoreMedia(dirname(databaseFile), options.mediaFetch);
-  const savesMedia = () => store.getSetting('save-media') === 'yes';
+  const savesMedia = () => store.settings.get('save-media') === 'yes';
   const media = { files: storeMedia, keep: savesMedia };
   const library = new Library(
     store,
@@ -334,7 +334,7 @@ export function createApp(options: AppOptions): App {
     store.close();
     throw error;
   }
-  void storeMedia.clean(store.listTrailers().map(({ id }) => id));
+  void storeMedia.clean(store.media.trailers().map(({ id }) => id));
   const schedule = new ScanSchedule(store, library, (error) =>
     server.log.error({ err: error }, 'No se pudo lanzar el escaneo programado'),
   );
@@ -342,10 +342,10 @@ export function createApp(options: AppOptions): App {
   const loginRequests = new LoginRequests();
   const consoles = new ConsoleHub();
   consoles.events.on('finished', (deviceId, job) => {
-    const device = store.listDevices().find(({ id }) => id === deviceId)?.name ?? '';
+    const device = store.devices.list().find(({ id }) => id === deviceId)?.name ?? '';
     if (job.state === 'failed') return notifier.failed(job.title, device, job.message);
     // El de la consola es «perfil:fichero»: las actualizaciones y los DLC no cuentan como el juego.
-    if (job.id.endsWith(`:${job.gameId}`)) store.countInstall(job.gameId);
+    if (job.id.endsWith(`:${job.gameId}`)) store.games.countInstall(job.gameId);
     notifier.installed(job.title, device);
   });
   const backups = new Backups(store, join(dirname(databaseFile), 'backups'), () => {
@@ -353,7 +353,7 @@ export function createApp(options: AppOptions): App {
     ensureAdmin(store, box, config, hash);
     library.invalidate();
     applyLanguage();
-    const known = new Set(store.listDevices().map(({ id }) => id));
+    const known = new Set(store.devices.list().map(({ id }) => id));
     for (const id of consoles.ids) if (!known.has(id)) consoles.forget(id);
   });
   const updates = config.storeUpdates ? new StoreUpdates(config.dataDir, updatesFetch) : null;
@@ -493,7 +493,7 @@ export function createApp(options: AppOptions): App {
   const idsOf = (games: readonly Game[]) => games.map(({ id }) => id);
 
   function toSummaries(games: readonly Game[]): GameSummary[] {
-    const addons = store.addonsOf(idsOf(games));
+    const addons = store.addons.of(idsOf(games));
     return games.map((game) => toSummary(game, addons.get(game.id) ?? []));
   }
 
@@ -541,8 +541,8 @@ export function createApp(options: AppOptions): App {
   });
 
   function toAdminGames(games: readonly Game[]) {
-    const allAddons = store.addonsOf(idsOf(games));
-    const allMedia = store.mediaOf(idsOf(games));
+    const allAddons = store.addons.of(idsOf(games));
+    const allMedia = store.media.of(idsOf(games));
     return games.map((game) => {
       const addons = allAddons.get(game.id) ?? [];
       const media = allMedia.get(game.id) ?? [];
@@ -578,13 +578,13 @@ export function createApp(options: AppOptions): App {
     z.object({ id: z.string() }).parse(request.params).id;
 
   function gameOf(request: { params: unknown }): Game {
-    const game = store.getGame(idOf(request));
+    const game = store.games.get(idOf(request));
     if (!game) throw notFound(t`El juego`);
     return game;
   }
 
   function addonOf(request: { params: unknown }): StoredAddon {
-    const addon = store.getAddon(idOf(request));
+    const addon = store.addons.get(idOf(request));
     if (!addon) throw notFound(t`El paquete`);
     return addon;
   }
@@ -594,17 +594,17 @@ export function createApp(options: AppOptions): App {
   /** Como `gameOf`, para la consola: lo que una cuenta no puede ver, para ella no existe. */
   function visibleGame(request: FastifyRequest): Game {
     const game = gameOf(request);
-    if (!store.canSee(viewer(request), game.id)) throw notFound(t`El juego`);
+    if (!store.games.canSee(viewer(request), game.id)) throw notFound(t`El juego`);
     return game;
   }
 
   const canDownload = (who: Viewer, file: Game | StoredAddon): boolean => {
     const gameId = 'gameId' in file ? file.gameId : file.id;
-    return who === null || (gameId !== null && store.canSee(who, gameId));
+    return who === null || (gameId !== null && store.games.canSee(who, gameId));
   };
 
   function sourceOf(request: { params: unknown }): Source {
-    const source = store.getSource(idOf(request));
+    const source = store.sources.get(idOf(request));
     if (!source) throw notFound(t`El origen`);
     return source;
   }
@@ -631,7 +631,7 @@ export function createApp(options: AppOptions): App {
   }));
 
   const grantAccess = (user: User, name: string): ConsoleAccess => ({
-    token: store.createDevice(name, user.id),
+    token: store.devices.create(name, user.id),
     username: user.username,
   });
 
@@ -646,7 +646,7 @@ export function createApp(options: AppOptions): App {
     return { username: user.username, role: user.role };
   });
   server.delete('/api/v1/session', (request, reply) => {
-    store.deleteSession(auth.requireSession(request).token);
+    store.users.deleteSession(auth.requireSession(request).token);
     return reply.code(204).send();
   });
 
@@ -665,7 +665,7 @@ export function createApp(options: AppOptions): App {
     const { id } = z.object({ id: z.string().max(100) }).parse(request.body);
     // Entre la aprobación y la entrega se pudo borrar la cuenta.
     return loginRequests.claim(id, (user, name) => {
-      if (!store.getUser(user.id))
+      if (!store.users.get(user.id))
         throw new ApiError(401, 'UNAUTHORIZED', t`La cuenta ya no existe.`);
       return grantAccess(user, name);
     });
@@ -696,7 +696,7 @@ export function createApp(options: AppOptions): App {
 
   // La firma sustituye al token porque <Image> no puede enviar cabeceras en la consola.
   function signedGame(request: FastifyRequest, version: (game: Game) => string | null) {
-    const game = store.getGame(idOf(request));
+    const game = store.games.get(idOf(request));
     const { exp, sig, via } = z
       .object({
         exp: z.coerce.number(),
@@ -735,7 +735,7 @@ export function createApp(options: AppOptions): App {
       request,
       reply,
       (game) => String(game.coverUpdatedAt),
-      (game) => store.getCover(game.id),
+      (game) => store.media.getCover(game.id),
     ),
   );
   server.get('/api/v1/games/:id/media/:mediaId', (request, reply) => {
@@ -744,7 +744,7 @@ export function createApp(options: AppOptions): App {
       request,
       reply,
       () => mediaId,
-      (game) => store.getMedia(game.id, mediaId),
+      (game) => store.media.get(game.id, mediaId),
     );
   });
 
@@ -753,7 +753,7 @@ export function createApp(options: AppOptions): App {
     url: '/api/v1/games/:id/trailer',
     handler: async (request, reply) => {
       const found = signedGame(request, (game) => game.trailerId);
-      const trailer = found && store.getTrailer(found.game.id);
+      const trailer = found && store.media.getTrailer(found.game.id);
       if (!trailer) {
         throw new ApiError(403, 'INVALID_LINK', t`El enlace del tráiler ha caducado.`);
       }
@@ -780,11 +780,11 @@ export function createApp(options: AppOptions): App {
       if (id === undefined) throw notFound(t`El fichero`);
       const valid = exp >= Date.now() && box.verify(livePayload(id, params.device, exp), sig);
       // Se pudo quitar la consola, o cambiar lo que puede ver su cuenta, después de darle la dirección.
-      const device = valid ? store.getDevice(params.device) : null;
+      const device = valid ? store.devices.get(params.device) : null;
       if (!device) {
         throw new ApiError(403, 'INVALID_LINK', t`El enlace del paquete ha caducado.`);
       }
-      const found = store.getGame(id) ?? store.getAddon(id);
+      const found = store.games.get(id) ?? store.addons.get(id);
       if (found?.format !== 'pkg' || !canDownload(viewerOf(device.user), found)) {
         throw notFound(t`El paquete`);
       }
@@ -805,15 +805,16 @@ export function createApp(options: AppOptions): App {
     api.addHook('onRequest', async (request) => void auth.identify(request));
 
     api.get('/api/v1/games', (request): Page<GameSummary> => {
-      const page = store.listGames(toGameQuery(request.query, false, viewer(request)));
+      const page = store.games.list(toGameQuery(request.query, false, viewer(request)));
       return { ...page, items: toSummaries(page.items) };
     });
 
-    api.get('/api/v1/genres', (request): GenreCount[] => store.listGenres(viewer(request)));
+    api.get('/api/v1/genres', (request): GenreCount[] => store.games.genres(viewer(request)));
 
     api.get('/api/v1/discover', (request): Discover => {
       const principal = auth.identify(request);
-      const newsSince = principal.kind === 'console' ? store.newsSince(principal.deviceId) : null;
+      const newsSince =
+        principal.kind === 'console' ? store.devices.newsSince(principal.deviceId) : null;
       const { featured, rows } = buildDiscover(store, new Date(), viewer(request), newsSince);
       // Un juego suele salir en varias filas.
       const games = new Map(
@@ -831,7 +832,7 @@ export function createApp(options: AppOptions): App {
       const principal = auth.identify(request);
       const deviceId = principal.kind === 'console' ? principal.deviceId : null;
       const game = visibleGame(request);
-      return toDetail(game, deviceId, store.listAddons(game.id), store.listMedia(game.id));
+      return toDetail(game, deviceId, store.addons.list(game.id), store.media.list(game.id));
     });
 
     api.get('/api/v1/games/:id/similar', (request): { items: GameSummary[] } => ({
@@ -905,13 +906,13 @@ export function createApp(options: AppOptions): App {
       const { user } = auth.identify(request);
       if (!user) throw notFound(t`La cuenta`);
       const ids = z.array(z.string().max(100)).max(MAX_FAVORITES).default([]);
-      store.changeFavorites(user.id, z.object({ add: ids, remove: ids }).parse(request.body));
-      return { ids: store.favorites(user.id, MAX_FAVORITES) };
+      store.users.changeFavorites(user.id, z.object({ add: ids, remove: ids }).parse(request.body));
+      return { ids: store.users.favorites(user.id, MAX_FAVORITES) };
     });
 
     api.post('/api/v1/console/report', (request, reply) => {
       const deviceId = consoleOf(request);
-      store.setDeviceReport(deviceId, consoleReport.parse(request.body).checks);
+      store.devices.setReport(deviceId, consoleReport.parse(request.body).checks);
       consoles.touch(deviceId);
       return reply.code(204).send();
     });
@@ -925,7 +926,7 @@ export function createApp(options: AppOptions): App {
         const { jobs: reported, received, info } = consoleSync.parse(request.body);
         const installs = consoles.sync(deviceId, reported, received);
         if (info) {
-          store.setDeviceInfo(deviceId, info);
+          store.devices.setInfo(deviceId, info);
           consoles.touch(deviceId);
         }
         return { installs };
@@ -985,12 +986,12 @@ export function createApp(options: AppOptions): App {
     async (admin) => {
       admin.addHook('onRequest', async (request) => void auth.requireAdmin(request));
 
-      admin.get('/sources', () => store.listSources().map(toAdminSource));
+      admin.get('/sources', () => store.sources.list().map(toAdminSource));
 
       admin.post('/sources', (request, reply) => {
         const input = sourceInput.parse(request.body);
         const parsed = providerFor(input.kind).schema.parse(input.config);
-        const source = store.createSource(
+        const source = store.sources.create(
           input.name,
           input.kind,
           parsed as Record<string, unknown>,
@@ -1011,13 +1012,13 @@ export function createApp(options: AppOptions): App {
           name: input.name ?? source.name,
           config: config as Record<string, unknown>,
         };
-        store.updateSource(updated);
+        store.sources.update(updated);
         library.invalidate();
         return toAdminSource(updated);
       });
 
       admin.delete('/sources/:id', (request, reply) => {
-        if (!store.deleteSource(idOf(request))) throw notFound(t`El origen`);
+        if (!store.sources.delete(idOf(request))) throw notFound(t`El origen`);
         library.invalidate();
         return reply.code(204).send();
       });
@@ -1044,13 +1045,13 @@ export function createApp(options: AppOptions): App {
       });
 
       admin.get('/games', (request) => {
-        const page = store.listGames(toGameQuery(request.query, true, null));
+        const page = store.games.list(toGameQuery(request.query, true, null));
         return { ...page, items: toAdminGames(page.items) };
       });
 
       admin.post('/games', async (request, reply) => {
         const { sourceId, path, ...overrides } = newGame.parse(request.body);
-        const source = store.getSource(sourceId);
+        const source = store.sources.get(sourceId);
         if (!source) throw notFound(t`El origen`);
         const given = Object.fromEntries(
           Object.entries(overrides).filter(([, value]) => value !== null && value !== undefined),
@@ -1061,16 +1062,16 @@ export function createApp(options: AppOptions): App {
       admin.patch('/games/:id', (request) => {
         const game = gameOf(request);
         const changes = withRehash(game, gameChanges.parse(request.body));
-        return toAdminGame(store.updateGame(game.id, changes) as Game);
+        return toAdminGame(store.games.update(game.id, changes) as Game);
       });
 
       admin.delete('/games/:id', (request, reply) => {
-        if (!store.deleteGame(idOf(request))) throw notFound(t`El juego`);
+        if (!store.games.delete(idOf(request))) throw notFound(t`El juego`);
         library.invalidate();
         return reply.code(204).send();
       });
 
-      admin.get('/addons', () => store.listAddons(null).map(toAdminAddon));
+      admin.get('/addons', () => store.addons.list(null).map(toAdminAddon));
 
       admin.post('/games/:id/addons', async (request, reply) => {
         const game = gameOf(request);
@@ -1081,7 +1082,7 @@ export function createApp(options: AppOptions): App {
             kind: z.enum(ADDON_KINDS).nullable().default(null),
           })
           .parse(request.body);
-        const source = store.getSource(input.sourceId);
+        const source = store.sources.get(input.sourceId);
         if (!source) throw notFound(t`El origen`);
         const addon = await library.importAddon(source, input.path, game, input.kind);
         return reply.code(201).send(toAdminAddon(addon));
@@ -1092,7 +1093,7 @@ export function createApp(options: AppOptions): App {
         const input = z
           .object({ gameId: z.string(), kind: z.enum(ADDON_KINDS) })
           .parse(request.body);
-        const target = store.getGame(input.gameId);
+        const target = store.games.get(input.gameId);
         if (!target) throw notFound(t`El juego`);
         return toAdminAddon(library.convertToAddon(game, target, input.kind));
       });
@@ -1100,12 +1101,12 @@ export function createApp(options: AppOptions): App {
       admin.patch('/addons/:id', (request) => {
         const addon = addonOf(request);
         const changes = withRehash(addon, addonChanges.parse(request.body));
-        if (changes.gameId && !store.getGame(changes.gameId)) throw notFound(t`El juego`);
-        return toAdminAddon(store.updateAddon(addon.id, changes) as StoredAddon);
+        if (changes.gameId && !store.games.get(changes.gameId)) throw notFound(t`El juego`);
+        return toAdminAddon(store.addons.update(addon.id, changes) as StoredAddon);
       });
 
       admin.delete('/addons/:id', (request, reply) => {
-        store.deleteAddon(addonOf(request).id);
+        store.addons.delete(addonOf(request).id);
         library.invalidate();
         return reply.code(204).send();
       });
@@ -1119,26 +1120,26 @@ export function createApp(options: AppOptions): App {
 
       admin.put('/games/:id/cover', { bodyLimit: MAX_IMAGE_BYTES }, (request) => {
         const game = gameOf(request);
-        store.setCover(game.id, imageOf(request.body), 'user');
-        return toAdminGame(store.getGame(game.id) as Game);
+        store.media.setCover(game.id, imageOf(request.body), 'user');
+        return toAdminGame(store.games.get(game.id) as Game);
       });
 
       admin.put('/games/:id/backdrop', { bodyLimit: MAX_IMAGE_BYTES }, (request) => {
         const game = gameOf(request);
         const image = imageOf(request.body);
         store.transaction(() => {
-          for (const media of store.listMedia(game.id)) {
-            if (media.kind === 'backdrop') store.deleteMedia(game.id, media.id);
+          for (const media of store.media.list(game.id)) {
+            if (media.kind === 'backdrop') store.media.delete(game.id, media.id);
           }
-          store.addMedia(game.id, 'backdrop', image, 'user');
+          store.media.add(game.id, 'backdrop', image, 'user');
         });
-        return toAdminGame(store.getGame(game.id) as Game);
+        return toAdminGame(store.games.get(game.id) as Game);
       });
 
       admin.post('/games/:id/screenshots', { bodyLimit: MAX_IMAGE_BYTES }, (request, reply) => {
         const game = gameOf(request);
         const image = imageOf(request.body);
-        const count = store.listMedia(game.id).filter(({ kind }) => kind === 'screenshot').length;
+        const count = store.media.list(game.id).filter(({ kind }) => kind === 'screenshot').length;
         if (count >= MAX_SCREENSHOTS) {
           throw new ApiError(
             409,
@@ -1146,22 +1147,22 @@ export function createApp(options: AppOptions): App {
             t`Cada juego admite ${MAX_SCREENSHOTS} capturas. Quita alguna antes de añadir otra.`,
           );
         }
-        store.addMedia(game.id, 'screenshot', image, 'user');
-        return reply.code(201).send(toAdminGame(store.getGame(game.id) as Game));
+        store.media.add(game.id, 'screenshot', image, 'user');
+        return reply.code(201).send(toAdminGame(store.games.get(game.id) as Game));
       });
 
       admin.delete('/games/:id/media/:mediaId', (request) => {
         const game = gameOf(request);
         const { mediaId } = z.object({ mediaId: z.string() }).parse(request.params);
-        if (!store.deleteMedia(game.id, mediaId)) throw notFound(t`La imagen`);
-        return toAdminGame(store.getGame(game.id) as Game);
+        if (!store.media.delete(game.id, mediaId)) throw notFound(t`La imagen`);
+        return toAdminGame(store.games.get(game.id) as Game);
       });
 
       admin.delete('/games/:id/trailer', async (request) => {
         const game = gameOf(request);
-        store.setTrailer(game.id, null);
-        await storeMedia.clean(store.listTrailers().map(({ id }) => id));
-        return toAdminGame(store.getGame(game.id) as Game);
+        store.media.setTrailer(game.id, null);
+        await storeMedia.clean(store.media.trailers().map(({ id }) => id));
+        return toAdminGame(store.games.get(game.id) as Game);
       });
 
       admin.post('/games/:id/info', (request, reply) => {
@@ -1171,8 +1172,8 @@ export function createApp(options: AppOptions): App {
 
       admin.get('/info', () => ({
         mode: config.gameInfo,
-        pending: store.gamesWithoutInfo(false).length,
-        missing: store.gamesWithoutInfo(true).length,
+        pending: store.games.withoutInfo(false).length,
+        missing: store.games.withoutInfo(true).length,
       }));
       admin.post('/info', (request, reply) => {
         const { retry } = z.object({ retry: z.boolean().default(false) }).parse(request.body ?? {});
@@ -1181,9 +1182,9 @@ export function createApp(options: AppOptions): App {
 
       // Lo que el último escaneo no encontró. Las consolas dejan de verlo, pero la ficha se conserva
       // hasta que se quite: el disco puede estar desconectado solo un rato.
-      admin.get('/missing', () => store.listMissing());
+      admin.get('/missing', () => store.files.missingTitles());
       admin.delete('/missing', (_request, reply) => {
-        store.transaction(() => store.deleteMissing());
+        store.transaction(() => store.files.deleteMissing());
         library.invalidate();
         return reply.code(204).send();
       });
@@ -1211,11 +1212,11 @@ export function createApp(options: AppOptions): App {
         if (input.scanMinutes !== undefined) schedule.minutes = input.scanMinutes;
         if (input.backupDays !== undefined) backups.days = input.backupDays;
         if (input.language !== undefined) {
-          store.setSetting('language', input.language satisfies Language);
+          store.settings.set('language', input.language satisfies Language);
           applyLanguage();
         }
         if (input.saveMedia !== undefined && input.saveMedia !== savesMedia()) {
-          store.setSetting('save-media', input.saveMedia ? 'yes' : 'no');
+          store.settings.set('save-media', input.saveMedia ? 'yes' : 'no');
           // Lo ya guardado no se borra al desactivarlo.
           if (input.saveMedia) library.keepMedia(media);
         }
@@ -1251,10 +1252,10 @@ export function createApp(options: AppOptions): App {
         return reply.code(204).send();
       });
 
-      admin.get('/genres', () => store.listGenres(null));
+      admin.get('/genres', () => store.games.genres(null));
 
       const collectionOf = (id: string): Collection => {
-        const collection = store.listCollections().find((item) => item.id === id);
+        const collection = store.collections.list().find((item) => item.id === id);
         if (!collection) throw notFound(t`La colección`);
         return collection;
       };
@@ -1263,11 +1264,11 @@ export function createApp(options: AppOptions): App {
         ...(gameIds === undefined ? {} : { gameIds }),
         ...(rules === undefined ? {} : { rules }),
       });
-      admin.get('/collections', () => store.listCollections());
+      admin.get('/collections', () => store.collections.list());
       admin.post('/collections', (request, reply) => {
         const changes = collectionChanges.parse(request.body);
-        const id = store.createCollection(text(60).min(1).parse(changes.name));
-        store.updateCollection(id, changesOf(changes));
+        const id = store.collections.create(text(60).min(1).parse(changes.name));
+        store.collections.update(id, changesOf(changes));
         return reply.code(201).send(collectionOf(id));
       });
       admin.patch('/collections/:id', (request) => {
@@ -1280,13 +1281,13 @@ export function createApp(options: AppOptions): App {
             t`Una colección automática no tiene juegos elegidos a mano.`,
           );
         }
-        store.updateCollection(id, changesOf(changes));
+        store.collections.update(id, changesOf(changes));
         return collectionOf(id);
       });
       // Para ver qué juegos cumplen unas reglas antes de guardarlas.
       admin.post('/collections/preview', (request) => {
         const rules = collectionRules.parse(request.body);
-        const { total, items } = store.listGames({
+        const { total, items } = store.games.list({
           ...{ search: '', platform: null, genre: null, ids: null, titleIds: null, missing: false },
           ...{ viewer: null, rules, sort: rules.sort, page: 1, pageSize: 5 },
         });
@@ -1294,11 +1295,11 @@ export function createApp(options: AppOptions): App {
       });
       admin.put('/collections', (request) => {
         const { ids } = z.object({ ids: idArray }).strict().parse(request.body);
-        store.sortCollections(ids);
-        return store.listCollections();
+        store.collections.sort(ids);
+        return store.collections.list();
       });
       admin.delete('/collections/:id', (request, reply) => {
-        store.deleteCollection(collectionOf(idOf(request)).id);
+        store.collections.delete(collectionOf(idOf(request)).id);
         return reply.code(204).send();
       });
 
@@ -1342,8 +1343,8 @@ export function createApp(options: AppOptions): App {
       });
 
       admin.get('/devices', () =>
-        store.listDevices().map(({ info, ...device }) => {
-          const games = store.gamesByTitleId(info?.titles.map(({ titleId }) => titleId) ?? []);
+        store.devices.list().map(({ info, ...device }) => {
+          const games = store.games.idsByTitleId(info?.titles.map(({ titleId }) => titleId) ?? []);
           return {
             ...device,
             ...consoles.status(device.id),
@@ -1359,7 +1360,7 @@ export function createApp(options: AppOptions): App {
       );
       admin.delete('/devices/:id', (request, reply) => {
         const id = idOf(request);
-        if (!store.deleteDevice(id)) throw notFound(t`La consola`);
+        if (!store.devices.delete(id)) throw notFound(t`La consola`);
         consoles.forget(id);
         return reply.code(204).send();
       });
@@ -1372,20 +1373,20 @@ export function createApp(options: AppOptions): App {
             addonIds: z.array(z.string()).max(200),
           })
           .parse(request.body);
-        const device = store.listDevices().find((item) => item.id === id);
+        const device = store.devices.list().find((item) => item.id === id);
         if (!device) throw notFound(t`La consola`);
-        const game = store.getGame(input.gameId);
+        const game = store.games.get(input.gameId);
         if (!game) throw notFound(t`El juego`);
-        const owner = device.username === null ? null : store.findUser(device.username);
-        if (!store.canSee(viewerOf(owner), game.id)) {
+        const owner = device.username === null ? null : store.users.find(device.username);
+        if (!store.games.canSee(viewerOf(owner), game.id)) {
           throw new ApiError(
             409,
             'NOT_ALLOWED',
             t`La cuenta de ${device.username ?? ''} no puede ver este juego. Cámbialo en Cuentas.`,
           );
         }
-        const addons = store
-          .listAddons(game.id)
+        const addons = store.addons
+          .list(game.id)
           .filter((addon) => input.addonIds.includes(addon.id));
         const addonIds = addons.map((addon) => addon.id);
         if (!input.game && addonIds.length === 0) {
@@ -1410,28 +1411,31 @@ export function createApp(options: AppOptions): App {
         return reply.code(202).send();
       });
 
-      const toAdminUser = (user: User) => ({ ...user, hiddenGames: store.hiddenGames(user.id) });
+      const toAdminUser = (user: User) => ({
+        ...user,
+        hiddenGames: store.users.hiddenGames(user.id),
+      });
       const setPermissions = (id: string, input: z.infer<typeof permissions>) => {
-        if (input.maxAge !== undefined) store.updateUser(id, { maxAge: input.maxAge });
-        if (input.hiddenGames) store.setHiddenGames(id, input.hiddenGames);
-        return toAdminUser(store.getUser(id) as User);
+        if (input.maxAge !== undefined) store.users.update(id, { maxAge: input.maxAge });
+        if (input.hiddenGames) store.users.setHiddenGames(id, input.hiddenGames);
+        return toAdminUser(store.users.get(id) as User);
       };
-      admin.get('/users', () => store.listUsers().map(toAdminUser));
+      admin.get('/users', () => store.users.list().map(toAdminUser));
       admin.post('/users', (request, reply) => {
         const input = permissions.extend({ username, password, role }).strict().parse(request.body);
-        if (store.findUser(input.username)) {
+        if (store.users.find(input.username)) {
           throw new ApiError(409, 'USER_EXISTS', t`Ya hay una cuenta con ese nombre.`);
         }
-        const user = store.createUser(input.username, hash(input.password), input.role);
+        const user = store.users.create(input.username, hash(input.password), input.role);
         return reply.code(201).send(setPermissions(user.id, input));
       });
       const userOf = (request: { params: unknown }): User => {
-        const user = store.getUser(idOf(request));
+        const user = store.users.get(idOf(request));
         if (!user) throw notFound(t`La cuenta`);
         return user;
       };
       const keepOneAdmin = (user: User) => {
-        if (user.role === 'admin' && store.countAdmins() < 2) {
+        if (user.role === 'admin' && store.users.countAdmins() < 2) {
           throw new ApiError(409, 'LAST_ADMIN', t`Tiene que quedar al menos un administrador.`);
         }
       };
@@ -1442,7 +1446,7 @@ export function createApp(options: AppOptions): App {
           .strict()
           .parse(request.body);
         if (input.role === 'user') keepOneAdmin(user);
-        store.updateUser(user.id, {
+        store.users.update(user.id, {
           ...(input.role ? { role: input.role } : {}),
           ...(input.password ? { passwordHash: hash(input.password) } : {}),
         });
@@ -1451,9 +1455,9 @@ export function createApp(options: AppOptions): App {
       admin.delete('/users/:id', (request, reply) => {
         const user = userOf(request);
         keepOneAdmin(user);
-        const before = store.listDevices();
-        store.deleteUser(user.id);
-        const left = new Set(store.listDevices().map((device) => device.id));
+        const before = store.devices.list();
+        store.users.delete(user.id);
+        const left = new Set(store.devices.list().map((device) => device.id));
         for (const device of before) if (!left.has(device.id)) consoles.forget(device.id);
         return reply.code(204).send();
       });
