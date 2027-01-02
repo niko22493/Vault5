@@ -84,6 +84,9 @@ the game's page and asks before downloading. It doesn't prevent it, because an a
 Many fpkgs state none, and then there is no warning. Nor is there one for PS4 games: their numbering is
 different.
 
+The PS5 has two version numbers: its own and the one it shows to PS4 games, for example 14.23 and 14.09.
+ps5-react reads the second, so [a patch](../scripts/ps5-react/firmware-de-ps5.patch) makes it read the PS5's own.
+
 ### Trailers
 
 **Watch trailer**, on the game's page, opens it full screen with sound. Cross pauses and resumes, left and right
@@ -175,6 +178,7 @@ git clone https://github.com/niko22493/Vault5.git ~/vault5
 cd ~/vault5
 npm ci
 git clone https://github.com/JVK3R/ps5-react.git ../ps5-react
+git -C ../ps5-react apply "$PWD"/scripts/ps5-react/*.patch
 python3 -m venv ../ps5-react/.venv
 source ../ps5-react/.venv/bin/activate
 python3 -m pip install -r ../ps5-react/requirements.txt
@@ -269,7 +273,7 @@ firmware and loader.
       ShadowMount+). This also confirms `setTimeout` and writing to `/data/vault5/packages`.
 - [x] An fpkg of the store installs, opens, connects and installs a game, and another version installs on top
       without losing the settings (firmware 14.23, kstuff-ng 1.06).
-- [ ] Updating from the store itself (`store_updater.c`). Only tested on a computer, with a simulated console.
+- [x] Updating from the store itself (`store_updater.c`), from 0.12.0 to 0.14.0 (firmware 14.23).
 - [ ] The design (0.2.0 and 0.5.0): bold type, gradients, focus ring, carousels, full-screen screenshots and
       how smooth the animations are.
 - [ ] How smoothly the game page scrolls with the fixed image behind the translucent panels (0.9.0).
@@ -291,8 +295,9 @@ firmware and loader.
       the store still starts now that it asks for more memory. ps5-react has only tested video on 13.60.
 - [ ] Images straight from PlayStation Store (0.14.0), and that they go through the server if the console can't
       reach it.
-- [ ] The diagnostics and the firmware they show (0.13.0): that it matches the one in the PS5's **Settings**.
-- [ ] The sounds (0.13.0) and the controller vibration (0.11.0) when navigating.
+- [ ] The diagnostics (0.13.0), and that the firmware they show matches the one in the PS5's **Settings**. Up to
+      0.14.0 they showed the PS4 one.
+- [ ] The controller vibration (0.11.0) when navigating.
 - [ ] That the store starts in the console's language (0.11.0).
 - [ ] That the console doesn't enter rest mode during a download and that system notifications show (0.8.0).
 - [ ] Installing an update and a DLC after their game.

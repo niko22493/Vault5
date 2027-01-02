@@ -68,6 +68,11 @@ if [ ! -d "$FRAMEWORK/.git" ]; then
   git -C "$FRAMEWORK" checkout --quiet "$FRAMEWORK_REVISION"
 fi
 git -C "$FRAMEWORK" log -1 --format='Versión: %h %cs %s'
+# Correcciones que ps5-react todavía no tiene. Si ya están puestas, no se repiten.
+for patch in "$WORK"/scripts/ps5-react/*.patch; do
+  git -C "$FRAMEWORK" apply --check --reverse "$patch" 2>/dev/null ||
+    git -C "$FRAMEWORK" apply "$patch"
+done
 [ -d "$FRAMEWORK/.venv" ] || python3 -m venv "$FRAMEWORK/.venv"
 # shellcheck disable=SC1091
 source "$FRAMEWORK/.venv/bin/activate"
