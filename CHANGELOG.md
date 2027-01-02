@@ -4,6 +4,13 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.14.3](https://github.com/niko22493/Vault5/compare/v0.14.2...v0.14.3) (2027-01-02)
+
+
+### Performance / Rendimiento
+
+* **server:** SMB shares without encryption are read many times faster / las carpetas SMB sin cifrado se leen muchas veces más rápido ([f4012f9](https://github.com/niko22493/Vault5/commit/f4012f9cbe379f0dfc0097ab3095c45186215cf4))
+
 ## [0.14.2](https://github.com/niko22493/Vault5/compare/v0.14.1...v0.14.2) (2027-01-02)
 
 
