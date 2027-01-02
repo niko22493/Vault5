@@ -4,6 +4,13 @@ From 0.1.0 on, release-please writes this file from the `feat:`, `fix:` and `per
 
 A partir de la 0.1.0, release-please escribe este fichero con los commits `feat:`, `fix:` y `perf:`.
 
+## [0.16.0](https://github.com/niko22493/Vault5/compare/v0.15.0...v0.16.0) (2027-01-02)
+
+
+### Features / Novedades
+
+* **store:** in-store notifications with a list of the latest ones / avisos propios en la tienda con una lista de los últimos ([0e21a1d](https://github.com/niko22493/Vault5/commit/0e21a1d94533cdd8a1626f912fc5476b9e594edc))
+
 ## [0.15.0](https://github.com/niko22493/Vault5/compare/v0.14.3...v0.15.0) (2027-01-02)
 
 
